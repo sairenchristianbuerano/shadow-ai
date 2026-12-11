@@ -1,0 +1,125 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+version: 2
+project_name: trustabl-discover
+
+# A variable set to an empty string counts as off. GitHub passes a missing
+# secret as an empty string, so every switch below tests for a non-empty value.
+
+builds:
+  - id: trustabl-discover
+    main: ./cmd/trustabl-discover
+    binary: trustabl-discover
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    goos: [linux, windows, darwin]
+    goarch: [amd64, arm64]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    ldflags:
+      - -s -w
+      - -X github.com/trustabl/shadow-ai/cli.version={{ .Version }}
+      - -X github.com/trustabl/shadow-ai/cli.commit={{ .FullCommit }}
+      - -X github.com/trustabl/shadow-ai/cli.date={{ .CommitDate }}
+    hooks:
+      post:
+        # Runs only for Windows builds and only when a signing store type is
+        # set. Otherwise the command renders empty and goreleaser skips it.
+        - cmd: '{{ if and (eq .Os "windows") (ne (envOrDefault "WINDOWS_SIGN_STORETYPE" "") "") }}bash scripts/sign-windows.sh "{{ .Path }}"{{ end }}'
+          output: true
+
+# One universal macOS binary replaces the two single-arch darwin builds.
+universal_binaries:
+  - id: trustabl-discover-universal
+    ids: [trustabl-discover]
+    name_template: trustabl-discover
+    replace: true
+
+archives:
+  - id: default
+    ids: [trustabl-discover, trustabl-discover-universal]
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - NOTICE
+      - README.md
+      - THIRD_PARTY_NOTICES.md
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+# One SBOM per shipped binary.
+sboms:
+  - id: binaries
+    artifacts: binary
+    documents:
+      - "{{ .Binary }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}.sbom.spdx.json"
+    cmd: syft
+    args: ["$artifact", "--output", "spdx-json=$document"]
+
+# Sign and notarize the macOS binary. Off unless MACOS_SIGN_P12 is non-empty.
+notarize:
+  macos:
+    - enabled: '{{ ne (envOrDefault "MACOS_SIGN_P12" "") "" }}'
+      ids: [trustabl-discover-universal]
+      sign:
+        certificate: "{{ .Env.MACOS_SIGN_P12 }}"
+        password: "{{ .Env.MACOS_SIGN_PASSWORD }}"
+      notarize:
+        issuer_id: "{{ .Env.MACOS_NOTARY_ISSUER_ID }}"
+        key_id: "{{ .Env.MACOS_NOTARY_KEY_ID }}"
+        key: "{{ .Env.MACOS_NOTARY_KEY }}"
+        wait: true
+        timeout: 20m
+
+release:
+  draft: false
+  prerelease: auto
+
+homebrew_casks:
+  - name: trustabl-discover
+    ids: [default]
+    binaries: [trustabl-discover]
+    homepage: https://github.com/trustabl/shadow-ai
+    description: Command-line tool that finds the AI agents a company runs
+    repository:
+      owner: trustabl
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+    directory: Casks
+    skip_upload: auto
+    # Removes the quarantine flag. Emitted only for an unsigned macOS binary.
+    hooks:
+      post:
+        install: |
+          {{- if eq (envOrDefault "MACOS_SIGN_P12" "") "" }}
+          if OS.mac?
+            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/trustabl-discover"]
+          end
+          {{- end }}
+
+scoops:
+  - name: trustabl-discover
+    ids: [default]
+    homepage: https://github.com/trustabl/shadow-ai
+    description: Command-line tool that finds the AI agents a company runs
+    license: Apache-2.0
+    skip_upload: auto
+    repository:
+      owner: trustabl
+      name: scoop-bucket
+      token: "{{ .Env.SCOOP_BUCKET_GITHUB_TOKEN }}"
+
+changelog:
+  use: github
+  sort: asc
+  filters:
+    exclude:
+      - '^docs(\(.+\))?:'
+      - '^test(\(.+\))?:'
+      - '^chore(\(.+\))?:'
