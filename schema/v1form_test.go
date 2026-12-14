@@ -73,16 +73,19 @@ func TestV1Form_LowercasesAddressesAndRepos(t *testing.T) {
 		agentFor("device:lp-0142", "process:claude", "", Evidence{"kind": "network_connection", "host": "API.Example.COM", "port": 443}),
 		agentFor("device:lp-0142", "process:claude", "", Evidence{"kind": "agent_card", "host": "Agent.Example.COM", "signature": "unsigned"}),
 		agentFor("cluster:prod-1", "process:claude", "", Evidence{"kind": "workload", "workload": "web", "source": "GitHub.com/Acme/Agents"}),
+		agentFor("platform:copilot-studio", "platform:copilot-studio:cr123_hrHelper", "", Evidence{"kind": "platform_record",
+			"platform": "copilot-studio", "agent_id": "cr123_hrHelper", "knowledge": []string{"sharepoint:Contoso.SharePoint.com", "files"}}),
 	)
 	out, refused := V1Form(r, testNow)
 	requireEmpty(t, refused)
-	requireLen(t, out.Observations, 5)
+	requireLen(t, out.Observations, 6)
 	assertEqual(t, "dana@corp.test", out.Observations[0].Person)
 	assertEqual(t, "repo:github.com/acme/agents:src/Agent.py#agt_1", out.Observations[0].Fingerprint)
 	assertEqual(t, "oauth:0oa19bntll839dKi6698:dana@corp.test", out.Observations[1].Fingerprint)
 	assertEqual(t, "api.example.com", out.Observations[2].Evidence["host"])
 	assertEqual(t, "agent.example.com", out.Observations[3].Evidence["host"])
 	assertEqual(t, "github.com/acme/agents", out.Observations[4].Evidence["source"])
+	assertEqual(t, []string{"files", "sharepoint:contoso.sharepoint.com"}, out.Observations[5].Evidence["knowledge"])
 	for _, o := range out.Observations {
 		assertEqual(t, Version1, o.SchemaVersion)
 		assertEqual(t, "", o.Connector+o.Role)

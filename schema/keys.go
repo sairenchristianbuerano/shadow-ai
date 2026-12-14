@@ -85,7 +85,7 @@ func keyForm(s string) (string, bool) {
 		return "", false
 	}
 	if arnShape.MatchString(s) {
-		return KeyARN, true
+		return KeyARN, !arnHoldsCredential(s)
 	}
 	prefix, rest, found := strings.Cut(s, ":")
 	if !found || rest == "" {
@@ -125,6 +125,21 @@ func keyForm(s string) (string, bool) {
 		return KeyRepoCandidate, true
 	}
 	return "", false
+}
+
+// arnHoldsCredential reports whether an ARN bears a credential's mark. A
+// resource id in an ARN can look random, so only the marks count, as for a
+// resource key. A user and password before a host can start any part of it.
+func arnHoldsCredential(s string) bool {
+	if credentialMark(s) {
+		return true
+	}
+	for i := 1; i < len(s); i++ {
+		if (s[i-1] == ':' || s[i-1] == '/') && userinfo.MatchString(s[i:]) {
+			return true
+		}
+	}
+	return false
 }
 
 func cutLast(s, sep string) (before, after string, ok bool) {

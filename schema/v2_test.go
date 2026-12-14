@@ -501,6 +501,7 @@ func TestEvidence_APIRecordOnlyInV2(t *testing.T) {
 	cases := map[string]string{
 		"no leading slash":    "orgs/members",
 		"an empty segment":    "/orgs//members",
+		"only empty segments": "//",
 		"a dot segment":       "/orgs/./members",
 		"a climbing segment":  "/orgs/../members",
 		"a query":             "/orgs?id=1",

@@ -252,8 +252,8 @@ func checkEndpoint(s string) string {
 	if len(s) > 255 || !strings.HasPrefix(s, "/") || !endpointRunes.MatchString(s) {
 		return ReasonShape
 	}
-	if rest := strings.TrimSuffix(s[1:], "/"); rest != "" {
-		for _, seg := range strings.Split(rest, "/") {
+	if s != "/" {
+		for _, seg := range strings.Split(strings.TrimSuffix(s[1:], "/"), "/") {
 			if seg == "" || seg == "." || seg == ".." {
 				return ReasonShape
 			}

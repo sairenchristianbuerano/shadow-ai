@@ -14,9 +14,9 @@ import (
 // The result holds version 1's report fields and, in order, the agent and lead
 // observations that version 1 accepts. Names a version 1 reader keeps in lower
 // case are lowered first (the machine, device sources, addresses, the host and
-// path of a repo fingerprint, the user of an oauth fingerprint, and the hosts
-// and image sources in evidence). The tool and run blocks, the other blocks and
-// every other kind of observation stay in r.
+// path of a repo fingerprint, the user of an oauth fingerprint, and the hosts,
+// knowledge hosts and image sources in evidence). The tool and run blocks, the
+// other blocks and every other kind of observation stay in r.
 //
 // Each thing left out comes with a Refusal that names a field and a reason and
 // never a value. An observation left out has its index in r.Observations. A
@@ -173,8 +173,35 @@ func v1Candidate(obs Observation) Observation {
 		if s, ok := c.Evidence[field].(string); ok && field != "" {
 			c.Evidence[field] = strings.ToLower(s)
 		}
+		if kind == "platform_record" {
+			c.Evidence["knowledge"] = lowerKnowledge(c.Evidence["knowledge"])
+		}
 	}
 	return c
+}
+
+// lowerKnowledge lowers the host of each knowledge source, kind:host. Anything
+// else is returned as it is.
+func lowerKnowledge(v any) any {
+	lower := func(s string) string {
+		if kind, host, ok := strings.Cut(s, ":"); ok {
+			return kind + ":" + strings.ToLower(host)
+		}
+		return s
+	}
+	switch list := v.(type) {
+	case []string:
+		for i, s := range list {
+			list[i] = lower(s)
+		}
+	case []any:
+		for i, e := range list {
+			if s, ok := e.(string); ok {
+				list[i] = lower(s)
+			}
+		}
+	}
+	return v
 }
 
 // lowerFingerprint lowers the parts of a fingerprint a version 1 reader keeps

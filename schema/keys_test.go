@@ -143,3 +143,33 @@ func TestGaps_PassV1GapRule(t *testing.T) {
 	assertEqual(t, "read_denied.home", GapReadDenied("home"))
 	assertEqual(t, "key_conflict.arn", GapKeyConflict(KeyARN))
 }
+
+// TestParseKey_RefusesACredential plants a marked credential in each key form
+// that holds free text. None of them may become a key.
+func TestParseKey_RefusesACredential(t *testing.T) {
+	forms := map[string]func(string) string{
+		KeyARN:           func(s string) string { return "arn:aws:iam::123456789012:user/" + s },
+		"bare " + KeyARN: func(s string) string { return "arn:aws:iam::123456789012:" + s },
+		KeyResource:      func(s string) string { return "resource:aws:" + s },
+		KeyCred:          func(s string) string { return "cred:github:" + s },
+		KeyGrant:         func(s string) string { return "grant:okta:" + s },
+		KeyDeviceMDM:     func(s string) string { return "device-mdm:jamf:" + s },
+		KeyDeviceName:    func(s string) string { return "device-name:" + s },
+		KeyProcessName:   func(s string) string { return "process-name:" + s },
+		KeyOAuthClient:   func(s string) string { return "oauth-client:okta:" + s },
+		KeySig:           func(s string) string { return "sig:" + s + "@dev_0123456789abcdef" },
+		KeyPlatform:      func(s string) string { return "platform:copilot-studio:" + s },
+		KeyRepo:          func(s string) string { return "repo:github.com/acme/agents:src/a.py#" + s },
+		KeyEmail:         func(s string) string { return "email:" + s },
+		KeyRepoCandidate: func(s string) string { return "repo:github.com/acme/" + s },
+	}
+	for _, secret := range plantedSecrets {
+		if !markedSecret(secret) {
+			continue
+		}
+		for form, key := range forms {
+			_, ok := ParseKey(key(secret))
+			assertTrue(t, !ok, "a credential became a %s key", form)
+		}
+	}
+}
