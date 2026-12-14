@@ -451,19 +451,27 @@ func scopesField(raw json.RawMessage, _ time.Time) (any, string) {
 		return nil, ReasonTooMany
 	}
 	for _, s := range list {
-		if !scopeShape.MatchString(s) {
-			return nil, ReasonShape
-		}
-		// A scope may be a URL, and that is the one place one is allowed.
-		bare := s
-		if i := strings.Index(s, "://"); i >= 0 {
-			bare = s[i+3:]
-		}
-		if looksSecret(bare) {
-			return nil, ReasonCredential
+		if why := checkScope(s); why != "" {
+			return nil, why
 		}
 	}
 	return sortedSet(list), ""
+}
+
+// checkScope takes one scope of a grant.
+func checkScope(s string) string {
+	if !scopeShape.MatchString(s) {
+		return ReasonShape
+	}
+	// A scope may be a URL, and that is the one place one is allowed.
+	bare := s
+	if i := strings.Index(s, "://"); i >= 0 {
+		bare = s[i+3:]
+	}
+	if looksSecret(bare) {
+		return ReasonCredential
+	}
+	return ""
 }
 
 // checkShortLabel takes a short name a vendor chose.

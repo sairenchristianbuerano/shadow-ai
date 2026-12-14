@@ -378,7 +378,17 @@ func TestGoldenSet_Versions(t *testing.T) {
 	entries, err := fs.ReadDir(set, ".")
 	requireNoError(t, err)
 	requireLen(t, entries, 7)
-	for _, v := range []string{"2", ""} {
+	set, err = GoldenSet("2")
+	requireNoError(t, err)
+	entries, err = fs.ReadDir(set, ".")
+	requireNoError(t, err)
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	assertEqual(t, []string{"digests.txt", "refused.json", "report-clean-machine.json", "report-cloud.json", "report-coding-agent-parts.json",
+		"report-identity-org.json", "report-machine-agents.json", "report-merged-agent.json", "valid.json"}, names)
+	for _, v := range []string{"3", ""} {
 		_, err := GoldenSet(v)
 		assertTrue(t, err != nil, "version %q has no set", v)
 	}

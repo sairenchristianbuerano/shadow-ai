@@ -97,9 +97,11 @@ const (
 
 // Refusal says why an observation, or a whole report, was refused: which
 // field, and why. Index is the observation's place in the report as sent, or
-// WholeReport.
+// WholeReport. For an entry of one of a version 2 report's blocks (BlockAgents
+// and the others), Block names the block and Index is the entry's place in it.
 type Refusal struct {
 	Index  int    `json:"index"`
+	Block  string `json:"block,omitempty"`
 	Field  string `json:"field"`
 	Reason string `json:"reason"`
 }
@@ -188,6 +190,15 @@ type Report struct {
 	// an empty list clears it.
 	NotCovered   *[]string     `json:"not_covered,omitempty"`
 	Observations []Observation `json:"observations"`
+	// Tool, Run and the lists below are schema version 2's: which tool made the
+	// report, which run and which part of it this is, and the blocks that say what
+	// the run found (see blocks.go).
+	Tool            *Tool            `json:"tool,omitempty"`
+	Run             *Run             `json:"run,omitempty"`
+	Sources         []SourceEntry    `json:"sources,omitempty"`
+	Recommendations []Recommendation `json:"recommendations,omitempty"`
+	Agents          []Agent          `json:"agents,omitempty"`
+	Setups          []Setup          `json:"setups,omitempty"`
 }
 
 // Canonical is the observation in canonical form: RFC 8785 for the values the
@@ -456,7 +467,11 @@ func readReport(raw []byte, now time.Time, version string, observation func(json
 	if !ok {
 		return whole("", ReasonJSON)
 	}
-	if name, found := unknownField(o, reportFields); found {
+	fields := reportFields
+	if version == Version2 {
+		fields = reportFieldsV2
+	}
+	if name, found := unknownField(o, fields); found {
 		return whole(name, ReasonNotInSchema)
 	}
 
@@ -537,6 +552,13 @@ func readReport(raw []byte, now time.Time, version string, observation func(json
 		gaps := sortedSet(list)
 		report.NotCovered = &gaps
 	}
+	var blocks pendingBlocks
+	if version == Version2 {
+		var field, why string
+		if blocks, field, why = readBlockHeads(o, report, now); why != "" {
+			return whole(field, why)
+		}
+	}
 	rawList, present := o["observations"]
 	if !present {
 		return whole("observations", ReasonMissing)
@@ -558,6 +580,9 @@ func readReport(raw []byte, now time.Time, version string, observation func(json
 			continue
 		}
 		report.Observations = append(report.Observations, obs)
+	}
+	if version == Version2 {
+		refused = append(refused, blocks.parse(report, now)...)
 	}
 	return report, refused
 }
