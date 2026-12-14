@@ -1,0 +1,1 @@
+{"collector":"endpoint-osquery","expected_machines":["lp-0142","lp-0143","lp-0144"],"interval_seconds":86400,"observations":[],"reported_at":"2026-11-09T02:15:00Z","schema_version":"1"}

@@ -1,0 +1,350 @@
+package schema
+
+import (
+	"encoding/json"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// plantedSecrets are the shapes a credential turns up in. They are made up, or
+// the vendors' own documentation examples.
+var plantedSecrets = []string{
+	"sk-" + "ant-api03-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEf",
+	"ghp" + "_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+	"AKIA" + "IOSFODNN7EXAMPLE",
+	"q3Zt8LwX1vB7nK2mR9sY4dF6hJ0pC5gT/aE+uI1o",
+	"xox" + "b-123456789012-123456789012-AbCdEfGhIjKlMnOpQrStUvWx",
+	"eyJ" + "hbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N",
+	"dGhpcyBpcyBhIGxvbmcgYmFzZTY0IHNlY3JldCB2YWx1ZQ==",
+	"---" + "--BEGIN PRIVATE KEY-----",
+	"postgres://svc:hunter2hunter2@db.corp.test/app",
+	"svc:hunter2hunter2@db.corp.test",
+	"9f2c4a7e1b3d5f60718293a4b5c6d7e8f9012345",
+	// A credential with something stuck on the front of it.
+	"ci-AKIA" + "IOSFODNN7EXAMPLE",
+	"agent_ghp" + "_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+}
+
+// markedSecret reports whether a planted secret bears a credential's mark, which
+// is what still refuses it in a field whose real values are random. The others
+// are the schema's stated limit there (evidenceField.highEntropy).
+func markedSecret(s string) bool {
+	return credentialMark(s)
+}
+
+// The privacy test. A secret planted in any string an observation
+// carries is refused: the observation does not get through, whichever field
+// held it, and the reason sent back never repeats the value. This is the
+// choice the schema makes: refuse, loudly, rather than store the rest and
+// drop the field, because a collector that sends one is misconfigured and
+// should hear about it (a receiver takes the same line).
+func TestSecret_PlantedInAnyFieldIsRefusedAndNeverEchoed(t *testing.T) {
+	plant := func(t *testing.T, o map[string]any, secret, field string) {
+		t.Helper()
+		report, refused := ParseReport(reportBody(t, o), testNow)
+		requireNotNil(t, report)
+		assertEmpty(t, report.Observations, "%s: an observation holding %q got through", field, secret)
+		requireLen(t, refused, 1, field)
+		assertEqual(t, field, refused[0].Field)
+		whole := mustJSON(t, refused)
+		assertNotContains(t, string(whole), secret, "%s: the refusal repeats the value", field)
+	}
+
+	for _, secret := range plantedSecrets {
+		// The observation's own text fields.
+		for _, field := range []string{"name", "person", "source", "fingerprint"} {
+			o := goodObservation()
+			o[field] = secret
+			plant(t, o, secret, field)
+		}
+		// The parts of a fingerprint.
+		parts := []string{"repo:github.com/acme/agents:" + secret, "process:" + secret}
+		if markedSecret(secret) {
+			parts = append(parts, "platform:copilot-studio:"+secret, "oauth:"+secret+":dana@corp.test")
+		}
+		for _, fp := range parts {
+			o := goodObservation()
+			o["fingerprint"] = fp
+			plant(t, o, secret, "fingerprint")
+		}
+		// A path that holds one further in.
+		o := goodObservation()
+		o["evidence"] = map[string]any{"kind": "file", "path": "~/tokens/" + secret}
+		if strings.Contains(secret, "9f2c4a7e") {
+			// All hex: a package store's directory looks just the same.
+			o["evidence"] = map[string]any{"kind": "repo_file", "path": "tokens/" + secret}
+		}
+		plant(t, o, secret, "evidence.path")
+		// Every string field of every kind of evidence.
+		for kind, fields := range evidenceSchema {
+			base := goodEvidence(t, kind)
+			for _, f := range fields {
+				if _, isString := base[f.name].(string); !isString {
+					continue
+				}
+				if f.highEntropy && !markedSecret(secret) {
+					continue
+				}
+				e := copyEvidence(base)
+				e[f.name] = secret
+				o := goodObservation()
+				o["evidence"] = e
+				plant(t, o, secret, "evidence."+f.name)
+			}
+			// Every list, beside a value the list takes.
+			for _, f := range fields {
+				list, isList := base[f.name].([]any)
+				if !isList {
+					continue
+				}
+				e := copyEvidence(base)
+				e[f.name] = []any{list[0], secret}
+				o := goodObservation()
+				o["evidence"] = e
+				plant(t, o, secret, "evidence."+f.name)
+			}
+		}
+	}
+}
+
+// A field the schema does not have is refused, under a name that cannot carry
+// the value it was hiding in.
+func TestSecret_AFieldNamedForASecretIsNotEchoed(t *testing.T) {
+	for _, secret := range append([]string{"a3f9c1e7b2d84f60a3f9c1e7b2d84f60"}, plantedSecrets...) {
+		o := goodObservation()
+		o[secret] = "x"
+		_, refused := ParseReport(reportBody(t, o), testNow)
+		requireLen(t, refused, 1)
+		assertEqual(t, Refusal{Index: 0, Field: "", Reason: ReasonNotInSchema}, refused[0], secret)
+
+		e := goodEvidence(t, "file")
+		e[secret] = "x"
+		o = goodObservation()
+		o["evidence"] = e
+		_, refused = ParseReport(reportBody(t, o), testNow)
+		requireLen(t, refused, 1)
+		assertEqual(t, Refusal{Index: 0, Field: "evidence", Reason: ReasonNotInSchema}, refused[0], secret)
+	}
+}
+
+// What is high in entropy by nature gets through where the schema says so,
+// and what merely looks long and mixed does not get refused as a credential:
+// each of these is a real name from a real inventory.
+func TestSecret_DoesNotCatchOrdinaryNames(t *testing.T) {
+	for _, s := range []string{
+		"CustomerSupportTriageAgent",
+		"GoogleCloudPlatformServiceAccount1",
+		"XMLHttpRequestDownloadManagerV2",
+		"customer_support_triage_agent_v2",
+		"api/v1/chat/completions",
+		"Library/Application/Support/Cursor",
+		"Applications/Microsoft365/Word",
+		"Cursor/v1/resources/app",
+		"MyAgentToolRunnerForAcme",
+		"sk-learn",
+		"hf_transfer",
+		"npm_package_manager_thing",
+		"pk_checkout_agent",
+		"ASIAN-cuisine-recommender",
+		"7f3a9c1e-0000-4000-8000-000000000001",
+	} {
+		assertFalse(t, looksSecret(s), s)
+	}
+	for _, s := range []string{
+		"key,AKIA" + "IOSFODNN7EXAMPLE",
+		"(AKIA" + "IOSFODNN7EXAMPLE)",
+		"sk-" + "ant-api03-AbCdEfGhIjKlMnOpQrStUvWx",
+		"git" + "hub_pat_11ABCDEFG0abcdefghijkl_mnopqrstuvwxyz",
+	} {
+		assertTrue(t, looksSecret(s), s)
+	}
+	assertTrue(t, pathLooksSecret("~/.config/ghp"+"_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/x"))
+	assertFalse(t, pathLooksSecret("~/.pnpm/opencode-ai@1.0.0_"+strings.Repeat("a1", 16)+"/x"), "a package store's hash is hex")
+}
+
+// goodEvidence is one acceptable object of a kind, with every field the kind
+// allows set, so a test can plant in each.
+func goodEvidence(t *testing.T, kind string) map[string]any {
+	t.Helper()
+	examples := map[string]map[string]any{
+		"repo_file":          {"path": "src/a.py", "start_line": 1, "sdk": "openai_agents", "language": "python", "contract_id": "ctr_1a2b3c4d", "commit": strings.Repeat("ab", 20)},
+		"file":               {"path": "~/.claude/settings.json", "sha256": strings.Repeat("9f", 32)},
+		"process":            {"process": "claude", "path": "/usr/local/bin/claude", "version": "2.1.0", "sha256": strings.Repeat("9f", 32)},
+		"installed_app":      {"app": "Grok", "version": "1.4", "publisher": "xAI", "path": "/Applications/Grok.app"},
+		"npm_package":        {"package": "opencode-ai", "version": "1.0.0", "path": "/usr/local/lib/node_modules/opencode-ai"},
+		"python_package":     {"package": "aider-chat", "version": "1.0.0", "path": "/usr/lib/python3/dist-packages/aider"},
+		"ide_extension":      {"extension": "anthropic.claude-code", "publisher": "anthropic", "version": "2.1.0", "ide": "vscode"},
+		"browser_extension":  {"extension": "abcdefghijklmnop", "version": "1.0.0", "browser": "chrome"},
+		"network_connection": {"host": "api.anthropic.com", "port": 443, "process": "claude"},
+		"oauth_grant":        {"provider": "okta", "client_id": "0oa19bntll839dKi6698", "scopes": []any{"okta.users.read"}, "granted_at": "2026-10-01T00:00:00Z"},
+		"log_event":          {"provider": "okta", "event": "user.session.start", "event_id": "7f3a9c1e", "at": "2026-11-08T12:00:00Z"},
+		"platform_record": {"platform": "copilot-studio", "agent_id": "cr123_supportAgent", "environment": "default",
+			"tools": []any{"Send an email (V2)"}, "connectors": []any{"shared_office365"}, "knowledge": []any{"sharepoint:contoso.sharepoint.com"},
+			"built_with": "copilot-studio", "publishers": []any{"custom"}, "channels": []any{"teams"}, "versions": []any{"1.2.0"},
+			"status": "available", "agent_identity": "1b7313c4-05d0-4a08-88e3-7b76c003a0a2", "blueprint": "00001111-aaaa-2222-bbbb-3333cccc4444",
+			"identity_state": "enabled", "person_roles": []any{"sponsor"}},
+		"agent_card": {"host": "agent.corp.test", "port": 8443, "provider": "Acme", "version": "1.2.0", "skills": []any{"Route planner"},
+			"endpoints": []any{"jsonrpc:agent.corp.test"}, "auth": []any{"oauth2"}, "signature": "verified", "extended_card": true},
+		"workload": {"workload": "deployment/support-agent", "cluster": "prod-1", "namespace": "agents", "image": "registry.corp.test/agents/support:1.2.3", "source": "github.com/acme/agents"},
+	}
+	e, ok := examples[kind]
+	requireTrue(t, ok, "add an example for evidence kind %s", kind)
+	e["kind"] = kind
+	for _, f := range evidenceSchema[kind] {
+		requireContains(t, e, f.name, "the %s example leaves out %s, so nothing plants in it", kind, f.name)
+	}
+	report, refused := ParseReport(reportBody(t, withEvidence(e)), testNow)
+	requireEmpty(t, refused, kind)
+	requireLen(t, report.Observations, 1)
+	return e
+}
+
+func withEvidence(e map[string]any) map[string]any {
+	o := goodObservation()
+	o["evidence"] = e
+	return o
+}
+
+func copyEvidence(e map[string]any) map[string]any {
+	out := make(map[string]any, len(e))
+	for k, v := range e {
+		out[k] = v
+	}
+	return out
+}
+
+// The field list is the privacy review. Adding a field to what an observation
+// or a report carries, or to any kind of evidence, fails here until the field
+// is listed with why a reviewer needs it.
+func TestProjection_EveryFieldIsJustified(t *testing.T) {
+	justified := map[string]string{
+		// The observation (agent, collector, source, time, evidence, confidence).
+		"Observation.schema_version": "says how to read the rest",
+		"Observation.kind":           "a lead is not an agent record",
+		"Observation.collector":      "required field",
+		"Observation.source":         "required field: which machine, repo or tenant",
+		"Observation.observed_at":    "required field",
+		"Observation.layer":          "agent field",
+		"Observation.agent_type":     "agent field",
+		"Observation.name":           "agent field; at most 200 plain characters",
+		"Observation.fingerprint":    "agent field; the dedupe key",
+		"Observation.confidence":     "required field",
+		"Observation.evidence":       "required field; allowed values listed below",
+		"Observation.person":         "a lead is tied to a person; an address, which the schema allows",
+
+		// The report: what coverage needs and nothing about an agent.
+		"Report.schema_version":    "says how to read the rest",
+		"Report.collector":         "must match the token",
+		"Report.reported_at":       "the coverage record's last report time",
+		"Report.machine":           "the machine this report speaks for; a device name, which the schema allows",
+		"Report.interval_seconds":  "when a silent collector counts as not reporting",
+		"Report.lag_seconds":       "how stale its source can be, so a late platform inventory does not read as live",
+		"Report.expected_machines": "device names, so a machine with no report is listed",
+		"Report.not_covered":       "named gaps",
+		"Report.observations":      "the observations",
+
+		// Evidence: file, process, token, log line.
+		"repo_file.path":                 "the file, relative to the repo",
+		"repo_file.start_line":           "where in the file",
+		"repo_file.sdk":                  "what the scanner matched",
+		"repo_file.language":             "what the scanner matched",
+		"repo_file.contract_id":          "the contract it came from",
+		"repo_file.commit":               "the version scanned",
+		"file.path":                      "the file; its contents never",
+		"file.sha256":                    "which build of it, without the bytes",
+		"process.process":                "the process's name; never its command line or environment",
+		"process.path":                   "the binary",
+		"process.version":                "so an upgrade reads as an upgrade",
+		"process.sha256":                 "which build",
+		"installed_app.app":              "the app's name",
+		"installed_app.version":          "so an upgrade reads as an upgrade",
+		"installed_app.publisher":        "tells two apps of a name apart",
+		"installed_app.path":             "where it is installed",
+		"npm_package.package":            "the package",
+		"npm_package.version":            "so an upgrade reads as an upgrade",
+		"npm_package.path":               "where it is installed",
+		"python_package.package":         "the package",
+		"python_package.version":         "so an upgrade reads as an upgrade",
+		"python_package.path":            "where it is installed",
+		"ide_extension.extension":        "the extension",
+		"ide_extension.publisher":        "tells two extensions of a name apart",
+		"ide_extension.version":          "so an upgrade reads as an upgrade",
+		"ide_extension.ide":              "which IDE",
+		"browser_extension.extension":    "the extension; never what the browser visited",
+		"browser_extension.version":      "so an upgrade reads as an upgrade",
+		"browser_extension.browser":      "which browser",
+		"network_connection.host":        "the model endpoint's host; never a path, a query or a body",
+		"network_connection.port":        "tells an endpoint from a proxy",
+		"network_connection.process":     "which process made the connection",
+		"oauth_grant.provider":           "which identity system",
+		"oauth_grant.client_id":          "which client holds the grant; the token itself never",
+		"oauth_grant.scopes":             "what the grant reaches",
+		"oauth_grant.granted_at":         "how long it has been held",
+		"log_event.provider":             "which log",
+		"log_event.event":                "the event's type; never the line",
+		"log_event.event_id":             "lets a reviewer find the line in the customer's own log",
+		"log_event.at":                   "when it happened",
+		"platform_record.platform":       "which platform",
+		"platform_record.agent_id":       "the platform's id for it",
+		"platform_record.environment":    "which of the platform's environments",
+		"platform_record.tools":          "what the agent's planner can call, by name, which is what a contract on it allows; never the inputs",
+		"platform_record.connectors":     "which outside systems those tools reach, by the platform's connector id",
+		"platform_record.knowledge":      "what it reads, by kind and host; never a path or a document",
+		"platform_record.built_with":     "which platform built an agent Microsoft's registry lists",
+		"platform_record.publishers":     "who published it: Microsoft, a partner, the organization, or its creator sharing it",
+		"platform_record.channels":       "where people reach it: Copilot, Teams, Outlook",
+		"platform_record.versions":       "which versions are out",
+		"platform_record.status":         "whether it is available, blocked or waiting for an admin",
+		"platform_record.agent_identity": "its Entra agent identity, which links it to its record",
+		"platform_record.blueprint":      "the blueprint its identity was made from",
+		"platform_record.identity_state": "whether its identity can sign in",
+		"platform_record.person_roles":   "what the observation's person is to it: owner or sponsor; never the person, who is the observation's own field",
+		"workload.workload":              "the workload",
+		"workload.cluster":               "which cluster",
+		"workload.namespace":             "where in the cluster",
+		"workload.image":                 "which image",
+		"agent_card.host":                "the host whose card it is",
+		"agent_card.port":                "the port the card was read on",
+		"agent_card.provider":            "who the card says provides the agent; a claim",
+		"agent_card.version":             "the agent's version, by its card",
+		"agent_card.skills":              "what the card says the agent offers, by name; never an example input",
+		"agent_card.endpoints":           "where the card says it is served, as binding and host; never a path",
+		"agent_card.auth":                "the kinds of authentication the card asks of a caller; never a key",
+		"agent_card.signature":           "whether the card was signed and the signature held, so a claim reads as one",
+		"agent_card.extended_card":       "whether an authenticated extended card exists, which is never requested without credentials",
+		"workload.source":                "the repo the image was built from, from its labels, which links a running image to its code; host and path only",
+	}
+
+	seen := map[string]bool{}
+	for _, typ := range []reflect.Type{reflect.TypeOf(Observation{}), reflect.TypeOf(Report{})} {
+		for i := 0; i < typ.NumField(); i++ {
+			name, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
+			seen[typ.Name()+"."+name] = true
+		}
+	}
+	for kind, fields := range evidenceSchema {
+		for _, f := range fields {
+			seen[kind+"."+f.name] = true
+		}
+	}
+	for field := range seen {
+		assertNotEmpty(t, justified[field], "%s has no justification: say here why the evidence line needs it, or leave it out", field)
+	}
+	for field := range justified {
+		assertTrue(t, seen[field], "%s is justified here but no longer exists", field)
+	}
+}
+
+// No value the schema reads gets into a Refusal, because a refusal is sent
+// back and stored on the coverage record. The reasons are constants.
+func TestRefusal_HoldsNoValueItRead(t *testing.T) {
+	marker := "MARKERVALUEMARKERVALUE"
+	o := goodObservation()
+	o["name"] = "bad\n" + marker
+	o["evidence"] = map[string]any{"kind": marker}
+	_, refused := ParseReport(reportBody(t, o), testNow)
+	b, err := json.Marshal(refused)
+	requireNoError(t, err)
+	assertNotContains(t, string(b), marker)
+}

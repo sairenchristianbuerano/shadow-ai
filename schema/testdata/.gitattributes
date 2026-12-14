@@ -1,0 +1,4 @@
+# Golden bytes for the report schema. Collectors in other repos hold a
+# byte-identical copy and compare against these files exactly, so git must never
+# rewrite a line ending in them, on any platform.
+* -text
