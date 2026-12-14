@@ -1,0 +1,41 @@
+# Report schema
+
+This page is for people who write or read Trustabl Discover reports. It says what a report holds, how versions work, and which version the tool sends.
+
+## What a report holds
+
+A report is one JSON document. It says which collector made it and when. It holds a list of observations, which are the things the collector saw: an agent, a lead (a sign that an agent exists), and in version 2 also devices, principals, grants, controls and parts. Each observation carries its own evidence. The Go package in `schema/` reads and checks reports.
+
+## Versions
+
+The schema has whole-number versions, written as strings: "1" and "2".
+
+Version 1 is frozen. Version 2 adds to it: new observation kinds, new fields, new evidence and key forms, and report blocks. Each version 2 observation must also name its connector and role. Every rule of version 1 still holds in version 2.
+
+Each version has a golden set in `schema/testdata/v1` and `schema/testdata/v2`. These are the exact bytes a writer or reader in any language can test against. To check a set without Go:
+
+```sh
+cd schema/testdata/v2 && sha256sum -c digests.txt && sha256sum digests.txt
+```
+
+The last line is the digest of the set. It must match the digest pinned in the tests of the `schema` package.
+
+## Later additions
+
+A version is frozen when a release first writes it. After that, its golden set and its digest never change.
+
+Anything a frozen version does not take goes into the next version. That means a field, a kind, an evidence kind, a key form, or a value in a closed list. The next version keeps every rule of the one before it.
+
+## What a Console accepts
+
+The tool pushes the version 1 form of a report. Every Console reads it.
+
+A Console that reads only version 1 refuses a version 2 report whole. It refuses it by the first field it does not know, or by the version. Once a Console reads version 2, its version refusal names the versions it reads. The tool then sends the newest version both sides know, and says which one it sent. A version refusal that names no versions means the Console reads version 1 only.
+
+## How long version 1 stays
+
+A Console reads version 1 for at least 12 months after the first Console release that reads version 2. It keeps reading it for as long as a supported collector still sends it.
+
+## Limits per request
+
+One request holds at most 1,000 observations and 2 MiB. The tool splits a larger report into parts.
