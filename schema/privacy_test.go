@@ -232,6 +232,10 @@ func TestProjection_EveryFieldIsJustified(t *testing.T) {
 		"Observation.confidence":     "required field",
 		"Observation.evidence":       "required field; allowed values listed below",
 		"Observation.person":         "a lead is tied to a person; an address, which the schema allows",
+		"Observation.connector":      "which connector made it, so a reviewer can find where to look",
+		"Observation.role":           "what the connector says it is for: found, identity, access, risk or control",
+		"Observation.keys":           "what two connectors match one thing by; each is a form the schema lists, with hashes for names and serials, never a raw serial or a name",
+		"Observation.attributes":     "what a device, principal, grant, control or part says, from the lists below",
 
 		// The report: what coverage needs and nothing about an agent.
 		"Report.schema_version":    "says how to read the rest",
@@ -314,6 +318,56 @@ func TestProjection_EveryFieldIsJustified(t *testing.T) {
 		"agent_card.signature":           "whether the card was signed and the signature held, so a claim reads as one",
 		"agent_card.extended_card":       "whether an authenticated extended card exists, which is never requested without credentials",
 		"workload.source":                "the repo the image was built from, from its labels, which links a running image to its code; host and path only",
+
+		// Evidence only version 2 knows, and the attributes of each kind of
+		// observation other than agent and lead.
+		"api_record.provider":                      "which provider the record came from",
+		"api_record.endpoint":                      "which endpoint returned it, as a path template; never a query or a body",
+		"api_record.record_id":                     "lets a reviewer find the record in the provider's own console",
+		"api_record.sha256":                        "which version of the record, without the record",
+		"attributes.device.device":                 "the machine's name, which a report may already name",
+		"attributes.device.os":                     "which kind of machine it is, so a reviewer knows where to look",
+		"attributes.device.os_version":             "so an old system reads as one",
+		"attributes.device.managed_by":             "which tool manages the machine, so an unmanaged one stands out",
+		"attributes.device.owner":                  "who the machine is assigned to, as an address, which the schema allows",
+		"attributes.device.posture_failed":         "which of the managing tool's checks the machine fails, by name",
+		"attributes.principal.address":             "who or what the principal is, as an address; one of this or principal_id",
+		"attributes.principal.principal_id":        "the provider's id for a principal with no address; one of this or address",
+		"attributes.principal.principal_type":      "a person, a service account, an application or an agent identity, which decides what to ask of it",
+		"attributes.principal.provider":            "which identity system holds it",
+		"attributes.principal.status":              "whether it can still sign in",
+		"attributes.grant.provider":                "which identity system gave the grant",
+		"attributes.grant.client_id":               "which client holds the grant; the token itself never",
+		"attributes.grant.scopes":                  "what the grant reaches",
+		"attributes.grant.person":                  "who gave it",
+		"attributes.grant.granted_at":              "how long it has been held",
+		"attributes.grant.admin_consent":           "whether an administrator gave it for everyone, which widens who is exposed",
+		"attributes.grant.app":                     "the app's name, as the provider shows it",
+		"attributes.control.mechanism":             "which control it is",
+		"attributes.control.strength":              "how hard the control is to get around, from 0 to 4",
+		"attributes.control.mode":                  "whether it only watches or also blocks",
+		"attributes.control.target":                "the agent it governs, by an agent key",
+		"attributes.part.part_type":                "which kind of part: a skill, subagent, plugin, hook or settings file",
+		"attributes.part.client":                   "which tool the part belongs to, by its signature id",
+		"attributes.part.scope":                    "who the part applies to: managed, user, project, plugin or skill",
+		"attributes.part.name":                     "the part's name, at most 200 plain characters",
+		"attributes.part.managed_source":           "how a managed part was delivered",
+		"attributes.part.plugin":                   "which plugin brought the part",
+		"attributes.part.marketplace":              "where the plugin was offered, by name",
+		"attributes.part.marketplace_source":       "where that marketplace is read from, by name",
+		"attributes.part.model":                    "which model the part asks for",
+		"attributes.part.event":                    "which event a hook runs on",
+		"attributes.part.version":                  "so an upgrade reads as an upgrade",
+		"attributes.part.enabled":                  "whether the part is switched on",
+		"attributes.part.tools":                    "which tools the part may call, by name; never a call's arguments",
+		"attributes.part.handler":                  "what kind of thing a hook runs; never the command",
+		"attributes.part.matcher":                  "which tool names a hook applies to, a pattern and not a command",
+		"attributes.part.program":                  "which program a hook or settings file names, as a slug",
+		"attributes.part.rules":                    "how many allow, ask and deny rules a settings file holds; never the rules",
+		"attributes.part.default_mode":             "which permission mode a settings file starts in",
+		"attributes.part.disable_all_hooks":        "whether a managed settings file turns every hook off",
+		"attributes.part.allow_managed_hooks_only": "whether a managed settings file allows only managed hooks",
+		"attributes.part.flags":                    "which risky settings are on, from a short list",
 	}
 
 	seen := map[string]bool{}
@@ -326,6 +380,16 @@ func TestProjection_EveryFieldIsJustified(t *testing.T) {
 	for kind, fields := range evidenceSchema {
 		for _, f := range fields {
 			seen[kind+"."+f.name] = true
+		}
+	}
+	for kind, fields := range evidenceSchemaV2 {
+		for _, f := range fields {
+			seen[kind+"."+f.name] = true
+		}
+	}
+	for kind, fields := range attributeSchema {
+		for _, f := range fields {
+			seen["attributes."+kind+"."+f.name] = true
 		}
 	}
 	for field := range seen {

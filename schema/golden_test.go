@@ -150,7 +150,7 @@ func TestGolden_RefusedExamplesAreRefused(t *testing.T) {
 	requireNotEmpty(t, examples)
 	for _, ex := range examples {
 		t.Run(ex.Name, func(t *testing.T) {
-			_, refused := ParseReport(ex.Report, testNow)
+			_, refused := ParseReportV1(ex.Report, testNow)
 			assertEqual(t, []Refusal{{Index: ex.Index, Field: ex.Field, Reason: ex.Reason}}, refused)
 		})
 	}

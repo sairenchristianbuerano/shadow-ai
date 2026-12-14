@@ -212,7 +212,7 @@ func TestParseReport_RefusesAMalformedReportWhole(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			bad := good()
 			c.change(bad)
-			report, refused := ParseReport(mustJSON(t, bad), testNow)
+			report, refused := ParseReportV1(mustJSON(t, bad), testNow)
 			assertNil(t, report)
 			requireLen(t, refused, 1)
 			assertEqual(t, Refusal{Index: WholeReport, Field: c.field, Reason: c.reason}, refused[0])

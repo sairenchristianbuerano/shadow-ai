@@ -153,9 +153,9 @@ var evidenceSchema = map[string][]evidenceField{
 	},
 }
 
-// parseEvidence reads one evidence object, returning the field at fault and
-// why, or an empty reason.
-func parseEvidence(raw json.RawMessage, now time.Time) (Evidence, string, string) {
+// parseEvidenceIn reads one evidence object, returning the field at fault and
+// why, or an empty reason. Version 2 also knows the kinds of evidenceSchemaV2.
+func parseEvidenceIn(raw json.RawMessage, now time.Time, v2 bool) (Evidence, string, string) {
 	o, ok := decodeObject(raw)
 	if !ok {
 		return nil, "evidence", ReasonObject
@@ -165,6 +165,9 @@ func parseEvidence(raw json.RawMessage, now time.Time) (Evidence, string, string
 		return nil, "evidence.kind", reason
 	}
 	fields, known := evidenceSchema[kind]
+	if !known && v2 {
+		fields, known = evidenceSchemaV2[kind]
+	}
 	if !known {
 		return nil, "evidence.kind", ReasonUnknownValue
 	}
@@ -178,18 +181,33 @@ func parseEvidence(raw json.RawMessage, now time.Time) (Evidence, string, string
 		}
 		return nil, "evidence." + name, ReasonNotInSchema
 	}
+	values, field, why := readFields(o, fields, "evidence.", now)
+	if why != "" {
+		return nil, field, why
+	}
 	out := Evidence{"kind": kind}
+	for name, v := range values {
+		out[name] = v
+	}
+	return out, "", ""
+}
+
+// readFields reads the fields of a table from o, in table order, refusing the
+// first that is missing when required or that its check refuses. prefix starts
+// the refusal's field name.
+func readFields(o object, fields []evidenceField, prefix string, now time.Time) (map[string]any, string, string) {
+	out := map[string]any{}
 	for _, f := range fields {
 		value, present := o[f.name]
 		if !present {
 			if f.required {
-				return nil, "evidence." + f.name, ReasonMissing
+				return nil, prefix + f.name, ReasonMissing
 			}
 			continue
 		}
 		v, why := f.check(value, now)
 		if why != "" {
-			return nil, "evidence." + f.name, why
+			return nil, prefix + f.name, why
 		}
 		out[f.name] = v
 	}

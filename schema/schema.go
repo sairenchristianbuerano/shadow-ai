@@ -117,7 +117,7 @@ func (r Refusal) Text() string {
 // are strings, whole numbers and lists of strings.
 type Evidence map[string]any
 
-// Observation is one thing a collector saw (schema version 1). It stands alone:
+// Observation is one thing a collector saw (schema version 1 or 2). It stands alone:
 // everything needed to read it is on it, so a list of them can leave the receiver
 // as they are.
 type Observation struct {
@@ -133,11 +133,11 @@ type Observation struct {
 	ObservedAt string `json:"observed_at"`
 	// Layer is the discovery layer: 1 in code, 2 with no repo, 3 on a
 	// builder platform, 4 vendor-hosted personal.
-	Layer     int    `json:"layer"`
-	AgentType string `json:"agent_type"`
-	Name      string `json:"name"`
+	Layer     int    `json:"layer,omitempty"`
+	AgentType string `json:"agent_type,omitempty"`
+	Name      string `json:"name,omitempty"`
 	// Fingerprint is the dedupe key: see ParseFingerprint for its forms.
-	Fingerprint string `json:"fingerprint"`
+	Fingerprint string `json:"fingerprint,omitempty"`
 	// Confidence is how sure the collector is, from 0 to 100, as a whole number:
 	// a float is one more thing two stacks can write differently.
 	Confidence int      `json:"confidence"`
@@ -145,6 +145,15 @@ type Observation struct {
 	// Person is the address of the person it is tied to, if any. Required on a
 	// lead.
 	Person string `json:"person,omitempty"`
+	// Connector, Role, Keys and Attributes are schema version 2's. Connector is
+	// the connector that produced the observation and Role what it is for: one
+	// of the Role values. Keys are the observation's keys, a set (see ParseKey).
+	// Attributes are what a device, principal, grant, control or part observation
+	// says, from the allow list for its kind.
+	Connector  string     `json:"connector,omitempty"`
+	Role       string     `json:"role,omitempty"`
+	Keys       []string   `json:"keys,omitempty"`
+	Attributes Attributes `json:"attributes,omitempty"`
 }
 
 // Report is one request on the collector route: what one collector has to say
@@ -414,12 +423,32 @@ func Millis(value string) int64 {
 
 var reportFields = []string{"schema_version", "collector", "reported_at", "machine", "interval_seconds", "lag_seconds", "expected_machines", "not_covered", "observations"}
 
-// ParseReport reads the bytes of a report. It returns the report holding the
-// observations that passed, and a Refusal for each that did not. A problem with
-// the report itself refuses all of it: the report is nil and there is one
+// ParseReport reads the bytes of a report of either version. It looks at
+// schema_version only to pick a path: the string "2" takes the version 2 path,
+// and anything else takes ParseReportV1's, so a report in any other version is
+// refused by its version.
+func ParseReport(raw []byte, now time.Time) (*Report, []Refusal) {
+	if o, ok := decodeObject(raw); ok {
+		if v, reason := o.readString("schema_version"); reason == "" && v == Version2 {
+			return readReport(raw, now, Version2, parseObservationV2)
+		}
+	}
+	return ParseReportV1(raw, now)
+}
+
+// ParseReportV1 reads the bytes of a report as a reader that knows version 1
+// only does: a version 2 report is refused whole. It returns the report holding
+// the observations that passed, and a Refusal for each that did not. A problem
+// with the report itself refuses all of it: the report is nil and there is one
 // Refusal, with Index WholeReport. Observations are checked one at a time and
 // each is refused for the first thing wrong with it, in the schema's order.
-func ParseReport(raw []byte, now time.Time) (*Report, []Refusal) {
+func ParseReportV1(raw []byte, now time.Time) (*Report, []Refusal) {
+	return readReport(raw, now, Version1, parseObservation)
+}
+
+// readReport is the report's own checks, shared by both versions, with the
+// version it reads and the observation parser of that version.
+func readReport(raw []byte, now time.Time, version string, observation func(json.RawMessage, *Report, time.Time) (Observation, string, string)) (*Report, []Refusal) {
 	whole := func(field, reason string) (*Report, []Refusal) {
 		return nil, []Refusal{{Index: WholeReport, Field: field, Reason: reason}}
 	}
@@ -436,7 +465,7 @@ func ParseReport(raw []byte, now time.Time) (*Report, []Refusal) {
 	if report.SchemaVersion, reason = o.readString("schema_version"); reason != "" {
 		return whole("schema_version", reason)
 	}
-	if report.SchemaVersion != Version1 {
+	if report.SchemaVersion != version {
 		return whole("schema_version", ReasonVersion)
 	}
 	if report.Collector, reason = o.readString("collector"); reason != "" {
@@ -523,7 +552,7 @@ func ParseReport(raw []byte, now time.Time) (*Report, []Refusal) {
 	report.Observations = []Observation{}
 	var refused []Refusal
 	for i, item := range items {
-		obs, field, why := parseObservation(item, report, now)
+		obs, field, why := observation(item, report, now)
 		if why != "" {
 			refused = append(refused, Refusal{Index: i, Field: field, Reason: why})
 			continue
@@ -574,73 +603,130 @@ func parseObservation(raw json.RawMessage, report *Report, now time.Time) (obs O
 	if obs.Kind != KindAgent && obs.Kind != KindLead {
 		return obs, "kind", ReasonUnknownValue
 	}
-	if obs.Collector, reason = o.readString("collector"); reason != "" {
-		return obs, "collector", reason
-	}
-	if obs.Collector != report.Collector {
-		return obs, "collector", ReasonNotTheReports
-	}
-	if obs.Source, reason = o.readString("source"); reason != "" {
-		return obs, "source", reason
-	}
-	if reason = checkSource(obs.Source, report.Machine); reason != "" {
-		return obs, "source", reason
-	}
-	if obs.ObservedAt, reason = o.readString("observed_at"); reason != "" {
-		return obs, "observed_at", reason
-	}
-	if reason = checkTime(obs.ObservedAt, now); reason != "" {
-		return obs, "observed_at", reason
-	}
-	if obs.Layer, reason = o.readInt("layer"); reason != "" {
-		return obs, "layer", reason
-	}
-	if obs.Layer < 1 || obs.Layer > 4 {
-		return obs, "layer", ReasonLayer
-	}
-	if obs.AgentType, reason = o.readString("agent_type"); reason != "" {
-		return obs, "agent_type", reason
-	}
-	if !slices.Contains(agentTypes, obs.AgentType) {
-		return obs, "agent_type", ReasonUnknownValue
-	}
-	if obs.Name, reason = o.readString("name"); reason != "" {
-		return obs, "name", reason
-	}
-	if reason = checkLabel(obs.Name, maxNameLen); reason != "" {
-		return obs, "name", reason
-	}
-	if obs.Fingerprint, reason = o.readString("fingerprint"); reason != "" {
-		return obs, "fingerprint", reason
-	}
-	if _, ok := ParseFingerprint(obs.Fingerprint); !ok {
-		return obs, "fingerprint", ReasonFingerprint
-	}
-	if obs.Confidence, reason = o.readInt("confidence"); reason != "" {
-		return obs, "confidence", reason
-	}
-	if obs.Confidence < 0 || obs.Confidence > 100 {
-		return obs, "confidence", ReasonConfidence
-	}
-	rawEvidence, present := o["evidence"]
-	if !present {
-		return obs, "evidence", ReasonMissing
-	}
-	if obs.Evidence, field, reason = parseEvidence(rawEvidence, now); reason != "" {
+	if field, reason = readCollector(o, &obs, report); reason != "" {
 		return obs, field, reason
 	}
+	if field, reason = readSource(o, &obs, report); reason != "" {
+		return obs, field, reason
+	}
+	if field, reason = readObservedAt(o, &obs, now); reason != "" {
+		return obs, field, reason
+	}
+	if field, reason = readAgentFields(o, &obs); reason != "" {
+		return obs, field, reason
+	}
+	if field, reason = readConfidence(o, &obs); reason != "" {
+		return obs, field, reason
+	}
+	if obs.Evidence, field, reason = readEvidence(o, now, false); reason != "" {
+		return obs, field, reason
+	}
+	if field, reason = readPerson(o, &obs); reason != "" {
+		return obs, field, reason
+	}
+	return obs, "", ""
+}
+
+// The readers below are the checks of one observation field or group, in the
+// form both versions use. Each returns the field at fault and why, or "".
+
+func readCollector(o object, obs *Observation, report *Report) (string, string) {
+	var reason string
+	if obs.Collector, reason = o.readString("collector"); reason != "" {
+		return "collector", reason
+	}
+	if obs.Collector != report.Collector {
+		return "collector", ReasonNotTheReports
+	}
+	return "", ""
+}
+
+func readSource(o object, obs *Observation, report *Report) (string, string) {
+	var reason string
+	if obs.Source, reason = o.readString("source"); reason != "" {
+		return "source", reason
+	}
+	if reason = checkSource(obs.Source, report.Machine); reason != "" {
+		return "source", reason
+	}
+	return "", ""
+}
+
+func readObservedAt(o object, obs *Observation, now time.Time) (string, string) {
+	var reason string
+	if obs.ObservedAt, reason = o.readString("observed_at"); reason != "" {
+		return "observed_at", reason
+	}
+	if reason = checkTime(obs.ObservedAt, now); reason != "" {
+		return "observed_at", reason
+	}
+	return "", ""
+}
+
+// readAgentFields reads layer, agent_type, name and fingerprint.
+func readAgentFields(o object, obs *Observation) (string, string) {
+	var reason string
+	if obs.Layer, reason = o.readInt("layer"); reason != "" {
+		return "layer", reason
+	}
+	if obs.Layer < 1 || obs.Layer > 4 {
+		return "layer", ReasonLayer
+	}
+	if obs.AgentType, reason = o.readString("agent_type"); reason != "" {
+		return "agent_type", reason
+	}
+	if !slices.Contains(agentTypes, obs.AgentType) {
+		return "agent_type", ReasonUnknownValue
+	}
+	if obs.Name, reason = o.readString("name"); reason != "" {
+		return "name", reason
+	}
+	if reason = checkLabel(obs.Name, maxNameLen); reason != "" {
+		return "name", reason
+	}
+	if obs.Fingerprint, reason = o.readString("fingerprint"); reason != "" {
+		return "fingerprint", reason
+	}
+	if _, ok := ParseFingerprint(obs.Fingerprint); !ok {
+		return "fingerprint", ReasonFingerprint
+	}
+	return "", ""
+}
+
+func readConfidence(o object, obs *Observation) (string, string) {
+	var reason string
+	if obs.Confidence, reason = o.readInt("confidence"); reason != "" {
+		return "confidence", reason
+	}
+	if obs.Confidence < 0 || obs.Confidence > 100 {
+		return "confidence", ReasonConfidence
+	}
+	return "", ""
+}
+
+func readEvidence(o object, now time.Time, v2 bool) (Evidence, string, string) {
+	rawEvidence, present := o["evidence"]
+	if !present {
+		return nil, "evidence", ReasonMissing
+	}
+	return parseEvidenceIn(rawEvidence, now, v2)
+}
+
+// readPerson reads the person, and holds a lead to having one.
+func readPerson(o object, obs *Observation) (string, string) {
+	var reason string
 	if _, present := o["person"]; present {
 		if obs.Person, reason = o.readString("person"); reason != "" {
-			return obs, "person", reason
+			return "person", reason
 		}
 		if len(obs.Person) > 320 || !addressShape.MatchString(obs.Person) || credentialMark(obs.Person) {
-			return obs, "person", ReasonAddress
+			return "person", ReasonAddress
 		}
 	}
 	if obs.Kind == KindLead && obs.Person == "" {
-		return obs, "person", ReasonLeadPerson
+		return "person", ReasonLeadPerson
 	}
-	return obs, "", ""
+	return "", ""
 }
 
 // checkSource says what is wrong with a source. A report that speaks for one
