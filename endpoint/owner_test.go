@@ -19,8 +19,12 @@ func TestReadOwnerAddress(t *testing.T) {
 			writeTree(t, root, c.files)
 			s := newTestScanner(t, env)
 			s.fs.Account("dana", env.Current.Path)
-			if got := readOwnerAddress(s, env.Current); got != c.want {
+			got, looked := readOwnerAddress(s, env.Current)
+			if got != c.want {
 				t.Errorf("got %q want %q", got, c.want)
+			}
+			if !looked {
+				t.Error("a missing file still counts as looked")
 			}
 		})
 	}

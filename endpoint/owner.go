@@ -1,14 +1,27 @@
 package endpoint
 
 import (
+	"errors"
 	"strings"
 
+	"github.com/trustabl/shadow-ai/endpoint/internal/safefs"
 	"github.com/trustabl/shadow-ai/schema"
 )
 
+// OwnerClaim says who a home's items belong to, for correlation.
+type OwnerClaim struct {
+	Via         string // "home_account" (weak) or "person_domain" (strong)
+	Account     string // the home folder's account
+	Person      string // an address, or "" when none was found
+	OwnerLooked bool   // every owner field file was tried, none refused or skipped
+}
+
 // readOwnerAddress returns the home's owner address from the bundle's owner
-// fields (git config), lower case, or "" when none passes the schema.
-func readOwnerAddress(s *scanner, h Home) string {
+// fields (git config), lower case, or "" when none passes the schema. looked
+// is true when every owner field file was tried and none was refused or
+// skipped; a file that is not there counts as looked.
+func readOwnerAddress(s *scanner, h Home) (addr string, looked bool) {
+	looked = true
 	for _, of := range s.bundle.OwnerFields {
 		if of.Format != "gitconfig" {
 			continue
@@ -20,15 +33,18 @@ func readOwnerAddress(s *scanner, h Home) string {
 		for _, f := range of.Files {
 			data, err := s.fs.ReadFile(s.homePath(h, f), "config")
 			if err != nil {
+				if !errors.Is(err, safefs.ErrNotExist) {
+					looked = false
+				}
 				continue
 			}
 			v := strings.ToLower(gitconfigValue(string(data), section, key))
-			if schema.ValidPerson(v) {
-				return v
+			if addr == "" && schema.ValidPerson(v) {
+				addr = v
 			}
 		}
 	}
-	return ""
+	return addr, looked
 }
 
 // gitconfigValue finds key in the plain [section] (no subsection), last

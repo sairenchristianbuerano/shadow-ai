@@ -12,11 +12,11 @@ import (
 
 // Home is one account's home folder.
 type Home struct {
-	Account string // folder name of the home
-	Path    string // machine path
-	SID     string // Windows profile SID, "" elsewhere
-	Person  bool   // false for root's home
-	Address string // filled by the scan from the bundle's owner fields
+	Account string     // folder name of the home
+	Path    string     // machine path
+	SID     string     // Windows profile SID, "" elsewhere
+	Person  bool       // false for root's home
+	Owner   OwnerClaim // filled by the scan (owner rules 2 and 7)
 }
 
 // Process is one running process. Only the name and the program path are
