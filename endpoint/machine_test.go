@@ -37,7 +37,7 @@ func TestReadMachine_Linux(t *testing.T) {
 	if m.OSVersion != "24.04" || m.EvidencePath != "/etc/os-release" || m.OS != "linux" {
 		t.Errorf("machine %+v", m)
 	}
-	if m.SerialKey != "device-serial:"+hexSum("sn-0142") {
+	if m.SerialKey != "device-serial:"+hexSum("SN-0142") {
 		t.Errorf("serial key %q", m.SerialKey)
 	}
 	if m.UUIDKey != "device-uuid:"+hexSum(strings.ToLower("4C4C4544-0000-1000-8000-B7C04F4D4C33")) {
@@ -92,25 +92,15 @@ func TestReadMachine_Windows(t *testing.T) {
 	if m.OSVersion != "26100" || m.EvidencePath != "C:/Windows/System32/config/SOFTWARE" {
 		t.Errorf("machine %+v", m)
 	}
-	if m.SerialKey != "device-serial:"+hexSum("sn-0142") || !strings.HasPrefix(m.UUIDKey, "device-uuid:") {
+	if m.SerialKey != "device-serial:"+hexSum("SN-0142") || !strings.HasPrefix(m.UUIDKey, "device-uuid:") {
 		t.Errorf("keys %q %q", m.SerialKey, m.UUIDKey)
 	}
 }
 
-func TestDeviceIDHash(t *testing.T) {
+func TestDeviceKeys(t *testing.T) {
 	// The vectors correlation uses, so every connector spells keys the same.
-	cases := []struct{ raw, want string }{
-		{" C02ABC123XYZ\n", "944f54395171b39987e9c9d97ce4f703553bf00bd8aac1b8633fe44ca117f31a"},
-		{"4C4C4544-0035-4B10-8044-B2C04F4E4D32", "da64b0898de3cfd2c7d08e7cdfdd073f8aaf7ad6926587dc0d6c75b35839f10b"},
-		{"  ", ""},
-	}
-	for _, c := range cases {
-		if got := deviceIDHash(c.raw); got != c.want {
-			t.Errorf("deviceIDHash(%q) = %q, want %q", c.raw, got, c.want)
-		}
-	}
 	s := newTestScanner(t, Env{OS: "linux"})
-	if got := s.hashSerial(" C02ABC123XYZ\n"); got != "device-serial:944f54395171b39987e9c9d97ce4f703553bf00bd8aac1b8633fe44ca117f31a" {
+	if got := s.hashSerial(" C02ABC123XYZ\n"); got != "device-serial:fbf6bd81298995a363f1418b2941bb4c995696c93f3a27e2cb83d7703b030927" {
 		t.Errorf("serial key %q", got)
 	}
 	if got := s.hashUUID("4C4C4544-0035-4B10-8044-B2C04F4E4D32"); got != "device-uuid:da64b0898de3cfd2c7d08e7cdfdd073f8aaf7ad6926587dc0d6c75b35839f10b" {
@@ -118,5 +108,8 @@ func TestDeviceIDHash(t *testing.T) {
 	}
 	if got := s.hashSerial("  "); got != "" {
 		t.Errorf("blank serial gave %q", got)
+	}
+	if got := s.hashUUID("  "); got != "" {
+		t.Errorf("blank uuid gave %q", got)
 	}
 }

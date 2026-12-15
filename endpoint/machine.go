@@ -109,26 +109,25 @@ func sysfsValue(s *scanner, p string) string {
 	return string(bytes.TrimSpace(data))
 }
 
-// deviceIDHash is the value of a device-serial or device-uuid key: the
-// SHA-256 hex of the raw value trimmed and lower-cased, or "" when nothing
-// is left. Correlation hashes the same way, so keys from every connector meet.
-func deviceIDHash(raw string) string {
-	v := strings.ToLower(strings.TrimSpace(raw))
-	if v == "" {
-		return ""
-	}
+// sha256Hex is the lower-case hex SHA-256 of v.
+func sha256Hex(v string) string {
 	sum := sha256.Sum256([]byte(v))
 	return hex.EncodeToString(sum[:])
 }
 
+// hashSerial is the device-serial key: the SHA-256 hex of the serial trimmed
+// and upper-cased, or "" for an empty or junk value. Correlation spells the
+// key the same way.
 func (s *scanner) hashSerial(v string) string {
 	v = strings.TrimSpace(v)
 	if v == "" || s.bundle.IsJunkDeviceValue(v) {
 		return ""
 	}
-	return "device-serial:" + deviceIDHash(v)
+	return "device-serial:" + sha256Hex(strings.ToUpper(v))
 }
 
+// hashUUID is the device-uuid key: the SHA-256 hex of the UUID trimmed and
+// lower-cased, or "" for an empty, junk or all-F value.
 func (s *scanner) hashUUID(v string) string {
 	v = strings.ToLower(strings.TrimSpace(v))
 	if v == "" || s.bundle.IsJunkDeviceValue(v) {
@@ -137,5 +136,5 @@ func (s *scanner) hashUUID(v string) string {
 	if strings.Trim(strings.ReplaceAll(v, "-", ""), "f") == "" {
 		return ""
 	}
-	return "device-uuid:" + deviceIDHash(v)
+	return "device-uuid:" + sha256Hex(v)
 }
