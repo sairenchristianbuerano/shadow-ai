@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -62,6 +63,8 @@ func newRootWith(now func() time.Time, d deps) *cobra.Command {
 	root.AddCommand(newDoctorCommand(now, d))
 	root.AddCommand(newConnectCommand(d))
 	root.AddCommand(newDisconnectCommand(d))
+	root.AddCommand(newCodeCommand(now))
+	root.AddCommand(newEndpointCommand(now))
 	return root
 }
 
@@ -105,6 +108,13 @@ func runWith(args []string, stdout, stderr io.Writer, now func() time.Time, d de
 	root.SetOut(stdout)
 	root.SetErr(stderr)
 	if err := root.Execute(); err != nil {
+		var ee *exitError
+		if errors.As(err, &ee) {
+			if ee.msg != "" {
+				fmt.Fprintf(stderr, "trustabl-discover: %s\n", ee.msg)
+			}
+			return ee.code
+		}
 		fmt.Fprintf(stderr, "trustabl-discover: %v\n", err)
 		fmt.Fprintln(stderr, `Run "trustabl-discover --help" for usage.`)
 		return ExitError

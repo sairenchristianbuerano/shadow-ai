@@ -1,0 +1,76 @@
+package endpoint
+
+import (
+	"reflect"
+	"sort"
+	"strings"
+	"testing"
+)
+
+func TestReportPath(t *testing.T) {
+	h := &Home{Account: "dana", Path: "C:/Users/dana"}
+	if got := reportPath("C:/Users/Dana/.claude/x", h); got != "~/.claude/x" {
+		t.Errorf("got %q", got)
+	}
+	if got := reportPath("/opt/homebrew/x", &Home{Path: "/Users/dana"}); got != "/opt/homebrew/x" {
+		t.Errorf("got %q", got)
+	}
+	if got := reportPath(`C:\Program Files\x`, nil); got != "C:/Program Files/x" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestValidLabel(t *testing.T) {
+	for _, ok := range []string{"review", "Code Review (beta)"} {
+		if !validLabel(ok, 200) {
+			t.Errorf("%q should pass", ok)
+		}
+	}
+	for _, bad := range []string{"a<b", "a\nb", strings.Repeat("a", 201), "rocket \U0001F680", ""} {
+		if validLabel(bad, 200) {
+			t.Errorf("%q should fail", bad)
+		}
+	}
+	if validTool("Bash(git:*)") || !validTool("Bash") {
+		t.Error("tool rule")
+	}
+	if !validVersion("1.2.3-beta+1") || validVersion("-1") || validVersion("") {
+		t.Error("version rule")
+	}
+}
+
+func TestWaveTwoGaps(t *testing.T) {
+	want := []string{"jetbrains", "browser_extensions", "parts.gemini-cli", "parts.vscode",
+		"parts.cursor", "parts.codex-hooks", "rpm", "snap", "flatpak"}
+	sort.Strings(want)
+	if got := WaveTwoGaps("linux"); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v", got)
+	}
+	if len(WaveTwoGaps("windows")) != 8 || len(WaveTwoGaps("darwin")) != 6 {
+		t.Error("counts")
+	}
+}
+
+func TestScannerPaths(t *testing.T) {
+	env, _ := testEnv(t, "windows")
+	s := newTestScanner(t, env)
+	s.homes = []Home{{Account: "dana", Path: "C:/Users/dana"}}
+	if got := s.homePath(s.homes[0], "~/.claude/x"); got != "C:/Users/dana/.claude/x" {
+		t.Errorf("homePath %q", got)
+	}
+	if got := s.machinePath("%ProgramFiles%/x"); got != "C:/Program Files/x" {
+		t.Errorf("machinePath %q", got)
+	}
+	if got := s.machinePath("/etc/x"); got != "/etc/x" {
+		t.Errorf("machinePath %q", got)
+	}
+	if h := s.homeOf(`c:\USERS\Dana\.claude`); h == nil || h.Account != "dana" {
+		t.Errorf("homeOf %v", h)
+	}
+	if s.homeOf("C:/Users/danaX/a") != nil {
+		t.Error("prefix must end at a slash")
+	}
+	if !osMatches(nil, "linux") || !osMatches([]string{"linux"}, "linux") || osMatches([]string{"darwin"}, "linux") {
+		t.Error("osMatches")
+	}
+}

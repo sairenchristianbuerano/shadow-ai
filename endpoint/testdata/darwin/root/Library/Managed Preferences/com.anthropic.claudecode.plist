@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>permissions</key>
+  <dict><key>deny</key><array><string>WebFetch</string></array></dict>
+  <key>hooks</key>
+  <dict><key>PreToolUse</key><array><dict>
+    <key>matcher</key><string>Bash</string>
+    <key>hooks</key><array><dict><key>type</key><string>command</string><key>command</key><string>cupcake eval</string></dict></array>
+  </dict></array></dict>
+</dict>
+</plist>

@@ -1,0 +1,280 @@
+package code
+
+import (
+	"context"
+	"path"
+	"sort"
+	"strings"
+
+	"github.com/trustabl/shadow-ai/schema"
+	"github.com/trustabl/shadow-ai/signatures"
+)
+
+// maxLinkKeys is how many image keys, and how many ARNs, one repo keeps; an
+// observation holds 32 and only image keys are reported.
+const maxLinkKeys = 30
+
+// Finding is what the light finder saw in one repo: names, paths and keys
+// only, never file contents.
+type Finding struct {
+	Frameworks     []FrameworkHit
+	MCPConfigs     []MCPConfigFile
+	Setups         []SetupFiles
+	A2ACards       []string
+	LinkKeys       []string
+	CodeOwnersPath string
+	Files          int
+	SkippedDirs    int
+	Gaps           []string
+}
+
+// FrameworkHit is an agent framework and the first file that showed it.
+type FrameworkHit struct {
+	ID, Kind, Path, Language string
+}
+
+// MCPConfigFile is an MCP client config found at the repo root.
+type MCPConfigFile struct {
+	Path, Client string
+	Servers      []string
+	ServersRead  bool
+}
+
+// SetupFiles lists the files of one coding-agent client's setup.
+type SetupFiles struct {
+	Client string
+	Paths  []string
+}
+
+// Candidate reports whether the repo may hold agents.
+func (f *Finding) Candidate() bool {
+	return len(f.Frameworks) > 0 || len(f.MCPConfigs) > 0 || len(f.Setups) > 0 || len(f.A2ACards) > 0
+}
+
+// candidateFile picks the file a lead points at: the smallest path among the
+// framework hits, else setup files, MCP configs, then A2A cards. It returns an
+// empty path when the repo is not a candidate.
+func (f *Finding) candidateFile() (p, framework, language string) {
+	for _, h := range f.Frameworks {
+		if p == "" || h.Path < p {
+			p, framework, language = h.Path, h.ID, h.Language
+		}
+	}
+	if p != "" {
+		return p, framework, language
+	}
+	for _, s := range f.Setups {
+		for _, sp := range s.Paths {
+			if p == "" || sp < p {
+				p = sp
+			}
+		}
+	}
+	if p != "" {
+		return p, "", ""
+	}
+	for _, m := range f.MCPConfigs {
+		if p == "" || m.Path < p {
+			p = m.Path
+		}
+	}
+	if p != "" {
+		return p, "", ""
+	}
+	for _, c := range f.A2ACards {
+		if p == "" || c < p {
+			p = c
+		}
+	}
+	return p, "", ""
+}
+
+type setupPattern struct {
+	client, pattern string
+}
+
+type mcpPattern struct {
+	client, pattern, format, key string
+}
+
+var codeOwnersOrder = []string{".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS", ".gitlab/CODEOWNERS"}
+
+var lockFiles = map[string]bool{"package-lock.json": true, "npm-shrinkwrap.json": true, "pnpm-lock.yaml": true}
+
+func isA2ACard(rel string) bool {
+	return strings.HasSuffix(rel, ".well-known/agent.json") ||
+		strings.HasSuffix(rel, ".well-known/agent-card.json") ||
+		path.Base(rel) == "agent-card.json"
+}
+
+func isDockerfile(rel string) bool {
+	base := strings.ToLower(path.Base(rel))
+	return base == "dockerfile" || base == "containerfile" ||
+		strings.HasPrefix(base, "dockerfile.") || strings.HasSuffix(base, ".dockerfile")
+}
+
+func isDeployFile(rel string) bool {
+	base := strings.ToLower(path.Base(rel))
+	if lockFiles[base] {
+		return false
+	}
+	if isDockerfile(rel) {
+		return true
+	}
+	switch path.Ext(base) {
+	case ".yaml", ".yml", ".json", ".tf":
+		return true
+	}
+	return false
+}
+
+// find walks one repo and reports what it may hold, within lim.
+func find(ctx context.Context, root string, b *signatures.Bundle, lim Limits) (*Finding, error) {
+	g := gaps{}
+	r := newRepoFS(root, lim, g)
+
+	var layouts []setupPattern
+	var mcps []mcpPattern
+	if b != nil {
+		for _, p := range b.Products {
+			for _, l := range p.Layouts {
+				if (l.Scope == "project" || l.Scope == "local") && l.Kind == "file" && l.Path != "" {
+					layouts = append(layouts, setupPattern{p.ID, l.Path})
+				}
+			}
+		}
+		for _, m := range b.MCPConfigs {
+			if m.Scope == "project" && m.Path != "" {
+				mcps = append(mcps, mcpPattern{m.Client, m.Path, m.Format, m.Key})
+			}
+		}
+	}
+
+	f := &Finding{}
+	frameworks := map[string]FrameworkHit{}
+	setups := map[string]map[string]bool{}
+	keys := map[string]bool{}
+	owners := map[string]bool{}
+	addSetup := func(client, rel string) {
+		if setups[client] == nil {
+			setups[client] = map[string]bool{}
+		}
+		setups[client][rel] = true
+	}
+	addFramework := func(fw *signatures.Framework, rel, lang string) {
+		if _, ok := frameworks[fw.ID]; !ok {
+			frameworks[fw.ID] = FrameworkHit{ID: fw.ID, Kind: fw.Kind, Path: rel, Language: lang}
+		}
+	}
+
+	st, err := r.walk(ctx, func(rel string, size int64) {
+		for _, c := range codeOwnersOrder {
+			if rel == c {
+				owners[rel] = true
+			}
+		}
+		if isA2ACard(rel) {
+			f.A2ACards = append(f.A2ACards, rel)
+		}
+		for _, l := range layouts {
+			if ok, _ := path.Match(l.pattern, rel); ok {
+				addSetup(l.client, rel)
+			}
+		}
+		var matched []mcpPattern
+		for _, m := range mcps {
+			if ok, _ := path.Match(m.pattern, rel); ok {
+				matched = append(matched, m)
+				addSetup(m.client, rel)
+			}
+		}
+
+		manifest := isManifest(rel)
+		language := importLanguage(rel)
+		if language != "" && !manifest {
+			if data, ok := r.readHead(rel, lim.MaxSourceBytes); ok {
+				for _, fw := range scanImports(data, language, b) {
+					addFramework(fw, rel, language)
+				}
+			}
+		}
+		if !manifest && len(matched) == 0 && !isDeployFile(rel) {
+			return
+		}
+		data, ok := r.read(rel, lim.MaxFileBytes)
+		if manifest && ok && b != nil {
+			eco, names := manifestPackages(rel, data)
+			for _, n := range names {
+				if fw, found := b.FrameworkByPackage(eco, n); found {
+					addFramework(fw, rel, ecosystemLanguage(eco))
+				}
+			}
+		}
+		for _, m := range matched {
+			mc := MCPConfigFile{Path: rel, Client: m.client}
+			if ok {
+				mc.Servers, mc.ServersRead = mcpServerNames(data, m.format, m.key)
+			}
+			f.MCPConfigs = append(f.MCPConfigs, mc)
+		}
+		if ok && isDeployFile(rel) {
+			// A digest in a Dockerfile names a base or build image, never the
+			// image the repo deploys, so only deploy files give image keys.
+			for _, k := range linkKeys(data, !isDockerfile(rel)) {
+				keys[k] = true
+			}
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	f.Files, f.SkippedDirs = st.Files, st.SkippedDirs
+
+	for _, h := range frameworks {
+		f.Frameworks = append(f.Frameworks, h)
+	}
+	sort.Slice(f.Frameworks, func(i, j int) bool { return f.Frameworks[i].ID < f.Frameworks[j].ID })
+	sort.Slice(f.MCPConfigs, func(i, j int) bool {
+		if f.MCPConfigs[i].Path != f.MCPConfigs[j].Path {
+			return f.MCPConfigs[i].Path < f.MCPConfigs[j].Path
+		}
+		return f.MCPConfigs[i].Client < f.MCPConfigs[j].Client
+	})
+	for client, set := range setups {
+		s := SetupFiles{Client: client}
+		for p := range set {
+			s.Paths = append(s.Paths, p)
+		}
+		sort.Strings(s.Paths)
+		f.Setups = append(f.Setups, s)
+	}
+	sort.Slice(f.Setups, func(i, j int) bool { return f.Setups[i].Client < f.Setups[j].Client })
+	sort.Strings(f.A2ACards)
+	// Images and ARNs are capped apart, so ARNs (never reported) cannot push
+	// image keys out.
+	var images, arns []string
+	for k := range keys {
+		if strings.HasPrefix(k, "image:") {
+			images = append(images, k)
+		} else {
+			arns = append(arns, k)
+		}
+	}
+	for _, list := range []*[]string{&images, &arns} {
+		sort.Strings(*list)
+		if len(*list) > maxLinkKeys {
+			*list = (*list)[:maxLinkKeys]
+			g.add(schema.GapSkippedCap)
+		}
+		f.LinkKeys = append(f.LinkKeys, *list...)
+	}
+	sort.Strings(f.LinkKeys)
+	for _, c := range codeOwnersOrder {
+		if owners[c] {
+			f.CodeOwnersPath = c
+			break
+		}
+	}
+	f.Gaps = g.list()
+	return f, nil
+}

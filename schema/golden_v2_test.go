@@ -24,7 +24,7 @@ import (
 // here. The flag goes when a release first writes version 2, and from then on a
 // failure here means a shipped shape changed: revert it, or raise the schema
 // version.
-const goldenSetDigestV2 = "sha256:1f2079d11d7c6606c8da84a8e3f180fd899ccb7a8a1245d83669ad7d8b07b41d"
+const goldenSetDigestV2 = "sha256:4c4b786e5d83b761c379cc8e7732b18283b01ba9ace4f0a544d6cb127ee74d68"
 
 var updateGoldenV2 = flag.Bool("update-golden-v2", false, "rewrite the files in testdata/v2 and log the new digest")
 
@@ -435,6 +435,12 @@ func goldenFilesV2(t *testing.T) map[string][]byte {
 		"evidence": map[string]any{"kind": "repo_file", "path": "src/agents/support.py", "start_line": 12, "sdk": "openai_agents", "language": "python", "contract_id": "ctr_1a2b3c4d", "commit": commit},
 		"keys":     []any{repoKey},
 	})
+	candidateLead := obsV2(KindLead, map[string]any{
+		"collector": "discover", "connector": "code", "source": "repo:github.com/acme/agents", "layer": 1, "agent_type": "code_agent",
+		"name": "github.com/acme/agents", "fingerprint": "repo:github.com/acme/agents:pyproject.toml", "confidence": 50, "person": nil,
+		"evidence": map[string]any{"kind": "repo_file", "path": "pyproject.toml", "sdk": "openai-agents", "language": "python"},
+		"keys":     []any{"repo:github.com/acme/agents"},
+	})
 	entraAgent := obsV2(KindAgent, map[string]any{
 		"collector": "fleet", "connector": "entra", "role": "identity", "source": "idp:entra", "layer": 3, "agent_type": "builder_agent",
 		"name": "Support Agent", "fingerprint": "platform:copilot-studio:cr123_supportAgent", "confidence": 95, "person": nil,
@@ -452,6 +458,7 @@ func goldenFilesV2(t *testing.T) map[string][]byte {
 		{"lead tied to a person, with a key", leadV2},
 		{"agent in a cloud account, by an api record and an ARN", bedrock},
 		{"agent in code, by a repo key", repoAgent},
+		{"lead for a repo that may hold an agent, no one known to own it yet", candidateLead},
 		{"agent in a directory, by an Entra object key", entraAgent},
 		{"device with hashed serial and posture", device},
 		{"principal with an address", principal},
@@ -503,6 +510,8 @@ func goldenFilesV2(t *testing.T) map[string][]byte {
 		{"a layer on a device", inReport(obsV2(KindDevice, map[string]any{"layer": 2, "attributes": device["attributes"]})), "", 0, "layer", ReasonNotInSchema},
 		{"a matcher with a less-than sign", inReport(obsV2(KindPart, map[string]any{"attributes": with(map[string]any{"part_type": "hook", "client": "claude-code", "scope": "user", "name": "audit", "matcher": "Bash<Edit"}, nil)})), "", 0, "attributes.matcher", ReasonShape},
 		{"a version 1 observation in a version 2 report", inReport(exampleObservation()), "", 0, "schema_version", ReasonVersion},
+		{"a lead with no person", inReport(with(leadV2, map[string]any{"person": nil})), "", 0, "person", ReasonLeadPerson},
+		{"a repo lead with no person and no candidate repo key", reportV2(map[string]any{"collector": "discover", "observations": []any{with(candidateLead, map[string]any{"keys": []any{"image:sha256:" + sha}})}}), "", 0, "person", ReasonLeadPerson},
 		{"a run that says it is pseudonymized", reportV2(map[string]any{"run": with(fixtureRun(1, 1), map[string]any{"pseudonymized": true})}), "", WholeReport, "run.pseudonymized", ReasonNotInSchema},
 		{"a tool version that is not a version", reportV2(map[string]any{"tool": with(fixtureTool(), map[string]any{"version": "not a version"})}), "", WholeReport, "tool.version", ReasonShape},
 		{"a report in version 3", map[string]any{"schema_version": "3", "collector": "endpoint-osquery", "reported_at": "2026-11-09T02:15:00Z", "observations": []any{}}, "", WholeReport, "schema_version", ReasonVersion},

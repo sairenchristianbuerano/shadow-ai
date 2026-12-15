@@ -6,11 +6,13 @@ This page is for people who write or read Trustabl Discover reports. It says wha
 
 A report is one JSON document. It says which collector made it and when. It holds a list of observations, which are the things the collector saw: an agent, a lead (a sign that an agent exists), and in version 2 also devices, principals, grants, controls and parts. Each observation carries its own evidence. The Go package in `schema/` reads and checks reports.
 
+A lead names the person it is tied to. In version 2 one kind of lead may leave the person out: a lead from a repo (its source starts with `repo:`) whose keys include a candidate repo key (`repo:<host/path>`). Such a lead says a repo may hold an agent before anyone is known to own it. Version 1 still needs the person, so the version 1 form of a report leaves such a lead out and counts it.
+
 ## Versions
 
 The schema has whole-number versions, written as strings: "1" and "2".
 
-Version 1 is frozen. Version 2 adds to it: new observation kinds, new fields, new evidence and key forms, and report blocks. Each version 2 observation must also name its connector and role. Every rule of version 1 still holds in version 2.
+Version 1 is frozen. Version 2 adds to it: new observation kinds, new fields, new evidence and key forms, and report blocks. Each version 2 observation must also name its connector and role. Every rule of version 1 still holds in version 2, except that a lead for a candidate repo may leave the person out (see above).
 
 Each version has a golden set in `schema/testdata/v1` and `schema/testdata/v2`. These are the exact bytes a writer or reader in any language can test against. To check a set without Go:
 
