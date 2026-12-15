@@ -22,7 +22,9 @@ const (
 
 // Save keeps r as its connector's last pass: <stateDir>/feedback/<id>.json,
 // private to the user, replaced in one step. A record too large for the cap
-// keeps its first endpoints and counts the rest.
+// keeps its first endpoints and counts the rest. Call it while holding the
+// state folder's lock, as a run does: two writers of one connector's record
+// would share its temporary file.
 func Save(stateDir string, r Record) error {
 	if !idShape.MatchString(r.Connector) {
 		return errors.New("feedback: the record has no valid source id")

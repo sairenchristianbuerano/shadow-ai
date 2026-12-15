@@ -68,7 +68,7 @@ var (
 	// segmentShape is what a kept path segment may hold. Anything else, a
 	// percent sign or an @ among them, is written {}.
 	segmentShape = regexp.MustCompile(`^[A-Za-z0-9._~:-]+$`)
-	placeholder  = regexp.MustCompile(`^\{[A-Za-z0-9_.-]*\}$`)
+	placeholder  = regexp.MustCompile(`^\{[A-Za-z_]{0,32}\}$`)
 	apiVersion   = regexp.MustCompile(`^v[0-9]+(\.[0-9]+)*$`)
 )
 
@@ -143,10 +143,12 @@ func statusSlug(status, code string, retries int) string {
 	return unknown
 }
 
-// redactTemplate keeps a path template's placeholders and the segments that
-// read as words or API versions. A segment that could be an id (one with more
-// than two digits, or all digits, or an @) is written {}. Templates come from
-// connector code, so this only catches a connector that put an id in one.
+// redactTemplate keeps a path template's named placeholders and the segments
+// that read as words or API versions. A segment that could be an id (one with
+// more than two digits, or all digits, or an @), and a placeholder that is not
+// a plain name, is written {}. Templates come from connector code, so this only
+// catches a connector that put a value in one. It cannot tell a name from a
+// word: a template must be the code's own constant, never built from a value.
 func redactTemplate(t string) string {
 	if len(t) > maxTemplate {
 		return "/{}"

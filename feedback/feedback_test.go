@@ -54,6 +54,9 @@ func TestRedactTemplate(t *testing.T) {
 		"/users/0b1e3c5a-7d2f-4c1e-9a3b-5e6f7a8b9c0d/roles": "/users/{}/roles",
 		"/users/dana@corp.test":                             "/users/{}",
 		"/apps/{bad value}":                                 "/apps/{}",
+		"/apps/{abc12345}":                                  "/apps/{}",
+		"/users/{dana.lee}":                                 "/users/{}",
+		"/repos/{owner}/{repo}/git/trees/{ref}":             "/repos/{owner}/{repo}/git/trees/{ref}",
 		"/apps/a%2Fb":                                       "/apps/{}",
 		"":                                                  "/",
 		"apps/list":                                         "/apps/list",
@@ -191,7 +194,7 @@ func TestClean_KeepsOnlySafeValues(t *testing.T) {
 		Endpoints: []Endpoint{{
 			Method: "get it", Template: "/a/123456", Requests: -1, Retries: 2,
 			Statuses: map[int]int{200: 1, 999: 4, -1: 2},
-			Codes:    map[string]int{"E0000047": 1, "has space": 2, "ghp_" + strings.Repeat("x", 36): 3},
+			Codes:    map[string]int{"E0000047": 1, "has space": 2, "f1a2k3e4p5l6a7n8t9e0d1v2a3l4u5e6": 3},
 		}},
 	}.clean()
 	if r.Version != "unknown" || r.Day != "" || r.Status != "unknown" || r.Problem != "" || r.DurationMS != 0 {

@@ -48,8 +48,9 @@ func catalog(reg *connector.Registry) []connector.Info {
 	return infos
 }
 
-// untestedNotice tells a person that the source about to run was never run
-// against a real account. A source tested live gets no notice.
+// untestedNotice tells a person that the source that just ran has never run
+// against a real account, and how to send feedback. A source tested live gets
+// no notice.
 func untestedNotice(w io.Writer, info connector.Info) {
 	if info.Tested.Live() {
 		return
