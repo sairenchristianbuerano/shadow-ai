@@ -72,7 +72,7 @@ func TestIssueForm_FieldIDsMatchLink(t *testing.T) {
 			t.Errorf("the form lacks %q", want)
 		}
 	}
-	if strings.ContainsAny(form, "—–\t") {
+	if strings.ContainsAny(form, "\u2014\u2013\t") {
 		t.Error("the form holds a dash or a tab")
 	}
 }

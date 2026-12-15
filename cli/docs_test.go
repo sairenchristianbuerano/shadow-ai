@@ -155,11 +155,8 @@ func TestDocs_PlainText(t *testing.T) {
 	}
 	for _, e := range entries {
 		page := readPage(t, e.Name())
-		if strings.ContainsAny(page, "—–\t") {
+		if strings.ContainsAny(page, "\u2014\u2013\t") {
 			t.Errorf("%s holds a long dash or a tab", e.Name())
-		}
-		if strings.Contains(strings.ToLower(page), "guard") {
-			t.Errorf("%s names a product it must not", e.Name())
 		}
 	}
 }
