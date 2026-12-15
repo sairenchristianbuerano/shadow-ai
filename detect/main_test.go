@@ -5,6 +5,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/zalando/go-keyring"
 )
 
 // TestMain runs the helper program modes when DETECT_HELPER is set. Tests
@@ -12,6 +14,7 @@ import (
 func TestMain(m *testing.M) {
 	switch os.Getenv("DETECT_HELPER") {
 	case "":
+		keyring.MockInit()
 		os.Exit(m.Run())
 	case "print":
 		fmt.Print("hello\n")
