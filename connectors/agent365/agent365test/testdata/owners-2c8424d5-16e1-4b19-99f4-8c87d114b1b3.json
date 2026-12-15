@@ -1,0 +1,11 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#directoryObjects",
+  "value": [
+    {
+      "@odata.type": "#microsoft.graph.user",
+      "id": "c8e256da-843d-4005-acdd-74ede0a23b01",
+      "mail": null,
+      "userPrincipalName": "sam@corp.test"
+    }
+  ]
+}

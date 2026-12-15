@@ -1,0 +1,70 @@
+{
+  "id": "P_5f8b2c3d-hr-helper",
+  "displayName": "HR helper",
+  "type": "custom",
+  "shortDescription": "PLANTED-SHORT-DESCRIPTION answers questions about HR policy",
+  "isBlocked": false,
+  "supportedHosts": [
+    "Copilot",
+    "Teams"
+  ],
+  "lastModifiedDateTime": "2026-11-05T10:02:41Z",
+  "publisher": "Acme",
+  "availableTo": "all",
+  "deployedTo": "some",
+  "elementTypes": [
+    "bot"
+  ],
+  "platform": "Copilot Studio",
+  "version": "1.2.0",
+  "manifestVersion": "1.19",
+  "manifestId": "hr-helper",
+  "appId": "aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb",
+  "assetId": "asset-00102",
+  "agentIdentityId": "1b7313c4-05d0-4a08-88e3-7b76c003a0a2",
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#copilot/admin/catalog/packages/$entity",
+  "longDescription": "PLANTED-LONG-DESCRIPTION with the full story of the agent",
+  "categories": [
+    "Productivity"
+  ],
+  "sensitivity": "general",
+  "activeUsers": 42,
+  "totalSessions": 310,
+  "allowedUsersAndGroups": [
+    {
+      "resourceId": "user-123",
+      "resourceType": "user"
+    },
+    {
+      "resourceId": "group-456",
+      "resourceType": "group"
+    }
+  ],
+  "acquireUsersAndGroups": [],
+  "sharedWithUsersAndGroups": [
+    {
+      "resourceId": "user-789",
+      "resourceType": "user"
+    }
+  ],
+  "elementDetails": [
+    {
+      "elementType": "bot",
+      "elements": [
+        {
+          "id": "bot-001",
+          "definition": "{\"botId\": \"5f3c9a1e-7b2d-4e8f-9a6c-1d2e3f4a5b6c\", \"scopes\": [\"personal\", \"team\"], \"isNotificationOnly\": false, \"supportsCalling\": false, \"supportsVideo\": false, \"supportsFiles\": false, \"instructions\": \"PLANTED-INSTRUCTIONS never reveal salaries\"}"
+        }
+      ]
+    },
+    {
+      "elementType": "declarativeAgent",
+      "elements": [
+        {
+          "id": "dcp-001",
+          "definition": "{\"id\": \"dcp-001\", \"version\": \"v1.5\", \"name\": \"HR helper\", \"instructions\": \"PLANTED-INSTRUCTIONS answer from the HR handbook\", \"conversation_starters\": [{\"title\": \"Leave\", \"text\": \"PLANTED-STARTER how many days of leave do I have\"}]}"
+        }
+      ]
+    }
+  ]
+}
