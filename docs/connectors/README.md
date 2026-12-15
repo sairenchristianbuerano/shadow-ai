@@ -1,0 +1,53 @@
+# Connectors
+
+Each source Trustabl Discover can read has a page here. `trustabl-discover sources` lists them with a link to each page, and `trustabl-discover doctor` shows which ones it found on your machine.
+
+Each page says:
+
+- what the source reads, and what it never reads;
+- how to set it up: its settings, its credential forms and their variables;
+- its least permissions;
+- its footprint: the calls one run makes, page sizes and request budgets;
+- whether the vendor keeps an audit event of the reads;
+- what it cannot see, by gap name;
+- how to send feedback.
+
+## Test status
+
+**Untested, use at your own risk.** No source has run against a real account yet. Their tests run against fake servers built from each vendor's documented API, or against fixture repos and folder trees. Once a source has had its live check, it shows `live`, the date and the kind of account it ran on (for example a developer org), never a company name.
+
+A fact about a vendor that the code cannot show, such as what the vendor writes to its own audit log, is marked not verified.
+
+## Feedback
+
+After a run, `trustabl-discover feedback ID` writes what that source sent to `./trustabl-discover-feedback/ID-DATE.log`: methods, path templates, statuses, retries, page counts, error codes and times, never a header, body, token, host or record id. It prints a link to open an issue with the source, version and status filled in. Nothing is uploaded and no network call is made. Read the file before you share any of it. The issue form asks what kind of account you ran it on, never which company.
+
+## Sources
+
+Fills says which parts of an agent's record a source can fill: `found` (the agent exists), `identity` (its owner), `access` (what it touches), `risk` (its risks) and `control` (its stage).
+
+| Source | Name | Fills | Tested |
+|---|---|---|---|
+| [a2a-cards](a2a-cards.md) | A2A agent cards | found | untested |
+| [agent-365](agent-365.md) | Microsoft Agent 365 | found, identity, access | untested |
+| [agentforce](agentforce.md) | Salesforce Agentforce | found, access | untested |
+| [azure-devops](azure-devops.md) | Azure DevOps organization repos | found, identity, access, risk | untested |
+| [bedrock-agentcore](bedrock-agentcore.md) | Amazon Bedrock AgentCore | found, access | untested |
+| [bitbucket](bitbucket.md) | Bitbucket Cloud workspace repos | found, identity, access, risk | untested |
+| [cloud-ecs](cloud-ecs.md) | Amazon ECS | found, access | untested |
+| [cluster-kubernetes](cluster-kubernetes.md) | Kubernetes | found | untested |
+| [code](code.md) | Code scan | found, identity, access, risk | untested |
+| [copilot-studio](copilot-studio.md) | Microsoft Copilot Studio | found, identity, access | untested |
+| [endpoint](endpoint.md) | This machine | found, identity, access, control | untested |
+| [entra](entra.md) | Microsoft Entra ID | found, identity, access | untested |
+| [fleet](fleet.md) | Fleet | found | untested |
+| [github](github.md) | GitHub organization repos | found, identity, access, risk | untested |
+| [gitlab](gitlab.md) | GitLab group repos | found, identity, access, risk | untested |
+| [google-workspace](google-workspace.md) | Google Workspace | found, identity, access | untested |
+| [m365](m365.md) | Microsoft 365 | found, identity, access | untested |
+| [n8n](n8n.md) | n8n | found, access | untested |
+| [okta](okta.md) | Okta | found, identity, access | untested |
+| [openai-frontier](openai-frontier.md) | OpenAI Frontier | found | untested |
+| [slack](slack.md) | Slack | access | untested |
+
+The repo sources (GitHub, GitLab, Azure DevOps and Bitbucket) list an organization's repos for the code scan. Credentials and where they are kept are covered in [Credentials](../credentials.md).

@@ -1,0 +1,72 @@
+# Azure DevOps organization repos
+
+Source id `azure-devops`. Fills: found, identity, access, risk. Mode: snapshot.
+
+**Untested, use at your own risk.** This connector has never run against a real Azure DevOps account. Its tests run against a fake server built from the vendor's documented API. If you run it, please [send feedback](#feedback).
+
+It lists the git repos of every project in an Azure DevOps organization on `dev.azure.com`, decides from file paths and manifests which ones may hold an agent, clones those, and runs the code scan on each clone. It finds agents in code and adds an owner, the things each agent touches and its risks. Setup, permissions and gaps for all four repo hosts are in [Scanning an organization's repos](../org-scan.md). This page adds the Azure DevOps details.
+
+**Status in this build.** No code scan is wired into the four repo connectors yet. A run of this connector ends at once with a problem saying no code scan is set up, before it sends any request to Azure DevOps. Detecting a credential and `connect` still work. What follows describes what the connector does once a scan is set up.
+
+## What it reads
+
+- `GET /{org}/_apis/git/repositories`: `id`, `name`, `project.id`, `project.name`, `defaultBranch`, `size`, `isDisabled`. One call lists every project's repos. Disabled repos and repos with no default branch are skipped.
+- `GET /{org}/{project}/_apis/git/repositories/{id}/items` with a recursive scope: the `path` of each file in the repo.
+- The same `items` path with a single file path: up to 10 manifest files per repo, such as `package.json` or `requirements.txt`. Each is read only to look for package names of known agent frameworks. A manifest is not kept.
+- `git clone --depth 1` of each candidate repo from `dev.azure.com`, then the code scan reads the clone. See [Code scan](../code-scan.md).
+
+It sends no request to check a borrowed credential. It only works on `dev.azure.com`; there is no `url` setting.
+
+## Set it up
+
+You need an Azure DevOps organization and a credential that can read code.
+
+| Field | Variable | Needed | What it is |
+|---|---|---|---|
+| orgs | `TRUSTABL_AZURE_DEVOPS_ORGS` | yes | Organization names to scan. |
+| max_repos | `TRUSTABL_AZURE_DEVOPS_MAX_REPOS` | no | Most repos to clone in one run, 1 to 100000. Default 1000. |
+| token | `TRUSTABL_AZURE_DEVOPS_TOKEN` | with form token | A personal access token, on one line, no spaces. |
+| access_token | `TRUSTABL_AZURE_DEVOPS_ACCESS_TOKEN` | with form access_token | An Entra token for Azure DevOps, on one line, no spaces. |
+
+Give either one. The code reads the personal access token first. Prefer it for a long run: a token from `az account get-access-token` lasts about an hour (not verified; see [Scanning an organization's repos](../org-scan.md)).
+
+Detect looks for `AZURE_DEVOPS_EXT_PAT`, then asks `az account get-access-token` for an Entra token. It does not check either with Azure DevOps. Under `--yes` or in CI, a credential borrowed from `AZURE_DEVOPS_EXT_PAT` or `az` is used only when you name the source with `--only`. Run `trustabl-discover connect azure-devops` to store a credential in the OS keychain.
+
+## Least permissions
+
+- A personal access token with `Code (Read)`, or an Entra token for Azure DevOps from `az`.
+- A broader token would add nothing the connector uses. The code does not refuse or warn about one.
+
+## Footprint
+
+| Call | How many per run | Notes |
+|---|---|---|
+| `GET /{org}/_apis/git/repositories` | 1 per org | No paging in the code. |
+| `GET /{org}/{project}/_apis/git/repositories/{id}/items` (tree) | 1 per listed repo | The whole tree in one call, up to 16 MiB. |
+| `GET /{org}/{project}/_apis/git/repositories/{id}/items` (file) | 0 to 10 per repo | None when a marker path is seen. More than 10 manifests means no reads and a clone. |
+| `git clone` (not an API call) | 1 per candidate repo | At most `max_repos` (default 1000), 5 minutes each. |
+
+API requests per run: orgs + R + M (one list call for each org, one tree call for each listed repo, and the manifest reads), where R is the repos listed and M is at most 10 x R. The request budget for `azure-devops` is 200,000 per pass; a pass that runs out stops and the report names a gap. Repos over 1 GiB (by the size Azure DevOps reports) are not cloned. A pass runs for 10 minutes by default. The code names 6 hours for a large organization (`PassTimeout`), but nothing in this build sets it yet, so a large organization would stop at 10 minutes and the report would carry a `pass-timeout` gap.
+
+## Audit events
+
+It signs in with a personal access token or an Entra token on every call, lists repos, reads trees and manifests, and clones over HTTPS with the same credential. It sends no write call. Whether Azure DevOps records these reads or clones in its own audit log is not verified. Check your Azure DevOps audit log after a first run.
+
+## What it cannot see
+
+The first four are always listed. The rest appear when a pass meets them.
+
+- `default-branch-only`: only the default branch was read.
+- `repos-prefiltered`: some repos were skipped on manifests and paths alone.
+- `committers-not-read`: clones are shallow, so who committed is not known.
+- `archived-repos`: disabled repos were skipped. The code reads only the `isDisabled` flag, so it does not look for archived repos.
+- `repos-not-listed`: the repo list was cut short by an error.
+- `repos-not-scanned`: a clone or scan failed, a repo had no usable name, or time ran out. The reason is one of `missing_permission`, `unreachable`, `timeout`, `provider_error`, `credential_refused`, `rate_limited`, `budget_spent` or `limit_reached`, and `partial` for a repo with no usable name.
+- `repos-over-limit`: more candidates than `max_repos`.
+- `repos-too-large`: repos over 1 GiB were not cloned.
+
+Gaps from the code scan on a repo are added with the reason `partial`.
+
+## Feedback
+
+Run `trustabl-discover feedback azure-devops` after a run. It writes what the connector sent (methods, path templates, page counts, retries, statuses, error codes and durations; never a header, body, token, host or record id) to `./trustabl-discover-feedback/azure-devops-<date>.log` and prints a link to open an issue. Read the file before you share it. Nothing is uploaded.

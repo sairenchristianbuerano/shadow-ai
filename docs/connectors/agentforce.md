@@ -1,0 +1,74 @@
+# Salesforce Agentforce
+
+Source id `agentforce`. Fills: found, access. Mode: snapshot.
+
+**Untested, use at your own risk.** This connector has never run against a real Salesforce Agentforce account. Its tests run against a fake server built from the vendor's documented API. If you run it, please [send feedback](#feedback).
+
+It lists the Agentforce agents in one Salesforce org. For each agent it adds the actions the agent can take, the outside systems those actions reach (a named credential, an external service or an MCP server), and whether an action reads a data library. Salesforce has no endpoint that lists agents, so the connector reads the objects that describe them.
+
+## What it reads
+
+All calls are reads. The first two use SOQL through the REST API. The rest use the Tooling API.
+
+- `POST /services/oauth2/token` (client credentials form only): asks for an access token. It keeps the token, the instance address and the org id. The token lives for the run only.
+- `GET /services/data/{version}/query`:
+  - `BotDefinition` (every agent type except `Bot`, that is ExternalCopilot or InternalCopilot): id, developer name, label.
+  - `BotVersion`: id, agent id, version number, status. Only the active version of each agent counts, or the newest if none is active.
+  - `Organization` (access token form only): the org id.
+- `GET /services/data/{version}/tooling/query`:
+  - `GenAiPlannerDefinition`: id and the version it is linked to.
+  - `GenAiFunctionDefinition` (an action): developer name, label, invocation target and its type, planner id, topic id.
+  - `GenAiPluginDefinition` (a topic): id and planner id. If the Tooling API refuses it, the connector tries the REST API.
+  - `ExternalServiceRegistration`: developer name and named credential.
+- `GET /services/data/{version}/query/{locator}` and `GET /services/data/{version}/tooling/query/{locator}`: the next page of a listing. A next link must be a path on the same instance for the same API version, or it is refused.
+
+What it keeps per agent: the agent's name, its action names, and its connectors (`named-credential:<name>`, `external-service:<name>`, `mcp:<target>`) and `data-library`. The name of a data library is never kept. It does not read topic text, instructions, prompts, flows or Apex code.
+
+## Set it up
+
+You need a Salesforce org with Agentforce. The API version must be written like `v65.0` and be v65.0 or later, the first version in which an action names its agent. The default is `v65.0`.
+
+| Field | Variable | Needed | What it is |
+|---|---|---|---|
+| my_domain_url | `TRUSTABL_AGENTFORCE_MY_DOMAIN_URL` | yes | Your org's My Domain address, for example `https://acme.my.salesforce.com`. It must be on a Salesforce domain (`.salesforce.com`, `.force.com`, `.salesforce.mil`, `.sfcrmproducts.cn`), or no credential is sent. |
+| client_id | `TRUSTABL_AGENTFORCE_CLIENT_ID` | with client_secret | The client id of the External Client App. |
+| client_secret | `TRUSTABL_AGENTFORCE_CLIENT_SECRET` | with form client_secret | The client secret, used with the client credentials flow. |
+| access_token | `TRUSTABL_AGENTFORCE_ACCESS_TOKEN` | with form access_token | A Salesforce access token. |
+| api_version | `TRUSTABL_AGENTFORCE_API_VERSION` | no | The API version, for example `v65.0`. |
+
+Two credential forms exist. Prefer `client_secret`: the connector signs in itself, and if a token expires (a 401 answer) it signs in again once and repeats the request. With `access_token` there is no re-login, so a token that expires mid-run ends that listing with an error.
+
+Detect looks for the Salesforce CLI (`sf`). It runs `sf org display --json` (20 second limit), and if the CLI is signed in it uses that session's access token and instance address. It never calls Salesforce. Under `--yes` or in CI, that borrowed token is used only when you name the source with `--only agentforce`. Run `trustabl-discover connect agentforce` to store a credential in the keychain.
+
+## Least permissions
+
+The connector needs the External Client App with the client credentials flow turned on, and a run-as user that can only read. It does not need a user that can change anything, and it sends no write call.
+
+The code does not name the Salesforce permission sets that make these objects readable, so that is not verified. If the user cannot read an object, the connector reports a gap instead of failing (see below). A CLI session token has the access of the user signed in to the CLI, which may be more than read-only.
+
+## Footprint
+
+| Call | How many per run | Notes |
+|---|---|---|
+| `POST /services/oauth2/token` | 1 (0 with `access_token`) | One more after a 401 on a signed-in session, at most once for each page asked for. |
+| `GET /services/data/{version}/query` | 2, or 3 with `access_token` | `BotDefinition`, `BotVersion`, and `Organization` (token form). Plus 1 if the plugin listing falls back to REST. |
+| `GET /services/data/{version}/tooling/query` | 4 | Planner, function, plugin, registration. |
+| `GET .../query/{locator}` and `GET .../tooling/query/{locator}` | pages of each listing minus 1 | Salesforce sets the rows per page, not the connector (the size is not verified). |
+
+Total: 1 + the sum of pages over 6 or 7 listings, each listing at most 500 pages. The minimum is 7 requests. The request budget for the `salesforce` API is the default 10,000 (the connector sets none). The 500 page cap per listing stops a large org first. A pass also stops after 10 minutes.
+
+## Audit events
+
+The connector signs in with a token request (client credentials form), then lists objects with SOQL reads. It sends no write. Whether Salesforce records these reads in its own audit log is not verified. Check your Salesforce audit log after a first run.
+
+## What it cannot see
+
+- `flow-and-apex-callouts`: what a flow or an Apex action calls is in the flow or the code, which the agent objects do not show. Always named.
+- `topic-actions`: an action in a topic could not be tied to an agent, because the org does not let topics be queried or a topic names no planner.
+- `connected-systems`: the org does not let external service registrations be read, so an external service action's named credential is not known.
+- `queries-incomplete`: a listing ended without its last page, so agents or actions may be missing.
+- `values-left-out`: a name or value did not fit the report format and was left out.
+
+## Feedback
+
+Run `trustabl-discover feedback agentforce` after a run. It writes what the connector sent (methods, path templates, page counts, retries, statuses, error codes and durations; never a header, body, token, host or record id) to `./trustabl-discover-feedback/agentforce-<date>.log` and prints a link to open an issue. Read the file before you share it. Nothing is uploaded.
