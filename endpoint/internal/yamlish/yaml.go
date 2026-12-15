@@ -63,15 +63,14 @@ func Parse(data []byte) (any, error) {
 		}
 		p.lines = append(p.lines, line{indent: n, text: text, num: i + 1})
 	}
-	l, ok := p.peek()
-	if !ok {
+	if _, ok := p.peek(); !ok {
 		return nil, nil
 	}
 	v, err := p.parseBlock(-1, 0)
 	if err != nil {
 		return nil, err
 	}
-	if l, ok = p.peek(); ok {
+	if l, ok := p.peek(); ok {
 		return nil, fmt.Errorf("yamlish: line %d: unexpected content", l.num)
 	}
 	return v, nil
