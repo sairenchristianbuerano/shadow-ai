@@ -11,7 +11,7 @@ import (
 const wantSummary = `Partial view: 1 of 3 sources read in full.
 Detection data: 2026-11-30, 15 days old.
 Agents: 4 (High 1, Medium 1, Low 1)
-  Scores shown as "at least": 1 (some factors not checked)
+  Scores shown as "at least" (some factors not checked): Medium 1
   Low confidence, no id: 1
 Not checked: owner 1, risks 1, touches 1
 Owners: 1 unowned, 1 not checked, 1 suggested only
@@ -20,10 +20,10 @@ Sources partly read: endpoint
 Sources failed: okta (credential_refused)
 Sources not connected: entra
 Untested (not yet run against a real account): endpoint, okta
-Found is blank for 2 of 4 agents. Connect: endpoint (free), fleet (free), github (free), google-workspace
-Owner is blank for 3 of 4 agents. Connect: endpoint (free), entra, google-workspace, okta
-Touches is blank for 2 of 4 agents. Connect: github (free), entra
-Risks is blank for 2 of 4 agents. Connect: gitguardian
+Found is blank for 2 of 4 agents. Connect: fleet (free), github (free), google-workspace. Fix: endpoint (partly read).
+Owner is blank for 3 of 4 agents. Connect: entra, google-workspace. Fix: endpoint (partly read), okta (failed).
+Touches is blank for 2 of 4 agents. Connect: github (free), entra.
+Risks is blank for 2 of 4 agents. Connect: gitguardian.
 Report: out/report.json
 Report: out/report.sarif
 Warning: the report folder is inside a git work tree. The report names people and devices: keep it out of commits.
@@ -68,11 +68,47 @@ func TestSummary_NoAgents(t *testing.T) {
 	got := summaryOf(t, r, Written{})
 	for _, want := range []string{
 		"Agents: none found in what was read.\n",
-		"No agents found. To look further, connect: code (free), endpoint (free), fleet (free), github (free), google-workspace\n",
+		"No agents found. To look further, connect: code (free), endpoint (free), fleet (free), github (free), google-workspace.\n",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
 		}
+	}
+}
+
+func TestSummary_NoAgentsEveryCandidateFailed(t *testing.T) {
+	r := &schema.Report{
+		Sources:         []schema.SourceEntry{{ID: "a", Status: "failed"}, {ID: "b", Status: "partial"}},
+		Recommendations: []schema.Recommendation{{Column: "found", Connectors: []string{"a", "b"}}},
+	}
+	want := "No agents found. Fix: a (failed), b (partly read).\n"
+	if got := summaryOf(t, r, Written{}); !strings.Contains(got, want) {
+		t.Errorf("missing %q in:\n%s", want, got)
+	}
+}
+
+func TestSummary_PartialScoresPerBand(t *testing.T) {
+	r := sampleReport()
+	for i := range r.Agents {
+		r.Agents[i].ScorePartial = false
+	}
+	r.Agents[0].ScorePartial = true // High
+	r.Agents[2].ScorePartial = true // Low
+	want := "  Scores shown as \"at least\" (some factors not checked): High 1, Low 1\n"
+	if got := summaryOf(t, r, Written{}); !strings.Contains(got, want) {
+		t.Errorf("missing %q in:\n%s", want, got)
+	}
+}
+
+func TestSummary_UnknownSourceStatus(t *testing.T) {
+	r := sampleReport()
+	r.Sources = append(r.Sources, schema.SourceEntry{ID: "odd", Status: "weird"})
+	got := summaryOf(t, r, Written{})
+	if !strings.Contains(got, "Sources failed: odd, okta (credential_refused)\n") {
+		t.Errorf("unknown status not in the failed line:\n%s", got)
+	}
+	if !strings.Contains(got, "Partial view: 1 of 4 sources read in full.\n") {
+		t.Errorf("unknown status not in the count:\n%s", got)
 	}
 }
 
@@ -116,11 +152,11 @@ func noControl(t *testing.T, s string) {
 
 func TestSummary_ControlCharacters(t *testing.T) {
 	r := sampleReport()
-	r.Sources[3].ID = "bad\x1b[31m"
+	r.Sources[3].ID = "bad\x1b[31m\u202e\u2028"
 	r.Sources[2].Problem = "x\x07y"
 	got := summaryOf(t, r, Written{Paths: []string{"out/\x1b[2Jr.json"}})
 	noControl(t, got)
-	if !strings.Contains(got, "bad?[31m") {
+	if !strings.Contains(got, "bad?[31m??") {
 		t.Errorf("source id not cleaned in:\n%s", got)
 	}
 

@@ -104,6 +104,8 @@ type codeSpot struct {
 // declared in code and repo setups with findings are results. Everything
 // else is kept in the run properties. It holds no address, person, device
 // name, key or fingerprint, because it is shown to every reader of the repo.
+// An agent name appears only for an agent declared in code, where it comes
+// from the repo itself; agents seen anywhere else are written without one.
 func SARIF(r *schema.Report) ([]byte, error) {
 	if r == nil {
 		return nil, errors.New("report: no report to write")
@@ -165,7 +167,7 @@ func SARIF(r *schema.Report) ([]byte, error) {
 		if !ok {
 			scheme, _, _ := strings.Cut(o.Source, ":")
 			unlistedProps = append(unlistedProps, map[string]any{
-				"name": o.Name, "agent_type": o.AgentType, "layer": o.Layer,
+				"agent_type": o.AgentType, "layer": o.Layer,
 				"confidence": o.Confidence, "seen_on": scheme,
 			})
 			continue
@@ -402,7 +404,7 @@ func agentMessage(a schema.Agent) string {
 	default:
 		band := ""
 		if a.Band != "" {
-			band = " (" + strings.ToUpper(a.Band[:1]) + a.Band[1:] + ")"
+			band = " (" + sarifBandWord(a.Band) + ")"
 		}
 		if a.ScorePartial {
 			msg += fmt.Sprintf("scores at least %d%s.", *a.Score, band)
@@ -414,6 +416,20 @@ func agentMessage(a schema.Agent) string {
 		msg += " Not checked: " + strings.Join(a.NotChecked, ", ") + "."
 	}
 	return msg
+}
+
+// sarifBandWord names a risk band. A band this build does not know is
+// written as given.
+func sarifBandWord(band string) string {
+	switch band {
+	case "high":
+		return "High"
+	case "medium":
+		return "Medium"
+	case "low":
+		return "Low"
+	}
+	return band
 }
 
 func setupMessage(st schema.Setup) string {
@@ -432,7 +448,7 @@ func setupMessage(st schema.Setup) string {
 
 func agentSummary(a schema.Agent) map[string]any {
 	m := map[string]any{
-		"id": a.ID, "name": a.Name, "agent_type": a.AgentType, "layer": a.Layer,
+		"id": a.ID, "agent_type": a.AgentType, "layer": a.Layer,
 		"score_partial": a.ScorePartial,
 	}
 	if a.Score != nil {

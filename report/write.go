@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -77,7 +78,8 @@ type Options struct {
 type Written struct {
 	// Paths are the files written, in the order of the formats.
 	Paths []string
-	// Refusals are the things the version 1 form left out.
+	// Refusals are the things the version 1 form left out. Each Index points
+	// into the observations of Sorted(r), not into the caller's list.
 	Refusals []schema.Refusal
 	// InWorkTree is true when the folder sits inside a git work tree, so the
 	// caller can warn that the report may get committed.
@@ -92,12 +94,30 @@ type outFile struct {
 // Write puts the report files in opts.Dir. Every file is built before the
 // folder is touched, so a report that cannot be written leaves nothing behind.
 // A new folder is private to its owner; a folder that exists keeps its
-// permissions. Each file is private to its owner.
+// permissions. When the path is new in more than one level, only the last
+// folder is made private: the ones above it are made with 0700 and the
+// system's defaults. Each file is private to its owner. A file of a format
+// not asked for this time is left as it is.
 func Write(r *schema.Report, opts Options) (Written, error) {
 	var w Written
 	formats := opts.Formats
 	if len(formats) == 0 {
 		formats = DefaultFormats()
+	} else {
+		// Repeats are dropped and the order is the fixed one, json then
+		// sarif. A format this build does not know is kept, so it is refused.
+		var ordered []Format
+		for _, f := range DefaultFormats() {
+			if slices.Contains(formats, f) {
+				ordered = append(ordered, f)
+			}
+		}
+		for _, f := range formats {
+			if !slices.Contains(ordered, f) {
+				ordered = append(ordered, f)
+			}
+		}
+		formats = ordered
 	}
 	version := opts.Schema
 	if version == 0 {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"slices"
+	"strings"
 
 	"github.com/trustabl/shadow-ai/schema"
 )
@@ -48,7 +49,9 @@ func Sorted(r *schema.Report) *schema.Report {
 			s.Gaps = sortedStrings(s.Gaps)
 			out.Sources[i] = s
 		}
-		slices.SortStableFunc(out.Sources, func(a, b schema.SourceEntry) int { return cmp.Compare(a.ID, b.ID) })
+		slices.SortStableFunc(out.Sources, func(a, b schema.SourceEntry) int {
+			return cmp.Or(cmp.Compare(a.ID, b.ID), cmp.Compare(a.Status, b.Status))
+		})
 	}
 	out.Recommendations = nil
 	if r.Recommendations != nil {
@@ -151,7 +154,9 @@ func sortedParts(parts []schema.Part) []schema.Part {
 	}
 	slices.SortStableFunc(out, func(a, b schema.Part) int {
 		return cmp.Or(cmp.Compare(a.Type, b.Type), cmp.Compare(a.Scope, b.Scope),
-			cmp.Compare(a.Name, b.Name), cmp.Compare(a.Plugin, b.Plugin))
+			cmp.Compare(a.Name, b.Name), cmp.Compare(a.Plugin, b.Plugin),
+			cmp.Compare(strings.Join(a.Tools, ","), strings.Join(b.Tools, ",")),
+			cmp.Compare(strings.Join(a.Flags, ","), strings.Join(b.Flags, ",")))
 	})
 	return out
 }

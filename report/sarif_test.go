@@ -94,7 +94,10 @@ func TestSARIF_OtherAgentsAreRunProperties(t *testing.T) {
 		t.Fatalf("properties.agents = %d, want 2", len(agents))
 	}
 	first := agents[0].(map[string]any)
-	if first["id"] != "dsc_00000000000000b2" || first["name"] != "Claude Code" || first["agent_type"] != "coding_agent" ||
+	if _, ok := first["name"]; ok {
+		t.Errorf("agent outside code has a name: %v", first)
+	}
+	if first["id"] != "dsc_00000000000000b2" || first["agent_type"] != "coding_agent" ||
 		first["layer"] != float64(2) || first["score"] != float64(45) || first["band"] != "medium" || first["score_partial"] != true {
 		t.Errorf("first agent = %v", first)
 	}
@@ -106,7 +109,10 @@ func TestSARIF_OtherAgentsAreRunProperties(t *testing.T) {
 		t.Fatalf("properties.unlisted = %v, want 1", unlisted)
 	}
 	u := unlisted[0].(map[string]any)
-	if u["name"] != "Helper" || u["agent_type"] != "personal_agent" || u["layer"] != float64(2) ||
+	if _, ok := u["name"]; ok {
+		t.Errorf("unlisted agent has a name: %v", u)
+	}
+	if u["agent_type"] != "personal_agent" || u["layer"] != float64(2) ||
 		u["confidence"] != float64(60) || u["seen_on"] != "device" {
 		t.Errorf("unlisted = %v", u)
 	}
@@ -298,7 +304,14 @@ func TestSARIF_URIs(t *testing.T) {
 }
 
 func TestSARIF_NoPersonalData(t *testing.T) {
-	data := string(sarifOf(t, sampleReport()))
+	r := sampleReport()
+	// Names that carry a person and a device must not reach the file for an
+	// agent that is not declared in code.
+	r.Observations[1].Name = "dana@corp.test on ws-0142"
+	r.Agents[1].Name = r.Observations[1].Name
+	r.Agents[1].Observations = []string{r.Observations[1].ContentSHA256()}
+	r.Observations[3].Name = "ws-0177 helper"
+	data := string(sarifOf(t, r))
 	for _, bad := range []string{"dana@corp.test", "ws-0142", "ws-0177", "process-name:", "repo:github.com", "process:claude"} {
 		if strings.Contains(data, bad) {
 			t.Errorf("SARIF holds %q", bad)

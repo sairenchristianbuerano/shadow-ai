@@ -13,15 +13,33 @@ import (
 	"github.com/trustabl/shadow-ai/signatures"
 )
 
-// clean replaces every control character with a question mark, so a name
-// from a repo or a source cannot move the cursor or recolor the terminal.
+// clean replaces every control character, format character (bidi overrides,
+// zero width marks) and line or paragraph separator with a question mark, so
+// a name from a repo or a source cannot move the cursor, recolor the
+// terminal or reorder the text.
 func clean(s string) string {
 	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
 			return '?'
 		}
 		return r
 	}, s)
+}
+
+// columnLabel names a recommendation column. A column this build does not
+// know is printed as given.
+func columnLabel(c string) string {
+	switch c {
+	case "found":
+		return "Found"
+	case "owner":
+		return "Owner"
+	case "touches":
+		return "Touches"
+	case "risks":
+		return "Risks"
+	}
+	return clean(c)
 }
 
 func plural(n int, one, many string) string {
@@ -54,9 +72,19 @@ func Summary(w io.Writer, r *schema.Report, out Written, catalog []connector.Inf
 		r = &schema.Report{}
 	}
 
+	// A status this build does not know counts as failed, so it is never
+	// dropped from the summary.
 	byStatus := map[string][]string{}
+	statusOf := map[string]string{}
 	for _, s := range r.Sources {
-		byStatus[s.Status] = append(byStatus[s.Status], s.ID)
+		st := s.Status
+		switch st {
+		case "used", "partial", "failed", "not_connected", "skipped":
+		default:
+			st = "failed"
+		}
+		byStatus[st] = append(byStatus[st], s.ID)
+		statusOf[s.ID] = s.Status
 	}
 	used := len(byStatus["used"])
 	ran := used + len(byStatus["partial"]) + len(byStatus["failed"])
@@ -82,7 +110,8 @@ func Summary(w io.Writer, r *schema.Report, out Written, catalog []connector.Inf
 	if total == 0 {
 		line("Agents: none found in what was read.")
 	} else {
-		var high, medium, low, partial, unscored int
+		var high, medium, low, unscored int
+		partial := map[string]int{}
 		for _, a := range r.Agents {
 			switch a.Band {
 			case "high":
@@ -95,12 +124,23 @@ func Summary(w io.Writer, r *schema.Report, out Written, catalog []connector.Inf
 				unscored++
 			}
 			if a.ScorePartial {
-				partial++
+				switch a.Band {
+				case "high", "medium", "low":
+					partial[a.Band]++
+				default:
+					partial[""]++
+				}
 			}
 		}
 		line("Agents: %d (High %d, Medium %d, Low %d)", total, high, medium, low)
-		if partial > 0 {
-			line("  Scores shown as \"at least\": %d (some factors not checked)", partial)
+		var partialParts []string
+		for _, band := range []string{"high", "medium", "low", ""} {
+			if n := partial[band]; n > 0 {
+				partialParts = append(partialParts, fmt.Sprintf("%s %d", bandWord(band), n))
+			}
+		}
+		if len(partialParts) > 0 {
+			line("  Scores shown as \"at least\" (some factors not checked): %s", strings.Join(partialParts, ", "))
 		}
 		if unscored > 0 {
 			line("  Not scored: %d", unscored)
@@ -191,8 +231,18 @@ func Summary(w io.Writer, r *schema.Report, out Written, catalog []connector.Inf
 		return slices.ContainsFunc(catalog, func(i connector.Info) bool { return i.ID == id })
 	}
 	for _, rec := range r.Recommendations {
-		ids := slices.Clone(rec.Connectors)
-		slices.SortStableFunc(ids, func(x, y string) int {
+		var connect, fix []string
+		for _, id := range rec.Connectors {
+			switch statusOf[id] {
+			case "failed":
+				fix = append(fix, id)
+			case "partial":
+				fix = append(fix, id)
+			default:
+				connect = append(connect, id)
+			}
+		}
+		slices.SortStableFunc(connect, func(x, y string) int {
 			// Free ones first, then the rest, then ids the catalog does not know.
 			rank := func(id string) int {
 				switch {
@@ -205,26 +255,41 @@ func Summary(w io.Writer, r *schema.Report, out Written, catalog []connector.Inf
 			}
 			return cmp.Or(cmp.Compare(rank(x), rank(y)), cmp.Compare(x, y))
 		})
-		names := make([]string, len(ids))
-		for i, id := range ids {
-			names[i] = clean(id)
+		slices.Sort(fix)
+		connectNames := make([]string, len(connect))
+		for i, id := range connect {
+			connectNames[i] = clean(id)
 			if free[id] {
-				names[i] += " (free)"
+				connectNames[i] += " (free)"
 			}
 		}
-		if len(names) == 0 {
+		fixNames := make([]string, len(fix))
+		for i, id := range fix {
+			fixNames[i] = clean(id) + " (failed)"
+			if statusOf[id] == "partial" {
+				fixNames[i] = clean(id) + " (partly read)"
+			}
+		}
+		if len(connectNames) == 0 && len(fixNames) == 0 {
 			continue
 		}
+		var head string
 		if rec.Column == "found" && total == 0 {
-			line("No agents found. To look further, connect: %s", strings.Join(names, ", "))
-			continue
+			head = "No agents found."
+			if len(connectNames) > 0 {
+				head += " To look further, connect: " + strings.Join(connectNames, ", ") + "."
+			}
+		} else {
+			head = fmt.Sprintf("%s is blank for %d of %d %s.", columnLabel(rec.Column), rec.Agents, total,
+				plural(total, "agent", "agents"))
+			if len(connectNames) > 0 {
+				head += " Connect: " + strings.Join(connectNames, ", ") + "."
+			}
 		}
-		label := clean(rec.Column)
-		if label != "" {
-			label = strings.ToUpper(label[:1]) + label[1:]
+		if len(fixNames) > 0 {
+			head += " Fix: " + strings.Join(fixNames, ", ") + "."
 		}
-		line("%s is blank for %d of %d %s. Connect: %s", label, rec.Agents, total,
-			plural(total, "agent", "agents"), strings.Join(names, ", "))
+		line("%s", head)
 	}
 
 	for _, p := range out.Paths {

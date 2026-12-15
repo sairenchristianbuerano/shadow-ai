@@ -141,6 +141,18 @@ func TestWrite_ReplacesOldFiles(t *testing.T) {
 	}
 }
 
+func TestWrite_RepeatedFormatsWriteOnce(t *testing.T) {
+	dir := t.TempDir()
+	w, err := Write(sampleReport(), Options{Dir: dir, Formats: []Format{FormatSARIF, FormatJSON, FormatJSON}, Now: fixedNow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{filepath.Join(dir, FileJSON), filepath.Join(dir, FileSARIF)}
+	if !reflect.DeepEqual(w.Paths, want) {
+		t.Errorf("Paths = %v, want %v", w.Paths, want)
+	}
+}
+
 func TestWrite_NothingWrittenOnError(t *testing.T) {
 	r := sampleReport()
 	r.Observations[0].Evidence["bad"] = make(chan int)
