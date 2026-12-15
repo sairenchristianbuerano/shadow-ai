@@ -174,23 +174,36 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 		return nil, err
 	}
 
-	apps, err := listApps(ctx, in.Client, base, auth)
+	apps, capped, err := listApps(ctx, in.Client, base, auth)
+	if len(apps) > 0 || err == nil {
+		out.Read += 1 + len(apps)
+	}
 	switch {
 	case err == nil:
-		out.Read += 1 + len(apps)
+		if capped {
+			idkit.Gap(out, in.Log, GapApps, connector.CodeLimitReached,
+				"The Okta org has more apps than one pass reads, so a consent to a client may not be tied to an agent.")
+		}
+	case ctx.Err() != nil:
+		return nil, ctx.Err()
+	case refused(err):
+		return nil, err
 	case connector.IsStatus(err, http.StatusForbidden):
 		idkit.Gap(out, in.Log, GapApps, connector.CodeMissingPermission,
 			"The Okta credential cannot read apps (okta.apps.read), so a consent to a client cannot be tied to an agent. App sign-ins are still read.")
 	default:
-		return nil, err
+		idkit.Gap(out, in.Log, GapApps, idkit.ReadCode(err),
+			"The Okta apps could not be read in full, so a consent to a client may not be tied to an agent. App sign-ins are still read.")
 	}
 
 	var cur cursor
 	_ = json.Unmarshal([]byte(in.Cursor), &cur)
 	events, next, more, err := readLog(ctx, in, base, cur, auth)
+	if len(events) > 0 || err == nil {
+		out.Read += 1 + len(events)
+	}
 	switch {
 	case err == nil:
-		out.Read += 1 + len(events)
 		out.Cursor = mustJSON(cursor{LogNext: next})
 		if more {
 			idkit.Gap(out, in.Log, GapBacklog, connector.CodeLimitReached,
@@ -198,6 +211,8 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 		}
 	case ctx.Err() != nil:
 		return nil, ctx.Err()
+	case refused(err):
+		return nil, err
 	default:
 		code := idkit.ReadCode(err)
 		if connector.IsStatus(err, http.StatusForbidden) {
@@ -205,10 +220,19 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 		}
 		idkit.Gap(out, in.Log, GapSystemLog, code,
 			"The Okta System Log could not be read, so consents and sign-ins are not seen. If the credential lacks okta.logs.read, grant it.")
+		// What was read is kept. The next pass resumes at the page that failed.
 		out.Cursor = in.Cursor
+		if len(events) > 0 && next != "" {
+			out.Cursor = mustJSON(cursor{LogNext: next})
+		}
 	}
 	out.Observations = observe(bundle, domain, apps, events, out)
 	return out, nil
+}
+
+// refused reports whether err is a refused credential, which fails the pass.
+func refused(err error) bool {
+	return connector.ProblemOf(err).Code == connector.CodeCredentialRefused
 }
 
 // signer signs one API request: its method, its URL, and the DPoP nonce the
@@ -375,22 +399,24 @@ func orUnknown(code string) string {
 }
 
 // listApps reads every app, following Okta's next links on the same host.
-func listApps(ctx context.Context, client *connector.Client, base string, sign signer) ([]app, error) {
+// It returns what it read even when it fails, and whether the page cap stopped
+// it with more left.
+func listApps(ctx context.Context, client *connector.Client, base string, sign signer) ([]app, bool, error) {
 	var all []app
 	next := base + "/api/v1/apps?limit=200"
 	for page := 0; next != "" && page < maxAppPages; page++ {
 		var apps []app
 		resp, err := get(ctx, client, next, "/api/v1/apps", sign, &apps)
 		if err != nil {
-			return nil, err
+			return all, false, err
 		}
 		all = append(all, apps...)
 		next = connector.NextLink(resp.Header)
 		if next != "" && !connector.SameOrigin(base, next) {
-			return nil, connector.Problemf(connector.CodeProviderError, "Okta's next page pointed at another host, which was not followed")
+			return all, false, connector.Problemf(connector.CodeProviderError, "Okta's next page pointed at another host, which was not followed")
 		}
 	}
-	return all, nil
+	return all, next != "", nil
 }
 
 // readLog polls the System Log from where the last pass stopped, or from 90
@@ -416,13 +442,14 @@ func readLog(ctx context.Context, in connector.Input, base string, cur cursor, s
 			resp, err = get(ctx, in.Client, at, "/api/v1/logs", sign, &events)
 		}
 		if err != nil {
-			return nil, "", false, err
+			// Keep the pages read, and leave the cursor at the page that failed.
+			return all, at, false, err
 		}
 		next := connector.NextLink(resp.Header)
-		if next != "" && !connector.SameOrigin(base, next) {
-			return nil, "", false, connector.Problemf(connector.CodeProviderError, "Okta's next page pointed at another host, which was not followed")
-		}
 		all = append(all, events...)
+		if next != "" && !connector.SameOrigin(base, next) {
+			return all, at, false, connector.Problemf(connector.CodeProviderError, "Okta's next page pointed at another host, which was not followed")
+		}
 		if len(events) == 0 {
 			// Polling: an empty page is the end for now, and its link is where new
 			// events will appear. Keep it, or the page itself if it gave none.

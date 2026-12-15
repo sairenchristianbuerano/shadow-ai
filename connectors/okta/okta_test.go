@@ -511,6 +511,7 @@ func TestDetect(t *testing.T) {
 		}
 		half := "okta:\n  client:\n    token: " + apiToken + "\n"
 		e := env(nil, map[string][]byte{file: []byte(half)})
+		e.Client = nil
 		if av, err := okta.New().Detect(context.Background(), e); err != nil || av.Detected {
 			t.Errorf("a token without its address: %+v, %v", av, err)
 		}
@@ -527,4 +528,93 @@ func TestDetect(t *testing.T) {
 			}
 		}
 	})
+}
+
+// failLogPage serves the org, but fails the System Log request that carries the
+// given after value (a page past the first) with a 502.
+func failLogPage(f *oktatest.Fake, after string) http.Handler {
+	h := f.Handler()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/logs" && r.URL.Query().Get("after") == after {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
+func runPartial(t *testing.T, s *setup) connector.Result {
+	t.Helper()
+	runner := connector.Runner{Client: connectortest.Options(), Endpoints: s.in.Endpoints, Now: func() time.Time { return connectortest.Now }}
+	res, err := runner.Run(context.Background(), []connector.Job{{Connector: okta.New(), Settings: s.in.Settings, Credential: s.in.Credential}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res[0].Status != connector.StatusPartial {
+		t.Fatalf("status %s, problem %v", res[0].Status, res[0].Problem)
+	}
+	return res[0]
+}
+
+// A System Log page that fails after others were read keeps the events of those
+// pages, names the gap, and leaves the cursor at the failed page.
+func TestSync_LogFailureOnALaterPageKeepsWhatWasRead(t *testing.T) {
+	s := newSetup(t, func(f *oktatest.Fake) { f.PageSize = 2 })
+	srv := httptest.NewServer(failLogPage(s.fake, "2"))
+	t.Cleanup(srv.Close)
+	s.in.Endpoints["okta"] = srv.URL
+	out := sync(t, s.in)
+	if g := gapCodes(out); g[okta.GapSystemLog] != connector.CodeProviderError || len(out.Gaps) != 1 {
+		t.Fatalf("gaps %v", out.Gaps)
+	}
+	if len(out.Observations) == 0 {
+		t.Fatal("the events of the first page were dropped")
+	}
+	// Two events to a page: the failed page is the second, so the cursor holds after=2.
+	if !strings.Contains(out.Cursor, "after=2") {
+		t.Fatalf("the cursor is not the failed page: %q", out.Cursor)
+	}
+	runPartial(t, s)
+}
+
+// An apps read that fails for a reason other than a missing permission is a gap
+// with its code, and the System Log is still read.
+func TestSync_AppsFailureIsAGapAndTheLogIsRead(t *testing.T) {
+	s := newSetup(t, nil)
+	h := s.fake.Handler()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/apps" {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		h.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	s.in.Endpoints["okta"] = srv.URL
+	out := sync(t, s.in)
+	if g := gapCodes(out); g[okta.GapApps] != connector.CodeProviderError || len(out.Gaps) != 1 {
+		t.Fatalf("gaps %v", out.Gaps)
+	}
+	if len(out.Observations) == 0 || out.Cursor == "" {
+		t.Fatalf("the System Log was not read: %d observations, cursor %q", len(out.Observations), out.Cursor)
+	}
+	runPartial(t, s)
+}
+
+// The app listing stops at its page cap and names it, keeping what it read.
+func TestSync_AppsCapIsAGap(t *testing.T) {
+	s := newSetup(t, func(f *oktatest.Fake) {
+		f.PageSize = 1
+		for i := 0; i < 100; i++ {
+			f.Apps = append(f.Apps, map[string]any{"id": fmt.Sprintf("0oafiller%d", i), "name": "filler", "label": fmt.Sprintf("Filler %d", i), "status": "ACTIVE", "signOnMode": "SAML_2_0"})
+		}
+	})
+	out := sync(t, s.in)
+	if g := gapCodes(out); g[okta.GapApps] != connector.CodeLimitReached {
+		t.Fatalf("gaps %v", out.Gaps)
+	}
+	if len(out.Observations) == 0 {
+		t.Fatal("what was read was dropped")
+	}
+	runPartial(t, s)
 }
