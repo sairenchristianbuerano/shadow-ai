@@ -1,0 +1,25 @@
+{
+  "token": "acme-test-token",
+  "exchanges": [
+    {
+      "method": "GET",
+      "path": "/api/v1/agents",
+      "status": 200,
+      "header": {"Link": "<{{base}}/api/v1/agents?after=agt-2>; rel=\"next\""},
+      "body": [
+        {"id": "agt-1", "name": "Expense helper", "owner": "dana@corp.test"},
+        {"id": "agt-2", "name": "Travel planner", "owner": "dana@corp.test"}
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/agents",
+      "query": "after=agt-2",
+      "status": 200,
+      "body": [
+        {"id": "agt-3", "name": "Invoice reader", "owner": "lee@corp.test"},
+        {"id": "agt-4", "name": "Support triage", "owner": "lee@corp.test"}
+      ]
+    }
+  ]
+}
