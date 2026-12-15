@@ -1,0 +1,598 @@
+package okta
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/trustabl/shadow-ai/connector"
+	"github.com/trustabl/shadow-ai/connectors/internal/idkit"
+	"github.com/trustabl/shadow-ai/schema"
+	"github.com/trustabl/shadow-ai/signatures"
+)
+
+// ID is the connector's id, and the provider name its evidence carries.
+const ID = "okta"
+
+// Provider is the provider name an observation's evidence carries.
+const Provider = ID
+
+// Gap names this connector puts on its output.
+const (
+	GapApps      = "okta-apps"
+	GapSystemLog = "okta-system-log"
+	GapBacklog   = "okta-system-log-backlog"
+)
+
+const (
+	// api is the name of the request budget every Okta request counts against.
+	api = "okta"
+	// lookback is how far back a pass reads: all the System Log keeps.
+	lookback = 90 * 24 * time.Hour
+	// pagesPerPass bounds the System Log pages one pass reads, a thousand events
+	// each. A pass that stops at the budget says so with a gap.
+	pagesPerPass = 100
+	// maxAppPages bounds the apps read, 200 to a page.
+	maxAppPages = 100
+	// logFilter is the events read: consents and app sign-ins.
+	logFilter = `eventType eq "app.oauth2.as.consent.grant" or eventType eq "app.oauth2.consent.grant" or eventType eq "user.authentication.sso"`
+)
+
+// Connector reads an Okta org.
+type Connector struct{}
+
+// New returns the connector.
+func New() *Connector { return &Connector{} }
+
+var (
+	domainShape   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}\.(okta|oktapreview|okta-emea|okta-gov)\.com$`)
+	clientIDShape = regexp.MustCompile(`^[A-Za-z0-9_-]{1,100}$`)
+	keyIDShape    = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
+	tokenShape    = regexp.MustCompile(`^[A-Za-z0-9_-]{20,200}$`)
+)
+
+func shape(re *regexp.Regexp, why string) func(string) string {
+	return func(v string) string {
+		if !re.MatchString(v) {
+			return why
+		}
+		return ""
+	}
+}
+
+// Info describes the connector.
+func (*Connector) Info() connector.Info {
+	return connector.Info{
+		ID:       ID,
+		Name:     "Okta",
+		Roles:    []connector.Role{connector.RoleFound, connector.RoleIdentity, connector.RoleAccess},
+		Category: connector.CategoryIdentity,
+		Free:     true,
+		Mode:     connector.ModeIncremental,
+		Spec: connector.Spec{
+			Settings: []connector.Field{
+				{Name: "domain", Required: true, Check: func(v string) string {
+					if !domainShape.MatchString(v) {
+						return "must be your org's Okta domain, such as acme.okta.com (okta.com, oktapreview.com, okta-emea.com or okta-gov.com), in lowercase"
+					}
+					return ""
+				}},
+				{Name: "client_id", Check: shape(clientIDShape, "must be the API service app's client ID")},
+				{Name: "key_id", Check: shape(keyIDShape, "must be the key's kid as Okta shows it")},
+			},
+			Credentials: []connector.CredentialForm{
+				{Name: "private_key", Fields: []connector.Field{{Name: "private_key", Required: true, Check: func(v string) string {
+					if _, err := connector.ParsePrivateKey(v); err != nil {
+						return "must be the app's private key, RSA (2048 bits or more) or P-256, in PEM"
+					}
+					return ""
+				}}}},
+				{Name: "api_token", Fields: []connector.Field{{Name: "api_token", Required: true, Check: shape(tokenShape, "must be an Okta API token")}}},
+			},
+			FormSettings:    map[string][]string{"private_key": {"client_id"}},
+			AddressSettings: []string{"domain"},
+			Requirements: []string{
+				"An API service app in Okta, whose private key is given to this connector (recommended), with the okta.logs.read and okta.apps.read scopes granted and the Read-only Administrator role. Or an API token of a read-only administrator, which reads with all of that administrator's access.",
+				"Consent events exist only for custom authorization servers, which need Okta API Access Management.",
+				"The System Log keeps 90 days, so a pass sees the consents and sign-ins of the last 90 days only.",
+			},
+			Permissions: []string{"okta.logs.read", "okta.apps.read"},
+		},
+		Probes: []connector.Probe{
+			{Kind: connector.ProbeApp, Name: "Okta Verify", OS: "darwin"},
+			{Kind: connector.ProbeApp, Name: "Okta Verify", OS: "windows"},
+			{Kind: connector.ProbeCommand, Name: "okta"},
+			{Kind: connector.ProbeFile, Name: "~/.okta/okta.yaml"},
+			{Kind: connector.ProbeEnv, Name: "TRUSTABL_OKTA_DOMAIN"},
+		},
+		Budgets: []connector.Budget{{API: api, Requests: 500}},
+	}
+}
+
+// cursor is where the last pass stopped: the System Log's next link.
+type cursor struct {
+	LogNext string `json:"log_next,omitempty"`
+}
+
+// app is what /api/v1/apps says about one app.
+type app struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Label       string `json:"label"`
+	Status      string `json:"status"`
+	SignOnMode  string `json:"signOnMode"`
+	Credentials struct {
+		OAuthClient struct {
+			ClientID string `json:"client_id"`
+		} `json:"oauthClient"`
+	} `json:"credentials"`
+}
+
+// logEvent is the part of a System Log event the connector reads.
+type logEvent struct {
+	UUID      string `json:"uuid"`
+	Published string `json:"published"`
+	EventType string `json:"eventType"`
+	Outcome   struct {
+		Result string `json:"result"`
+	} `json:"outcome"`
+	Actor  logEntity `json:"actor"`
+	Client struct {
+		ID string `json:"id"`
+	} `json:"client"`
+	Target []logEntity `json:"target"`
+}
+
+type logEntity struct {
+	ID          string `json:"id"`
+	Type        string `json:"type"`
+	AlternateID string `json:"alternateId"`
+	DisplayName string `json:"displayName"`
+}
+
+// Sync does one pass.
+func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Output, error) {
+	domain := in.Settings["domain"]
+	bundle, err := idkit.Bundle(in)
+	if err != nil {
+		return nil, err
+	}
+	u, err := in.Client.BaseURL(in.Endpoint(ID, "https://"+domain))
+	if err != nil {
+		return nil, connector.Problemf(connector.CodeNotConnected, "the Okta address is not one this connector can use")
+	}
+	base := u.String()
+	out := &connector.Output{}
+	auth, err := authorize(ctx, in, base, out)
+	if err != nil {
+		return nil, err
+	}
+
+	apps, err := listApps(ctx, in.Client, base, auth)
+	switch {
+	case err == nil:
+		out.Read += 1 + len(apps)
+	case connector.IsStatus(err, http.StatusForbidden):
+		idkit.Gap(out, in.Log, GapApps, connector.CodeMissingPermission,
+			"The Okta credential cannot read apps (okta.apps.read), so a consent to a client cannot be tied to an agent. App sign-ins are still read.")
+	default:
+		return nil, err
+	}
+
+	var cur cursor
+	_ = json.Unmarshal([]byte(in.Cursor), &cur)
+	events, next, more, err := readLog(ctx, in, base, cur, auth)
+	switch {
+	case err == nil:
+		out.Read += 1 + len(events)
+		out.Cursor = mustJSON(cursor{LogNext: next})
+		if more {
+			idkit.Gap(out, in.Log, GapBacklog, connector.CodeLimitReached,
+				"The Okta System Log holds more events than one pass reads, so the rest are not seen.")
+		}
+	case ctx.Err() != nil:
+		return nil, ctx.Err()
+	default:
+		code := idkit.ReadCode(err)
+		if connector.IsStatus(err, http.StatusForbidden) {
+			code = connector.CodeMissingPermission
+		}
+		idkit.Gap(out, in.Log, GapSystemLog, code,
+			"The Okta System Log could not be read, so consents and sign-ins are not seen. If the credential lacks okta.logs.read, grant it.")
+		out.Cursor = in.Cursor
+	}
+	out.Observations = observe(bundle, domain, apps, events, out)
+	return out, nil
+}
+
+// signer signs one API request: its method, its URL, and the DPoP nonce the
+// server asked for, if it asked.
+type signer func(method, rawURL, nonce string) (http.Header, error)
+
+// authorize returns what each API request is signed with.
+func authorize(ctx context.Context, in connector.Input, base string, out *connector.Output) (signer, error) {
+	if token := in.Credential["api_token"]; token != "" {
+		return func(string, string, string) (http.Header, error) {
+			return http.Header{"Authorization": {"SSWS " + token}}, nil
+		}, nil
+	}
+	clientID := in.Settings["client_id"]
+	if clientID == "" {
+		return nil, connector.Problemf(connector.CodeNotConnected, "a private key needs the API service app's client ID")
+	}
+	key, err := connector.ParsePrivateKey(in.Credential["private_key"])
+	if err != nil {
+		return nil, connector.Problemf(connector.CodeNotConnected, "the private key could not be read")
+	}
+	tok, err := fetchToken(ctx, in, base, clientID, key, "okta.logs.read okta.apps.read")
+	if connector.CodeOf(err) == "invalid_scope" {
+		// The app was not granted okta.apps.read. Read the log, and say what is missing.
+		tok, err = fetchToken(ctx, in, base, clientID, key, "okta.logs.read")
+		if connector.CodeOf(err) == "invalid_scope" {
+			return nil, connector.Problemf(connector.CodeMissingPermission, "the Okta app is not granted okta.logs.read, so the System Log cannot be read")
+		}
+		if err == nil {
+			idkit.Gap(out, in.Log, GapApps, connector.CodeMissingPermission,
+				"The Okta app is not granted okta.apps.read, so a consent to a client cannot be tied to an agent. App sign-ins are still read.")
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return func(method, rawURL, nonce string) (http.Header, error) {
+		if tok.dpop == nil {
+			return http.Header{"Authorization": {"Bearer " + tok.access}}, nil
+		}
+		// A proof carries the time it is made, not the pass's: a pass can run for
+		// minutes, and a proof is checked for being fresh.
+		proof, err := tok.dpop.Proof(method, rawURL, nonce, tok.access, time.Now())
+		if err != nil {
+			return nil, err
+		}
+		return http.Header{"Authorization": {"DPoP " + tok.access}, "DPoP": {proof}}, nil
+	}, nil
+}
+
+// get reads one API URL into out. A resource server may ask for a DPoP nonce as
+// the token endpoint does (RFC 9449, section 9): the request is then sent once
+// more with it.
+func get(ctx context.Context, client *connector.Client, rawURL, template string, sign signer, out any) (*connector.Response, error) {
+	nonce := ""
+	for attempt := 0; ; attempt++ {
+		resp, err := client.Do(ctx, func() (*connector.Request, error) {
+			header, err := sign(http.MethodGet, rawURL, nonce)
+			if err != nil {
+				return nil, err
+			}
+			return &connector.Request{URL: rawURL, Template: template, API: api, Header: header}, nil
+		})
+		if err != nil {
+			if attempt == 0 && connector.IsStatus(err, http.StatusUnauthorized) && resp != nil && resp.Header.Get("DPoP-Nonce") != "" {
+				nonce = resp.Header.Get("DPoP-Nonce")
+				continue
+			}
+			return resp, err
+		}
+		if err := resp.JSON(out); err != nil {
+			return resp, connector.Problemf(connector.CodeProviderError, "Okta's answer was not the JSON its API documents")
+		}
+		return resp, nil
+	}
+}
+
+type token struct {
+	access string
+	dpop   *connector.DPoPKey
+}
+
+// fetchToken asks Okta's org authorization server for a token with the client
+// credentials grant, authenticated by a client assertion signed with the app's
+// key (private_key_jwt, the only method Okta allows a service app). A new
+// service app requires DPoP by default, so a refusal that asks for a proof, or
+// for a nonce, is answered with one, signed by a key made for this pass.
+func fetchToken(ctx context.Context, in connector.Input, base, clientID string, key *connector.SigningKey, scope string) (*token, error) {
+	tokenURL := base + "/oauth2/v1/token"
+	var dpop *connector.DPoPKey
+	nonce := ""
+	for attempt := 0; attempt < 3; attempt++ {
+		resp, err := in.Client.Do(ctx, func() (*connector.Request, error) {
+			header := map[string]any{}
+			if kid := in.Settings["key_id"]; kid != "" {
+				header["kid"] = kid
+			}
+			now := in.Now.Unix()
+			assertion, err := key.SignJWT(header, map[string]any{
+				"iss": clientID, "sub": clientID, "aud": tokenURL,
+				"iat": now, "exp": now + 300, "jti": connector.NewJTI(),
+			})
+			if err != nil {
+				return nil, err
+			}
+			req := &connector.Request{Method: http.MethodPost, URL: tokenURL, Template: "/oauth2/v1/token", API: api, Header: http.Header{}, Form: url.Values{
+				"grant_type":            {"client_credentials"},
+				"scope":                 {scope},
+				"client_assertion_type": {"urn:ietf:params:oauth:client-assertion-type:jwt-bearer"},
+				"client_assertion":      {assertion},
+			}}
+			if dpop != nil {
+				proof, err := dpop.Proof(http.MethodPost, tokenURL, nonce, "", in.Now)
+				if err != nil {
+					return nil, err
+				}
+				req.Header.Set("DPoP", proof)
+			}
+			return req, nil
+		})
+		if err == nil {
+			var body struct {
+				AccessToken string `json:"access_token"`
+				TokenType   string `json:"token_type"`
+			}
+			if json.Unmarshal(resp.Body, &body) != nil || body.AccessToken == "" {
+				return nil, connector.Problemf(connector.CodeProviderError, "Okta's token answer was not the JSON its API documents")
+			}
+			t := &token{access: body.AccessToken}
+			if strings.EqualFold(body.TokenType, "DPoP") {
+				if dpop == nil {
+					return nil, connector.Problemf(connector.CodeProviderError, "Okta gave a DPoP token to a request without a proof")
+				}
+				t.dpop = dpop
+			}
+			return t, nil
+		}
+		code := connector.CodeOf(err)
+		switch {
+		case code == "use_dpop_nonce" && resp != nil && resp.Header.Get("DPoP-Nonce") != "" && dpop != nil:
+			nonce = resp.Header.Get("DPoP-Nonce")
+		case (code == "invalid_dpop_proof" || code == "use_dpop_nonce") && dpop == nil:
+			if dpop, err = connector.NewDPoPKey(); err != nil {
+				return nil, err
+			}
+			if resp != nil {
+				nonce = resp.Header.Get("DPoP-Nonce")
+			}
+		default:
+			if connector.IsStatus(err, http.StatusBadRequest, http.StatusUnauthorized) && code != "invalid_scope" {
+				return nil, connector.Problemf(connector.CodeCredentialRefused, "Okta refused the app's credentials (%s)", orUnknown(code))
+			}
+			return nil, err
+		}
+	}
+	return nil, connector.Problemf(connector.CodeCredentialRefused, "Okta kept refusing the DPoP proof")
+}
+
+func orUnknown(code string) string {
+	if code == "" {
+		return "no error code"
+	}
+	return code
+}
+
+// listApps reads every app, following Okta's next links on the same host.
+func listApps(ctx context.Context, client *connector.Client, base string, sign signer) ([]app, error) {
+	var all []app
+	next := base + "/api/v1/apps?limit=200"
+	for page := 0; next != "" && page < maxAppPages; page++ {
+		var apps []app
+		resp, err := get(ctx, client, next, "/api/v1/apps", sign, &apps)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, apps...)
+		next = connector.NextLink(resp.Header)
+		if next != "" && !connector.SameOrigin(base, next) {
+			return nil, connector.Problemf(connector.CodeProviderError, "Okta's next page pointed at another host, which was not followed")
+		}
+	}
+	return all, nil
+}
+
+// readLog polls the System Log from where the last pass stopped, or from 90
+// days ago, until a page comes back empty or the budget is spent. It returns
+// the events, the link to resume from, and whether there is more to read.
+func readLog(ctx context.Context, in connector.Input, base string, cur cursor, sign signer) ([]logEvent, string, bool, error) {
+	fresh := sinceURL(base, in.Now.Add(-lookback).UTC().Format("2006-01-02T15:04:05.000Z"))
+	u := cur.LogNext
+	resumed := u != "" && connector.SameOrigin(base, u)
+	if !resumed {
+		u = fresh
+	}
+	var all []logEvent
+	for page := 0; page < pagesPerPass; page++ {
+		var events []logEvent
+		at := u
+		resp, err := get(ctx, in.Client, at, "/api/v1/logs", sign, &events)
+		if err != nil && page == 0 && resumed && connector.IsStatus(err, http.StatusBadRequest) {
+			// Okta no longer takes the stored cursor, one past its 90 days, say.
+			// Start over from 90 days back: what is read twice is stored once.
+			resumed, u = false, fresh
+			at = u
+			resp, err = get(ctx, in.Client, at, "/api/v1/logs", sign, &events)
+		}
+		if err != nil {
+			return nil, "", false, err
+		}
+		next := connector.NextLink(resp.Header)
+		if next != "" && !connector.SameOrigin(base, next) {
+			return nil, "", false, connector.Problemf(connector.CodeProviderError, "Okta's next page pointed at another host, which was not followed")
+		}
+		all = append(all, events...)
+		if len(events) == 0 {
+			// Polling: an empty page is the end for now, and its link is where new
+			// events will appear. Keep it, or the page itself if it gave none.
+			if next == "" {
+				next = at
+			}
+			return all, next, false, nil
+		}
+		if next == "" {
+			// A polling read always has a next link. Without one, go on from the
+			// newest event read rather than this page, which would be read again
+			// for ever: that event is read once more and kept once.
+			return all, sinceURL(base, events[len(events)-1].Published), false, nil
+		}
+		u = next
+	}
+	return all, u, true, nil
+}
+
+// sinceURL is a polling read of the events this connector reads, from since on.
+func sinceURL(base, since string) string {
+	q := url.Values{
+		"since":     {since},
+		"sortOrder": {"ASCENDING"},
+		"limit":     {"1000"},
+		"filter":    {logFilter},
+	}
+	return base + "/api/v1/logs?" + q.Encode()
+}
+
+// sighting is one person's grants or sign-ins of one client, gathered over a pass.
+type sighting struct {
+	client, person string
+	agent          signatures.GrantMatch
+	consent        bool
+	scopes         []string
+	first, last    time.Time
+}
+
+// observe turns events into observations: one per person and client for
+// consents, and one per person and app for sign-ins.
+func observe(bundle *signatures.Bundle, domain string, apps []app, events []logEvent, out *connector.Output) []schema.Observation {
+	byID := map[string]app{}
+	byClient := map[string]app{}
+	for _, a := range apps {
+		byID[a.ID] = a
+		if cid := a.Credentials.OAuthClient.ClientID; cid != "" {
+			byClient[cid] = a
+		}
+	}
+	sightings := map[string]*sighting{}
+	for _, e := range events {
+		if e.Outcome.Result != "" && e.Outcome.Result != "SUCCESS" && e.Outcome.Result != "ALLOW" {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339Nano, e.Published)
+		if err != nil {
+			continue
+		}
+		consent := e.EventType != "user.authentication.sso"
+		client, name := clientOf(e, consent, byID, byClient)
+		if client == "" {
+			continue
+		}
+		m, ok := bundle.MatchGrant(signatures.Grant{Provider: Provider, ClientID: client, Name: name})
+		if !ok {
+			continue
+		}
+		person := strings.ToLower(e.Actor.AlternateID)
+		if !strings.EqualFold(e.Actor.Type, "User") || !schema.ValidAddress(person) {
+			out.Unattributed++
+			continue
+		}
+		key := client + "\x00" + person + "\x00" + map[bool]string{true: "consent", false: "sign-in"}[consent]
+		s := sightings[key]
+		if s == nil {
+			s = &sighting{client: client, person: person, agent: m, consent: consent, first: at, last: at}
+			sightings[key] = s
+		}
+		if at.Before(s.first) {
+			s.first = at
+		}
+		if at.After(s.last) {
+			s.last = at
+		}
+		if consent {
+			for _, t := range e.Target {
+				if strings.Contains(strings.ToLower(t.Type), "scope") {
+					scope := t.AlternateID
+					if scope == "" {
+						scope = t.DisplayName
+					}
+					if scope != "" && !slices.Contains(s.scopes, scope) {
+						s.scopes = append(s.scopes, scope)
+					}
+				}
+			}
+		}
+	}
+	keys := make([]string, 0, len(sightings))
+	for k := range sightings {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	sink := &idkit.Sink{Provider: Provider, ClientNamespace: "okta", Role: connector.RoleFound, Grants: true, People: true}
+	for _, k := range keys {
+		s := sightings[k]
+		evidence := schema.Evidence{"kind": "log_event", "provider": Provider, "event": "user.authentication.sso"}
+		if s.consent {
+			evidence = schema.Evidence{"kind": "oauth_grant", "provider": Provider, "client_id": s.client, "granted_at": idkit.UTCSecond(s.first)}
+			sort.Strings(s.scopes)
+			scopes, left := schema.ValidScopes(s.scopes)
+			if left > 0 {
+				out.AddGap(connector.GapValuesLeftOut, connector.CodeValuesLeftOut)
+			}
+			if len(scopes) > 0 {
+				evidence["scopes"] = scopes
+			}
+		}
+		sink.Add(schema.Observation{
+			Kind:        schema.KindAgent,
+			Source:      "idp:" + domain,
+			ObservedAt:  idkit.UTCSecond(s.last),
+			Layer:       4,
+			AgentType:   "personal_agent",
+			Name:        s.agent.Agent.Name,
+			Fingerprint: "oauth:" + s.client + ":" + s.person,
+			Confidence:  s.agent.Confidence,
+			Evidence:    evidence,
+			Person:      s.person,
+		}, idkit.Extra{App: s.agent.Agent.Name})
+	}
+	return sink.Observations()
+}
+
+// clientOf finds the client or app an event is about, and the name an admin
+// sees for it. A sign-in names its app as the AppInstance target. A consent
+// names its client in client.id, and the app in an AppInstance target where
+// Okta adds one. The fingerprint uses the OAuth client id where the app has
+// one, so a consent and a sign-in of the same app are one agent, and the app's
+// id where it has none (SAML).
+func clientOf(e logEvent, consent bool, byID, byClient map[string]app) (string, string) {
+	for _, t := range e.Target {
+		if t.Type != "AppInstance" || t.ID == "" {
+			continue
+		}
+		a, known := byID[t.ID]
+		name := t.DisplayName
+		if known && a.Label != "" {
+			name = a.Label
+		}
+		if known && a.Credentials.OAuthClient.ClientID != "" {
+			return a.Credentials.OAuthClient.ClientID, name
+		}
+		return t.ID, name
+	}
+	if consent && e.Client.ID != "" {
+		a := byClient[e.Client.ID]
+		if a.ID == "" {
+			a = byID[e.Client.ID]
+		}
+		return e.Client.ID, a.Label
+	}
+	return "", ""
+}
+
+func mustJSON(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}
