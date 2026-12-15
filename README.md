@@ -4,7 +4,7 @@ Trustabl Discover is an open-source command-line tool for finding the AI agents 
 
 ## Status
 
-Early development. There is no release yet. This repository holds the project scaffold: the `trustabl-discover version` command, the CI checks and the release pipeline. The discovery commands are not in it yet.
+Early development. There is no release yet. This repository holds the project scaffold: the `trustabl-discover version` command, the CI checks and the release pipeline. It also holds the report schema, described in [docs/report-schema.md](docs/report-schema.md). The discovery commands are not in it yet.
 
 ## Build from source
 
