@@ -41,6 +41,7 @@ func Run(inputs []Input, opts Options) (Result, error) {
 		return Result{}, err
 	}
 	links := buildLinks(join.buildings, keys, join.refused)
+	settleOwners(join.buildings, inputs, keys, deviceOf, devices, join.refused)
 
 	res := Result{Links: links, Unlisted: join.unlisted}
 	res.NotCovered = sortedSet(append(slices.Clone(deviceGaps), join.gaps...))
@@ -62,6 +63,9 @@ func check(inputs []Input, opts Options) error {
 		obs := in.Observation
 		if obs.Connector == "" {
 			return fmt.Errorf("correlate: input %d has no connector", i)
+		}
+		if err := checkClaim(in.Owner); err != nil {
+			return fmt.Errorf("correlate: input %d: %w", i, err)
 		}
 		if obs.Kind != schema.KindAgent {
 			continue

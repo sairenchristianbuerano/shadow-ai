@@ -1,6 +1,7 @@
 package correlate
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -253,5 +254,44 @@ func TestRunErrors(t *testing.T) {
 		if _, err := Run([]Input{c.in}, c.opts); err == nil {
 			t.Errorf("%s: no error", name)
 		}
+	}
+}
+
+// partOn is a skill of a coding agent found on device:<name>.
+func partOn(connector, name, client, skill string, keys ...string) Input {
+	return edit(agentOn(connector, name, keys...), func(o *schema.Observation) {
+		o.Kind = schema.KindPart
+		o.Layer, o.AgentType, o.Name = 0, "", ""
+		o.Attributes = schema.Attributes{"part_type": "skill", "client": client, "scope": "user", "name": skill}
+	})
+}
+
+func TestManyPartsOneInstall(t *testing.T) {
+	serial := serialKey("C02ABC123XYZ")
+	inputs := []Input{installOn("endpoint", "dev-0142", "claude-code", serial)}
+	for n := range 30 {
+		inputs = append(inputs, partOn("endpoint", "dev-0142", "claude-code", fmt.Sprintf("skill-%02d", n), serial))
+	}
+	res := run(t, inputs)
+	if len(res.Agents) != 1 || len(res.NotCovered) != 0 || len(res.Unlisted) != 0 {
+		t.Fatalf("an install and its parts must stay one record: agents %d gaps %v unlisted %v", len(res.Agents), res.NotCovered, res.Unlisted)
+	}
+	if got := len(res.Agents[0].Observations); got != 31 {
+		t.Errorf("observations %d, want 31", got)
+	}
+}
+
+func TestAgentKeyCapCountsThings(t *testing.T) {
+	shared := "resource:bedrock:shared-endpoint"
+	var inputs []Input
+	for n := range 21 {
+		inputs = append(inputs, edit(agentOn("cloud", "x", fmt.Sprintf("platform:copilot-studio:a%02d", n), shared), func(o *schema.Observation) {
+			o.Source = "cluster:prod-1"
+			o.Layer = 3
+		}))
+	}
+	res := run(t, inputs)
+	if len(res.Agents) != 21 || !slices.Contains(res.NotCovered, schema.GapKeyConflict(schema.KeyResource)) {
+		t.Fatalf("a key shared by 21 agents must be refused: agents %d gaps %v", len(res.Agents), res.NotCovered)
 	}
 }

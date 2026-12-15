@@ -12,16 +12,8 @@ import (
 func buildLinks(bs []*building, keys []inputKeys, refused map[string]bool) []Link {
 	byKey := map[string][]string{}
 	for _, bd := range bs {
-		held := slices.Clone(bd.own)
-		for _, m := range bd.members {
-			held = append(held, keys[m].link...)
-			for _, k := range keys[m].merge {
-				if refused[k] {
-					held = append(held, k)
-				}
-			}
-		}
-		for _, k := range sortedSet(held) {
+		held := bd.held(keys, refused)
+		for _, k := range held {
 			byKey[k] = append(byKey[k], bd.rec.ID)
 		}
 	}

@@ -81,6 +81,13 @@ func classify(in Input, dev *device) inputKeys {
 			k.merge = append(k.merge, key)
 		}
 	}
+	if obs.Evidence["kind"] == "workload" {
+		if src, ok := obs.Evidence["source"].(string); ok {
+			if name, ok := schema.RepoName(src); ok && isKeyOf(schema.KeyRepo+":"+name, schema.KeyRepoCandidate) {
+				k.link = append(k.link, schema.KeyRepo+":"+name)
+			}
+		}
+	}
 	if schema.ValidPerson(obs.Person) {
 		if key := schema.KeyEmail + ":" + obs.Person; isKeyOf(key, schema.KeyEmail) {
 			k.link = append(k.link, key)
@@ -190,13 +197,25 @@ type agentJoin struct {
 // every component that holds an agent and a merge key that was not refused.
 // The records have members and own keys only.
 func joinAgents(inputs []Input, keys []inputKeys, deviceOf []int, b *signatures.Bundle) agentJoin {
-	var nodes []int
+	// Inputs with the same merge keys are one thing seen more than once (an
+	// install and its parts, say), so they are one node: the key cap counts
+	// the things a key would join, not how often each was seen.
+	var nodes [][]int
 	var keysOf [][]string
+	nodeOf := map[string]int{}
 	for i, in := range inputs {
-		if isNodeKind(in.Observation.Kind) && len(keys[i].merge) > 0 {
-			nodes = append(nodes, i)
+		if !isNodeKind(in.Observation.Kind) || len(keys[i].merge) == 0 {
+			continue
+		}
+		set := strings.Join(keys[i].merge, "\n")
+		n, ok := nodeOf[set]
+		if !ok {
+			n = len(nodes)
+			nodeOf[set] = n
+			nodes = append(nodes, nil)
 			keysOf = append(keysOf, keys[i].merge)
 		}
+		nodes[n] = append(nodes[n], i)
 	}
 	cmp := func(a, c string) int { return agentRank(a) - agentRank(c) }
 	jr := guardedJoin(keysOf, cmp, agentScopes, b.KeyCap())
@@ -206,12 +225,13 @@ func joinAgents(inputs []Input, keys []inputKeys, deviceOf []int, b *signatures.
 		bd := &building{}
 		hasAgent := false
 		for _, n := range comp {
-			i := nodes[n]
-			bd.members = append(bd.members, i)
-			if inputs[i].Observation.Kind == schema.KindAgent {
-				hasAgent = true
+			for _, i := range nodes[n] {
+				bd.members = append(bd.members, i)
+				if inputs[i].Observation.Kind == schema.KindAgent {
+					hasAgent = true
+				}
 			}
-			for _, k := range keys[i].merge {
+			for _, k := range keysOf[n] {
 				if !jr.refused[k] {
 					bd.own = append(bd.own, k)
 				}

@@ -57,6 +57,7 @@ func TestOrderIndependent(t *testing.T) {
 		type rec struct {
 			Record
 			Members []string
+			Entry   schema.Agent
 		}
 		var out struct {
 			Agents     []rec
@@ -66,8 +67,10 @@ func TestOrderIndependent(t *testing.T) {
 		}
 		for _, r := range res.Agents {
 			m := ids(r.Members)
+			var entry schema.Agent
+			r.Fill(&entry)
 			r.Members = nil
-			out.Agents = append(out.Agents, rec{r, m})
+			out.Agents = append(out.Agents, rec{r, m, entry})
 		}
 		out.Links, out.NotCovered, out.Unlisted = res.Links, res.NotCovered, ids(res.Unlisted)
 		b, err := json.Marshal(out)
