@@ -466,3 +466,13 @@ func TestValidAgentType(t *testing.T) {
 	assertEqual(t, false, ValidAgentType("Coding_Agent"))
 	assertEqual(t, false, ValidAgentType(""))
 }
+
+func TestValidCollector(t *testing.T) {
+	assertEqual(t, true, ValidCollector("discover"))
+	assertEqual(t, true, ValidCollector("ci-nightly-2"))
+	assertEqual(t, false, ValidCollector(""))
+	assertEqual(t, false, ValidCollector("Discover"))
+	assertEqual(t, false, ValidCollector("2-discover"))
+	assertEqual(t, false, ValidCollector("discover_endpoint"))
+	assertEqual(t, false, ValidCollector("d"+strings.Repeat("x", 63)))
+}
