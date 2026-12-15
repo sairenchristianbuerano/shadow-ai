@@ -2,7 +2,7 @@
 
 This page is for users and CI owners. It says how Trustabl Discover finds the sources you can connect, where a credential can come from, where it is kept, and what it does with it.
 
-No connectors are built into this version yet, so `doctor` lists none. The rules below apply to each one as it is added.
+The rules below apply to every connector built into this version. `trustabl-discover doctor` lists them.
 
 ## How a source is found
 

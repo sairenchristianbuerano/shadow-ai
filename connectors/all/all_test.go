@@ -2,12 +2,21 @@ package all_test
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/trustabl/shadow-ai/connector"
 	"github.com/trustabl/shadow-ai/connectors/all"
 	"github.com/trustabl/shadow-ai/detect"
 )
+
+// v1 is every connector the first version ships, in id order.
+var v1 = []string{
+	"a2a-cards", "agent-365", "agentforce", "azure-devops", "bedrock-agentcore",
+	"bitbucket", "cloud-ecs", "cluster-kubernetes", "copilot-studio", "entra",
+	"fleet", "github", "gitlab", "google-workspace", "m365", "n8n", "okta",
+	"openai-frontier", "slack",
+}
 
 func TestRegistry_Builds(t *testing.T) {
 	reg, err := all.Registry()
@@ -29,6 +38,26 @@ func TestRegistry_VarNamesAreUnique(t *testing.T) {
 	}
 }
 
+func TestConnectors_EveryV1Source(t *testing.T) {
+	var ids []string
+	for _, c := range all.Connectors() {
+		ids = append(ids, c.Info().ID)
+	}
+	if !slices.Equal(ids, v1) {
+		t.Errorf("connectors in this order:\n%v\nwant:\n%v", ids, v1)
+	}
+}
+
+func TestConnectors_AllUntested(t *testing.T) {
+	// No connector has run against a real account yet. A live status needs
+	// that run first, with its day and the kind of account.
+	for _, c := range all.Connectors() {
+		if info := c.Info(); info.Tested.Live() {
+			t.Errorf("%s says it was tested live on %s", info.ID, info.Tested.Date)
+		}
+	}
+}
+
 func TestConnectors_FreshValues(t *testing.T) {
 	a, b := all.Connectors(), all.Connectors()
 	if len(a) != len(b) {
@@ -42,10 +71,15 @@ func TestConnectors_FreshValues(t *testing.T) {
 	var _ []connector.Connector = a
 }
 
-// sameValue is true when two connectors are one pointer.
+// sameValue is true when two connectors are one pointer to a value that can
+// hold state. Go may give every value of a type with no fields one address,
+// and such a value holds nothing to share.
 func sameValue(a, b connector.Connector) bool {
 	va, vb := reflect.ValueOf(a), reflect.ValueOf(b)
 	if va.Kind() != reflect.Pointer || vb.Kind() != reflect.Pointer {
+		return false
+	}
+	if va.Type().Elem().Size() == 0 {
 		return false
 	}
 	return va.Pointer() == vb.Pointer()

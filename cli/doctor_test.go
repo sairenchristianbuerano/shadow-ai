@@ -60,12 +60,24 @@ func machine() detecttest.Machine {
 	return detecttest.Machine{GOOS: "linux", Home: "/home/dana", Path: map[string]string{"gh": "/usr/bin/gh"}, Apps: []string{"Okta Verify"}}
 }
 
-func TestDoctor_NoConnectors(t *testing.T) {
+func TestDoctor_BuiltInConnectors(t *testing.T) {
 	reg, err := all.Registry()
 	if err != nil {
 		t.Fatal(err)
 	}
 	code, out, errOut := runDeps(testDeps(t, reg, machine()), "doctor")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	for _, id := range reg.IDs() {
+		if !strings.Contains(out, "\n"+id+" ") {
+			t.Errorf("doctor has no row for %s:\n%s", id, out)
+		}
+	}
+}
+
+func TestDoctor_NoConnectors(t *testing.T) {
+	code, out, errOut := runDeps(testDeps(t, registryOf(t), machine()), "doctor")
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut)
 	}
