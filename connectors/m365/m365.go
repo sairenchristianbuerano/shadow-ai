@@ -306,7 +306,8 @@ func (p *pass) readAppPermissions(ctx context.Context) {
 }
 
 // resource reads the API an app role belongs to, with its roles, once a pass. An
-// API that cannot be read, or is gone, leaves its roles named by id.
+// API that cannot be read, or is gone, leaves its roles named by id; a refused
+// read also leaves a gap.
 func (p *pass) resource(ctx context.Context, seen map[string]*principal, id string) (*principal, error) {
 	if r, ok := seen[id]; ok {
 		return r, nil
@@ -317,7 +318,12 @@ func (p *pass) resource(ctx context.Context, seen map[string]*principal, id stri
 	}
 	var r principal
 	if err := p.get(ctx, p.graph+"/servicePrincipals/"+id+"?$select=id,appId,appRoles", "/servicePrincipals/{id}", &r); err != nil {
-		if entra.Denied(err) || connector.IsStatus(err, http.StatusNotFound) {
+		if entra.Denied(err) {
+			// The roles stay named by id, and the report says why.
+			p.gap(GapAppPermissions, gapCode(err), "The credential could not read an API's app roles, so some application permissions are named by id.")
+			return nil, nil
+		}
+		if connector.IsStatus(err, http.StatusNotFound) {
 			return nil, nil
 		}
 		return nil, err

@@ -362,3 +362,36 @@ func TestGolden(t *testing.T) {
 	}
 	goldentest.Run(t, m365.New(), goldentest.Load(t, entratest.Golden, "testdata/golden/m365.json"), cred)
 }
+
+// An API whose roles Graph refuses to read leaves the roles named by id and the
+// app permissions gap, coded as the refusal: credential_refused on 401,
+// missing_permission on 403. The rest of the pass goes on.
+func TestSync_RefusedResourceReadIsAGap(t *testing.T) {
+	for status, want := range map[int]string{http.StatusUnauthorized: connector.CodeCredentialRefused, http.StatusForbidden: connector.CodeMissingPermission} {
+		fake := entratest.Demo(secret, connectortest.Now)
+		inner := fake.Handler()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			rest := r.URL.Path[strings.LastIndex(r.URL.Path, "/servicePrincipals/")+len("/servicePrincipals/"):]
+			if strings.Contains(r.URL.Path, "/servicePrincipals/") && !strings.Contains(rest, "/") {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(status)
+				_, _ = w.Write([]byte(`{"error":{"code":"Authorization_RequestDenied","message":"refused"}}`))
+				return
+			}
+			inner.ServeHTTP(w, r)
+		}))
+		in := connectortest.Input(map[string]string{"tenant_id": entratest.DemoTenant, "client_id": entratest.DemoClientID}, map[string]string{"client_secret": secret})
+		in.Endpoints = endpoints(srv.URL)
+		out, err := m365.New().Sync(context.Background(), in)
+		srv.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := gapCodes(out); got[m365.GapAppPermissions] != want {
+			t.Fatalf("status %d: gaps %v", status, out.Gaps)
+		}
+		if len(out.Observations) == 0 {
+			t.Fatalf("status %d: the pass stopped", status)
+		}
+	}
+}
