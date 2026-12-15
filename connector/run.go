@@ -247,6 +247,11 @@ func (r *Runner) pass(ctx context.Context, phase int, job Job, info Info, run Ru
 			res.Problem = ProblemOf(passCtx.Err())
 		} else {
 			res.Problem = ProblemOf(err)
+			// A source that finds, while reading, that it has no credential
+			// or settings to use is not connected rather than failed.
+			if res.Problem != nil && res.Problem.Code == CodeNotConnected {
+				res.Status = StatusNotConnected
+			}
 		}
 	case out == nil:
 		res.Status = StatusFailed
