@@ -411,5 +411,6 @@ func (b *Bundle) IsJunkDeviceValue(v string) bool {
 	return b.junk[strings.ToLower(strings.TrimSpace(v))]
 }
 
-// KeyCap is the most correlation keys one observation may carry.
+// KeyCap is the most records one correlation key may join. A key that would
+// join more becomes a link only.
 func (b *Bundle) KeyCap() int { return b.Correlation.KeyCap }
