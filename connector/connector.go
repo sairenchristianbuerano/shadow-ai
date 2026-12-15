@@ -1,0 +1,308 @@
+package connector
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/trustabl/shadow-ai/schema"
+)
+
+// Role is what an observation says about an agent.
+type Role string
+
+// The roles, the same as the report's.
+const (
+	RoleFound    Role = schema.RoleFound
+	RoleIdentity Role = schema.RoleIdentity
+	RoleAccess   Role = schema.RoleAccess
+	RoleRisk     Role = schema.RoleRisk
+	RoleControl  Role = schema.RoleControl
+)
+
+// What a connector reads.
+const (
+	CategoryIdentity = "identity"
+	CategorySaaS     = "saas"
+	CategoryBuilder  = "builder"
+	CategoryCloud    = "cloud"
+	CategoryCode     = "code"
+	CategoryEndpoint = "endpoint"
+	CategoryDevice   = "device"
+	CategorySecurity = "security"
+)
+
+// How a connector reads.
+const (
+	// ModeSnapshot reads everything each pass.
+	ModeSnapshot = "snapshot"
+	// ModeIncremental reads what is new since the last pass, from Input.Cursor.
+	ModeIncremental = "incremental"
+)
+
+// What a phase 2 connector needs from phase 1.
+const (
+	NeedRepos = "repos"
+	NeedHosts = "hosts"
+)
+
+// NeedPlatform is the need for the ids another platform's connector found.
+func NeedPlatform(platform string) string { return "platform:" + platform }
+
+// Budget caps the requests one pass may send to one API.
+type Budget struct {
+	API      string
+	Requests int
+}
+
+// Info describes a connector before it reads anything.
+type Info struct {
+	// ID is the connector's name, such as okta. It is the registry key.
+	ID string
+	// Name is what a person sees.
+	Name  string
+	Roles []Role
+	// Category is one of the Category constants.
+	Category string
+	// Free is true when the vendor charges nothing for the API it reads.
+	Free bool
+	// Mode is ModeSnapshot or ModeIncremental.
+	Mode   string
+	Tested Tested
+	// Spec says what the connector takes from the person setting it up.
+	Spec   Spec
+	Probes []Probe
+	// Gaps is what the connector knows it cannot see, before it reads anything.
+	Gaps []string
+	// Needs says what it takes from phase 1. When it is not empty the
+	// connector runs in phase 2.
+	Needs   []string
+	Budgets []Budget
+}
+
+// Connector reads one source.
+type Connector interface {
+	// Info describes the connector.
+	Info() Info
+	// Detect reads local signals only. It may call the vendor's whoami to
+	// check a credential it found, and nothing else.
+	Detect(ctx context.Context, env Env) (Availability, error)
+	// Sync does one pass. It returns an error only when nothing could be
+	// read. A part it could not read is a Gap in the output, and the pass
+	// goes on.
+	Sync(ctx context.Context, in Input) (*Output, error)
+}
+
+// The kinds of local signal.
+const (
+	// ProbeCommand is a program on PATH.
+	ProbeCommand = "command"
+	// ProbeFile is a file under the home folder, written ~/...
+	ProbeFile = "file"
+	// ProbeApp is an installed application.
+	ProbeApp = "app"
+	// ProbeEnv is an environment variable.
+	ProbeEnv = "env"
+	// ProbeProcess is a running process.
+	ProbeProcess = "process"
+)
+
+// Probe is one local signal that a connector's source is present.
+type Probe struct {
+	Kind string
+	Name string
+	// OS limits the probe to darwin, linux or windows. Empty means any.
+	OS string
+}
+
+// Availability is what Detect found.
+type Availability struct {
+	Detected bool
+	// Signals are the probes that matched.
+	Signals []Probe
+	// Credential holds a credential Detect found.
+	Credential map[string]string
+	// From names where the credential came from: a variable or command name,
+	// never a value.
+	From     string
+	Settings map[string]string
+	// Validated is true when the vendor accepted the credential.
+	Validated bool
+}
+
+// ErrUnavailable is what ReadFile and Command return when their function is
+// not set.
+var ErrUnavailable = errors.New("this signal cannot be read here")
+
+// Env is what Detect reads the machine with. Every function may be nil, so a
+// test sets only what it needs.
+type Env struct {
+	GOOS string
+	Home string
+	// Vars reads an environment variable.
+	Vars func(key string) (string, bool)
+	// Path finds a program on PATH.
+	Path func(file string) (string, error)
+	// Files reads a file.
+	Files func(path string) ([]byte, error)
+	// Commands runs a program and returns what it printed.
+	Commands func(ctx context.Context, name string, args ...string) ([]byte, error)
+	Client   *Client
+	Log      *slog.Logger
+}
+
+// Getenv reads an environment variable.
+func (e Env) Getenv(key string) (string, bool) {
+	if e.Vars == nil {
+		return "", false
+	}
+	return e.Vars(key)
+}
+
+// LookPath finds a program on PATH.
+func (e Env) LookPath(file string) (string, bool) {
+	if e.Path == nil {
+		return "", false
+	}
+	p, err := e.Path(file)
+	if err != nil {
+		return "", false
+	}
+	return p, true
+}
+
+// ReadFile reads a file, or returns ErrUnavailable.
+func (e Env) ReadFile(path string) ([]byte, error) {
+	if e.Files == nil {
+		return nil, ErrUnavailable
+	}
+	return e.Files(path)
+}
+
+// Command runs a program, or returns ErrUnavailable.
+func (e Env) Command(ctx context.Context, name string, args ...string) ([]byte, error) {
+	if e.Commands == nil {
+		return nil, ErrUnavailable
+	}
+	return e.Commands(ctx, name, args...)
+}
+
+// Logger is the logger to use. It discards everything when Log is nil.
+func (e Env) Logger() *slog.Logger {
+	if e.Log == nil {
+		return slog.New(slog.DiscardHandler)
+	}
+	return e.Log
+}
+
+// Input is what one pass reads with.
+type Input struct {
+	Settings map[string]string
+	// Credential is open only for the length of the pass.
+	Credential map[string]string
+	// Cursor is where the last pass stopped, as the connector wrote it, or "".
+	Cursor string
+	Now    time.Time
+	// Client sends every request.
+	Client *Client
+	// Endpoints replaces a vendor's base URLs, for tests against a stand-in
+	// server. Empty in production.
+	Endpoints map[string]string
+	// Run is what phase 1 found. It is empty in phase 1.
+	Run RunView
+	Log *slog.Logger
+}
+
+// Endpoint is the base URL to use for name: the override with its trailing
+// slash trimmed, else def.
+func (in Input) Endpoint(name, def string) string {
+	if v, ok := in.Endpoints[name]; ok && v != "" {
+		return strings.TrimRight(v, "/")
+	}
+	return def
+}
+
+// List is the setting called name, read as a comma-separated list.
+func (in Input) List(name string) []string { return SplitList(in.Settings[name]) }
+
+// Output is what one pass found. The runner sets each observation's Connector
+// and SchemaVersion. The gaps in Info.Gaps need not be repeated here.
+type Output struct {
+	Observations []schema.Observation
+	// Gaps names what could not be read, and why.
+	Gaps []Gap
+	// Cursor is where to start next time.
+	Cursor string
+	// Read counts the records the pass read, kept or not. Zero means nothing
+	// could be read.
+	Read int
+	// Lag is how far behind the source the data is, when the connector can tell.
+	Lag time.Duration
+	// Unattributed counts records left out because they could not be tied to
+	// an agent or a person.
+	Unattributed int
+}
+
+// Gap is something a pass could not read. Name is what the report lists and
+// Reason is a short code, one of the Code constants.
+type Gap struct {
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+}
+
+// AddGap adds a gap once. The first reason for a name stays.
+func (o *Output) AddGap(name, reason string) {
+	for _, g := range o.Gaps {
+		if g.Name == name {
+			return
+		}
+	}
+	o.Gaps = append(o.Gaps, Gap{Name: name, Reason: reason})
+}
+
+// SortedGaps is a copy of the gaps in name order.
+func (o *Output) SortedGaps() []Gap {
+	gaps := append([]Gap(nil), o.Gaps...)
+	sort.Slice(gaps, func(i, j int) bool { return gaps[i].Name < gaps[j].Name })
+	return gaps
+}
+
+// The reasons a whole pass failed.
+const (
+	CodeCredentialRefused = "credential_refused"
+	CodeUnreachable       = "unreachable"
+	CodeRateLimited       = "rate_limited"
+	CodeProviderError     = "provider_error"
+	CodeTimeout           = "timeout"
+	CodeMissingPermission = "missing_permission"
+	CodeNotLicensed       = "not_licensed"
+)
+
+// The reasons for a gap.
+const (
+	// CodeLimitReached means there was more than one pass reads.
+	CodeLimitReached  = "limit_reached"
+	CodeBudgetSpent   = "budget_spent"
+	CodeValuesLeftOut = "values_left_out"
+	CodeNotVisible    = "not_visible"
+	CodePartial       = "partial"
+)
+
+// CodeNotConnected is the code of a job whose settings or credential are
+// missing or refused.
+const CodeNotConnected = "not_connected"
+
+// RunView is what phase 1 found, for a phase 2 connector to read.
+type RunView interface {
+	// ReposWithAgents lists the repositories where an agent was found.
+	ReposWithAgents() []string
+	// HostsSeen lists hosts that phase 1 saw agents talk to.
+	HostsSeen() []string
+	// PlatformIDs lists the ids found on one platform.
+	PlatformIDs(platform string) []string
+	// Synced reports whether the connector with this id read its source.
+	Synced(id string) bool
+}
