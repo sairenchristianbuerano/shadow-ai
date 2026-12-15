@@ -480,15 +480,6 @@
     },
     {
       "row": {
-        "kind": "process",
-        "name": "copilot",
-        "path": "/usr/local/bin/copilot"
-      },
-      "want": "github-copilot",
-      "version": ""
-    },
-    {
-      "row": {
         "kind": "extension",
         "name": "saoudrizwan.claude-dev",
         "version": "4.1.28"
@@ -733,14 +724,6 @@
         "kind": "win_app",
         "name": "Grok",
         "publisher": "xAI"
-      },
-      "want": "grok-desktop",
-      "version": ""
-    },
-    {
-      "row": {
-        "kind": "package",
-        "name": "grok"
       },
       "want": "grok-desktop",
       "version": ""
@@ -1057,6 +1040,42 @@
       },
       "want": "slack-mcp-server",
       "version": ""
+    },
+    {
+      "row": {
+        "kind": "npm",
+        "name": "@github/copilot",
+        "version": "0.0.370"
+      },
+      "want": "github-copilot",
+      "version": "0.0.370"
+    },
+    {
+      "row": {
+        "kind": "brew",
+        "name": "copilot-cli",
+        "version": "0.0.370"
+      },
+      "want": "github-copilot",
+      "version": "0.0.370"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "node",
+        "path": "~/.nvm/versions/node/v24.1.0/lib/node_modules/@github/copilot/index.js"
+      },
+      "want": "github-copilot",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "copilot",
+        "path": "/opt/homebrew/Cellar/copilot-cli/0.0.370/bin/copilot"
+      },
+      "want": "github-copilot",
+      "version": "0.0.370"
     }
   ],
   "negative": [
@@ -1104,6 +1123,20 @@
       "kind": "win_app",
       "name": "Claude",
       "publisher": "Other Corp"
+    },
+    {
+      "kind": "package",
+      "name": "grok"
+    },
+    {
+      "kind": "process",
+      "name": "node",
+      "path": "~/.nvm/versions/node/v24.1.0/lib/node_modules/@openai/codex-sdk/dist/index.js"
+    },
+    {
+      "kind": "process",
+      "name": "Copilot",
+      "path": "/Applications/Copilot.app/Contents/MacOS/Copilot"
     }
   ],
   "grants": [
@@ -2135,6 +2168,16 @@
       "language": "javascript",
       "line": "import { Agent, routeAgentRequest, callable } from \"agents\";",
       "want": "cloudflare-agents"
+    },
+    {
+      "language": "python",
+      "line": "from agents.mcp import MCPServerStdio",
+      "want": "openai-agents"
+    },
+    {
+      "language": "python",
+      "line": "from livekit import agents",
+      "want": "livekit-agents"
     }
   ],
   "ai_hosts": [
@@ -2267,10 +2310,6 @@
       "want": "ollama.com"
     },
     {
-      "host": "api.cloudflare.com",
-      "want": "api.cloudflare.com"
-    },
-    {
       "host": "gateway.ai.cloudflare.com",
       "want": "gateway.ai.cloudflare.com"
     },
@@ -2363,6 +2402,24 @@
     {
       "command": "numbat hook install --agent codex --emit all --enforce",
       "want": "numbat"
+    }
+  ],
+  "negative_imports": [
+    {
+      "language": "python",
+      "line": "from agents import helpers"
+    },
+    {
+      "language": "python",
+      "line": "import agents"
+    },
+    {
+      "language": "python",
+      "line": "from livekit import api"
+    },
+    {
+      "language": "python",
+      "line": "import livekit"
     }
   ]
 }

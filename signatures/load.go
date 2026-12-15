@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 )
@@ -52,7 +53,9 @@ func Embedded() (*Bundle, error) {
 	return embeddedBundle, embeddedErr
 }
 
-var checksumLine = regexp.MustCompile(`^([0-9a-f]{64}) [ *](.+)$`)
+// checksumLine is one line of a sha256sum list. The hash may be in capitals,
+// as a list written by hand from PowerShell has it.
+var checksumLine = regexp.MustCompile(`^([0-9a-fA-F]{64}) [ *](.+)$`)
 
 // ReadFile reads a bundle from path. The file must be a regular file of at
 // most MaxSize bytes, and checksums.txt beside it must hold its SHA-256. The
@@ -136,7 +139,7 @@ func findChecksum(list []byte, name string) (string, bool) {
 			line = line[:n-1]
 		}
 		if m := checksumLine.FindStringSubmatch(line); m != nil && m[2] == name {
-			return m[1], true
+			return strings.ToLower(m[1]), true
 		}
 	}
 	return "", false

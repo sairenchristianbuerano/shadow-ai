@@ -121,6 +121,7 @@ func TestParse_Refuses(t *testing.T) {
 			addP(map[string]any{"python": []any{"Aider_Chat"}})(m)
 		}, "products[1].python[0]"},
 		{"process exe", setP("process", []any{"claude.exe"}), "products[0].process[0]"},
+		{"process repeated", setP("process", []any{"foo", "foo"}), "products[0].process[1]"},
 		{"pattern open paren", setP("paths", []any{"("}), "products[0].paths[0]"},
 		{"two groups", setP("paths", []any{"(a)(b)"}), "products[0].paths[0]"},
 		{"own flags", setP("paths", []any{"(?-i)claude"}), "products[0].paths[0]"},

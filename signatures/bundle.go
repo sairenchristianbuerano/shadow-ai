@@ -624,6 +624,9 @@ func (b *Bundle) validateProduct(loc string, p *Product, ids map[string]bool, co
 		if !processShape.MatchString(name) || strings.HasSuffix(name, ".exe") {
 			return perr(l, "%q must match %s and not end in .exe", name, processShape)
 		}
+		if slices.Contains(p.Process[:j], name) {
+			return perr(l, "repeats %q", name)
+		}
 		b.processes[name] = append(b.processes[name], p)
 	}
 	for j, w := range p.WinApps {

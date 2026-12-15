@@ -52,6 +52,12 @@ type fixtures struct {
 		Command string `json:"command"`
 		Want    string `json:"want"`
 	} `json:"hook_commands"`
+	// NegativeImports are lines no framework may claim, such as a local
+	// package that shares a framework's module name.
+	NegativeImports []struct {
+		Language string `json:"language"`
+		Line     string `json:"line"`
+	} `json:"negative_imports"`
 }
 
 func loadData(t *testing.T) (*Bundle, fixtures) {
@@ -305,6 +311,11 @@ func TestData_NoFixtureRowMatchesTwoEntries(t *testing.T) {
 				got = fw.ID
 			}
 			t.Errorf("%s line %q: got framework %q, want %s", fx.Language, fx.Line, got, fx.Want)
+		}
+	}
+	for _, fx := range f.NegativeImports {
+		if fw, ok := b.FrameworkByImport(fx.Language, fx.Line); ok {
+			t.Errorf("%s line %q matched framework %s", fx.Language, fx.Line, fw.ID)
 		}
 	}
 	for _, fx := range f.AIHosts {

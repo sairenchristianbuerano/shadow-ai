@@ -52,7 +52,9 @@ func writeBundle(t *testing.T, dir, version, listLine string) string {
 	}
 	if listLine != "none" {
 		sum := sha256.Sum256(raw)
-		line := strings.ReplaceAll(listLine, "SUM", hex.EncodeToString(sum[:]))
+		hexSum := hex.EncodeToString(sum[:])
+		line := strings.ReplaceAll(listLine, "UPPERSUM", strings.ToUpper(hexSum))
+		line = strings.ReplaceAll(line, "SUM", hexSum)
 		if err := os.WriteFile(filepath.Join(dir, ChecksumsFile), []byte(line+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -70,7 +72,8 @@ func mustEmbedded(t *testing.T) *Bundle {
 }
 
 func TestReadFile_Valid(t *testing.T) {
-	for _, line := range []string{"SUM  signatures.json", "SUM *signatures.json"} {
+	// A list written by hand from PowerShell has the hash in capitals.
+	for _, line := range []string{"SUM  signatures.json", "SUM *signatures.json", "UPPERSUM  signatures.json"} {
 		path := writeBundle(t, t.TempDir(), "2099-01-01", line)
 		b, err := ReadFile(path)
 		if err != nil {

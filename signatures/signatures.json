@@ -368,7 +368,7 @@
         "/.codex/config.toml"
       ],
       "paths": [
-        "/node_modules/@openai/codex"
+        "/node_modules/@openai/codex/"
       ],
       "layouts": [
         {
@@ -706,6 +706,12 @@
         "hooks",
         "mcp_gateway"
       ],
+      "npm": [
+        "@github/copilot"
+      ],
+      "brew": [
+        "copilot-cli"
+      ],
       "extensions": [
         "github.copilot",
         "github.copilot-chat"
@@ -713,13 +719,15 @@
       "jetbrains": [
         "github copilot"
       ],
-      "process": [
-        "copilot"
+      "paths": [
+        "/node_modules/@github/copilot/",
+        "/(?:Cellar|Caskroom)/copilot-cli/([^/]+)/"
       ],
       "sources": [
         "https://marketplace.visualstudio.com/items?itemName=GitHub.copilot",
         "https://plugins.jetbrains.com/plugin/17718-github-copilot",
-        "https://docs.github.com/en/copilot/concepts/agents/about-copilot-cli"
+        "https://docs.github.com/en/copilot/concepts/agents/about-copilot-cli",
+        "https://github.com/github/copilot-cli"
       ]
     },
     {
@@ -985,9 +993,6 @@
       "layer": 4,
       "agent_type": "personal_agent",
       "confidence": 80,
-      "packages": [
-        "grok"
-      ],
       "mac_apps": [
         "Grok.app"
       ],
@@ -1509,7 +1514,8 @@
       },
       "imports": {
         "python": [
-          "^\\s*(?:from\\s+agents(?:\\.[\\w.]+)?\\s+import\\b|import\\s+agents\\b)"
+          "^\\s*from\\s+agents\\s+import\\s+[^#]*\\b(?:Runner|function_tool|RunConfig|ModelSettings|RunContextWrapper|handoff|input_guardrail|output_guardrail|set_default_openai_key|set_default_openai_client|set_default_openai_api)\\b",
+          "^\\s*(?:from|import)\\s+agents\\.(?:extensions|mcp|realtime|voice|tracing)\\b"
         ],
         "javascript": [
           "(?:from\\s+|require\\(\\s*|import\\s*\\(\\s*|^\\s*import\\s+)['\"](?:@openai/agents(?:-[a-z]+)?)(?:/[^'\"]*)?['\"]"
@@ -2384,7 +2390,8 @@
       },
       "imports": {
         "python": [
-          "^\\s*(?:from|import)\\s+(?:livekit(?:\\.agents|\\.plugins)?)\\b"
+          "^\\s*(?:from|import)\\s+livekit\\.(?:agents|plugins)\\b",
+          "^\\s*from\\s+livekit\\s+import\\s+[^#]*\\bagents\\b"
         ]
       },
       "sources": [
@@ -3035,13 +3042,6 @@
       "provider": "ollama",
       "sources": [
         "https://docs.ollama.com/cloud"
-      ]
-    },
-    {
-      "host": "api.cloudflare.com",
-      "provider": "cloudflare",
-      "sources": [
-        "https://developers.cloudflare.com/workers-ai/get-started/rest-api/"
       ]
     },
     {
