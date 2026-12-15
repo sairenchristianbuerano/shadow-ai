@@ -1,0 +1,231 @@
+package report
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/trustabl/shadow-ai/schema"
+)
+
+// Format names one kind of report file this build can write.
+type Format string
+
+// The report formats this build writes.
+const (
+	// FormatJSON is the canonical JSON report.
+	FormatJSON Format = "json"
+	// FormatSARIF is the SARIF 2.1.0 file.
+	FormatSARIF Format = "sarif"
+)
+
+// The default report folder and the file name of each format.
+const (
+	// DefaultDir is the report folder used when none is given.
+	DefaultDir = "trustabl-discover-report"
+	// FileJSON is the name of the JSON report file.
+	FileJSON = "report.json"
+	// FileSARIF is the name of the SARIF report file.
+	FileSARIF = "report.sarif"
+)
+
+// DefaultFormats returns the formats written when none are asked for.
+func DefaultFormats() []Format {
+	return []Format{FormatJSON, FormatSARIF}
+}
+
+// ParseFormats reads a comma separated list of formats. Blanks around a name
+// are ignored and repeats are dropped. The result is in the order of
+// DefaultFormats, whatever the order asked, so the files always come out in
+// the same order.
+func ParseFormats(list string) ([]Format, error) {
+	seen := map[Format]bool{}
+	for _, word := range strings.Split(list, ",") {
+		word = strings.TrimSpace(word)
+		f := Format(word)
+		if f != FormatJSON && f != FormatSARIF {
+			return nil, fmt.Errorf("report: unknown format %q, use json and sarif", word)
+		}
+		seen[f] = true
+	}
+	var out []Format
+	for _, f := range DefaultFormats() {
+		if seen[f] {
+			out = append(out, f)
+		}
+	}
+	return out, nil
+}
+
+// Options says where and how Write puts the report files.
+type Options struct {
+	// Dir is the report folder. It is made when it does not exist.
+	Dir string
+	// Formats lists the files to write. Empty means DefaultFormats.
+	Formats []Format
+	// Schema is the JSON version to write, 1 or 2. Zero means 2.
+	Schema int
+	// Now is the time the version 1 form is checked against. Zero means the
+	// current time.
+	Now time.Time
+}
+
+// Written tells what Write did.
+type Written struct {
+	// Paths are the files written, in the order of the formats.
+	Paths []string
+	// Refusals are the things the version 1 form left out.
+	Refusals []schema.Refusal
+	// InWorkTree is true when the folder sits inside a git work tree, so the
+	// caller can warn that the report may get committed.
+	InWorkTree bool
+}
+
+type outFile struct {
+	name string
+	data []byte
+}
+
+// Write puts the report files in opts.Dir. Every file is built before the
+// folder is touched, so a report that cannot be written leaves nothing behind.
+// A new folder is private to its owner; a folder that exists keeps its
+// permissions. Each file is private to its owner.
+func Write(r *schema.Report, opts Options) (Written, error) {
+	var w Written
+	formats := opts.Formats
+	if len(formats) == 0 {
+		formats = DefaultFormats()
+	}
+	version := opts.Schema
+	if version == 0 {
+		version = 2
+	}
+	if version != 1 && version != 2 {
+		return w, fmt.Errorf("report: schema version %d is not supported, use 1 or 2", version)
+	}
+	if opts.Dir == "" {
+		return w, errors.New("report: no report folder given")
+	}
+	now := opts.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	var files []outFile
+	for _, f := range formats {
+		var (
+			data []byte
+			err  error
+			name string
+		)
+		switch f {
+		case FormatJSON:
+			name = FileJSON
+			if version == 1 {
+				data, w.Refusals, err = JSONV1(r, now)
+			} else {
+				data, err = JSON(r)
+			}
+		case FormatSARIF:
+			name = FileSARIF
+			data, err = SARIF(r)
+		default:
+			return Written{}, fmt.Errorf("report: unknown format %q", string(f))
+		}
+		if err != nil {
+			return Written{Refusals: w.Refusals}, err
+		}
+		files = append(files, outFile{name, data})
+	}
+
+	if err := prepareFolder(opts.Dir); err != nil {
+		return Written{Refusals: w.Refusals}, err
+	}
+	for _, f := range files {
+		path := filepath.Join(opts.Dir, f.name)
+		if err := writeFile(opts.Dir, f.name, f.data); err != nil {
+			return w, err
+		}
+		w.Paths = append(w.Paths, path)
+	}
+	w.InWorkTree = InWorkTree(opts.Dir)
+	return w, nil
+}
+
+// prepareFolder makes the folder private when it is new and leaves one that
+// exists as it is.
+func prepareFolder(dir string) error {
+	info, err := os.Stat(dir)
+	switch {
+	case err == nil:
+		if !info.IsDir() {
+			return fmt.Errorf("report: %s exists and is not a folder", dir)
+		}
+		return nil
+	case !os.IsNotExist(err):
+		return fmt.Errorf("report: check %s: %w", dir, err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("report: make %s: %w", dir, err)
+	}
+	if err := restrictFolder(dir); err != nil {
+		return fmt.Errorf("report: protect %s: %w", dir, err)
+	}
+	return nil
+}
+
+// writeFile writes data through a temp file and a rename, so a reader never
+// sees half a file and an old file is replaced whole.
+func writeFile(dir, name string, data []byte) (err error) {
+	path := filepath.Join(dir, name)
+	tmp, err := os.CreateTemp(dir, "."+name+"-*.tmp")
+	if err != nil {
+		return fmt.Errorf("report: write %s: %w", path, err)
+	}
+	tmpPath := tmp.Name()
+	defer func() {
+		if err != nil {
+			_ = tmp.Close()
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if err = restrictFile(tmp, tmpPath); err != nil {
+		return fmt.Errorf("report: protect %s: %w", path, err)
+	}
+	if _, err = tmp.Write(data); err != nil {
+		return fmt.Errorf("report: write %s: %w", path, err)
+	}
+	if err = tmp.Sync(); err != nil {
+		return fmt.Errorf("report: write %s: %w", path, err)
+	}
+	if err = tmp.Close(); err != nil {
+		return fmt.Errorf("report: write %s: %w", path, err)
+	}
+	if err = os.Rename(tmpPath, path); err != nil {
+		return fmt.Errorf("report: write %s: %w", path, err)
+	}
+	return nil
+}
+
+// InWorkTree reports whether dir, or any folder above it, holds an entry
+// named .git. That covers a normal repo and a linked work tree, where .git is
+// a file.
+func InWorkTree(dir string) bool {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return false
+	}
+	for cur := filepath.Clean(abs); ; {
+		if _, err := os.Lstat(filepath.Join(cur, ".git")); err == nil {
+			return true
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return false
+		}
+		cur = parent
+	}
+}
