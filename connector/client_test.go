@@ -2,10 +2,15 @@ package connector
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"errors"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -222,6 +227,54 @@ func TestClient_WithRoots(t *testing.T) {
 	}
 }
 
+// clientCertificate makes a self-signed certificate for client authentication.
+func clientCertificate(t *testing.T) tls.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "discover-test"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}
+}
+
+func TestClient_WithTLS(t *testing.T) {
+	cert := clientCertificate(t)
+	clientCAs := x509.NewCertPool()
+	clientCAs.AddCert(cert.Leaf)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	srv.TLS = &tls.Config{ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: clientCAs, MinVersion: tls.VersionTLS12}
+	srv.StartTLS()
+	defer srv.Close()
+	roots := x509.NewCertPool()
+	roots.AddCert(srv.Certificate())
+	c := NewClient(ClientOptions{})
+	if _, err := get(c.WithTLS(roots, []tls.Certificate{cert}), srv.URL+"/x"); err != nil {
+		t.Fatalf("with the client certificate: %v", err)
+	}
+	_, err := get(c.WithTLS(roots, nil), srv.URL+"/x")
+	wantProblem(t, err, CodeUnreachable)
+	_, err = get(c.WithRoots(roots), srv.URL+"/x")
+	wantProblem(t, err, CodeUnreachable)
+}
+
 func TestClient_WithDialer(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	defer srv.Close()
@@ -274,6 +327,39 @@ func TestClient_SendsFormAndJSON(t *testing.T) {
 	s = send(Request{})
 	if s.method != "GET" || s.ctype != "" || s.accept != "application/json" {
 		t.Fatalf("get: %+v", s)
+	}
+}
+
+func TestClient_HeaderContentTypeWins(t *testing.T) {
+	got := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got <- r.Header.Get("Content-Type")
+	}))
+	defer srv.Close()
+	c := plainClient(ClientOptions{})
+	send := func(r Request) string {
+		r.URL, r.Method = srv.URL+"/x", http.MethodPost
+		if _, err := c.Do(context.Background(), func() (*Request, error) { return &r, nil }); err != nil {
+			t.Fatal(err)
+		}
+		return <-got
+	}
+	const amz = "application/x-amz-json-1.1"
+	cases := []struct {
+		name string
+		r    Request
+		want string
+	}{
+		{"json with a type", Request{JSON: []byte(`{}`), Header: http.Header{"Content-Type": {amz}}}, amz},
+		{"json with a lower-case key", Request{JSON: []byte(`{}`), Header: http.Header{"content-type": {amz}}}, amz},
+		{"json alone", Request{JSON: []byte(`{}`)}, "application/json"},
+		{"form with a type", Request{Form: url.Values{"a": {"b"}}, Header: http.Header{"Content-Type": {"text/plain"}}}, "text/plain"},
+		{"form alone", Request{Form: url.Values{"a": {"b"}}}, "application/x-www-form-urlencoded"},
+	}
+	for _, tc := range cases {
+		if ctype := send(tc.r); ctype != tc.want {
+			t.Errorf("%s: Content-Type %q, want %q", tc.name, ctype, tc.want)
+		}
 	}
 }
 

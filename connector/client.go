@@ -208,9 +208,14 @@ func (c *Client) newHTTP(rt http.RoundTripper) *http.Client {
 
 // WithRoots returns a copy that trusts the given roots alone, such as a private
 // authority's. It replaces any Transport given in the options.
-func (c *Client) WithRoots(roots *x509.CertPool) *Client {
+func (c *Client) WithRoots(roots *x509.CertPool) *Client { return c.WithTLS(roots, nil) }
+
+// WithTLS returns a copy that trusts roots (nil means the system's) and
+// presents certs to a server that asks for a client certificate, such as a
+// cluster's API server. It replaces any Transport given in the options.
+func (c *Client) WithTLS(roots *x509.CertPool, certs []tls.Certificate) *Client {
 	t := sharedTransport().Clone()
-	t.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+	t.TLSClientConfig = &tls.Config{RootCAs: roots, Certificates: certs, MinVersion: tls.VersionTLS12}
 	cp := *c
 	cp.http = c.newHTTP(t)
 	return &cp
@@ -241,9 +246,11 @@ type Request struct {
 	// API names the budget this request counts against.
 	API    string
 	Header http.Header
-	// Form, when set, is sent form-encoded.
+	// Form, when set, is sent form-encoded, with Content-Type
+	// application/x-www-form-urlencoded unless Header names another type.
 	Form url.Values
-	// JSON, when set, is sent as application/json.
+	// JSON, when set, is sent with Content-Type application/json, unless
+	// Header names another type.
 	JSON []byte
 	// MaxBody overrides the client's limit for this request.
 	MaxBody int64
@@ -396,10 +403,10 @@ func (c *Client) send(ctx context.Context, r *Request, method, template string) 
 			req.Header.Add(k, v)
 		}
 	}
-	if r.Form != nil {
+	if r.Form != nil && req.Header.Get("Content-Type") == "" {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
-	if r.JSON != nil {
+	if r.JSON != nil && req.Header.Get("Content-Type") == "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if req.Header.Get("Accept") == "" {
