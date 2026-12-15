@@ -43,7 +43,8 @@ func grantAgent(client, person string) schema.Observation {
 
 func TestSinkConsent(t *testing.T) {
 	s := &Sink{Provider: "okta", ClientNamespace: "okta", Role: connector.RoleFound, Grants: true, People: true}
-	s.Add(grantAgent("0oa2claudeoidc", "dana@corp.test"), Extra{App: "Claude"})
+	consent := schema.Evidence{"kind": "log_event", "provider": "okta", "event": "app.oauth2.as.consent.grant"}
+	s.Add(grantAgent("0oa2claudeoidc", "dana@corp.test"), Extra{App: "Claude", PersonEvidence: consent})
 	got := s.Observations()
 	if len(got) != 3 {
 		t.Fatalf("got %d observations, want 3", len(got))
@@ -66,7 +67,8 @@ func TestSinkConsent(t *testing.T) {
 	}
 	wantPrincipal := schema.Attributes{"address": "dana@corp.test", "principal_type": "person", "provider": "okta"}
 	if principal.Kind != schema.KindPrincipal || principal.Role != "identity" || principal.Confidence != PrincipalConfidence ||
-		!slices.Equal(principal.Keys, []string{"email:dana@corp.test"}) || !reflect.DeepEqual(principal.Attributes, wantPrincipal) {
+		!slices.Equal(principal.Keys, []string{"email:dana@corp.test"}) || !reflect.DeepEqual(principal.Attributes, wantPrincipal) ||
+		!reflect.DeepEqual(principal.Evidence, consent) {
 		t.Errorf("principal = %+v", principal)
 	}
 
@@ -136,8 +138,9 @@ func TestSinkEntraApp(t *testing.T) {
 
 	// Person keys land on the principal and merge on a second Add.
 	s = &Sink{Provider: "entra", ClientNamespace: "entra", Role: connector.RoleFound, Grants: true, People: true}
-	s.Add(grantAgent(app, "dana@corp.test"), Extra{PersonKeys: []string{"entra-object:" + obj}})
-	s.Add(grantAgent("00000003-0000-0000-c000-000000000001", "dana@corp.test"), Extra{PersonKeys: []string{"entra-object:" + obj}})
+	record := schema.Evidence{"kind": "api_record", "provider": "entra", "endpoint": "/oauth2PermissionGrants"}
+	s.Add(grantAgent(app, "dana@corp.test"), Extra{PersonKeys: []string{"entra-object:" + obj}, PersonEvidence: record})
+	s.Add(grantAgent("00000003-0000-0000-c000-000000000001", "dana@corp.test"), Extra{PersonKeys: []string{"entra-object:" + obj}, PersonEvidence: record})
 	var principals []schema.Observation
 	for _, o := range s.Observations() {
 		if o.Kind == schema.KindPrincipal {
@@ -162,5 +165,38 @@ func TestKeySetDropsRefusedKeys(t *testing.T) {
 	}
 	if got := clientOf("device:x"); got != "" {
 		t.Errorf("clientOf other = %q", got)
+	}
+}
+
+func TestSinkPrincipalEvidence(t *testing.T) {
+	s := &Sink{Provider: "okta", ClientNamespace: "okta", Role: "found", Grants: true, People: true}
+	// A grant with no record of the person adds no principal.
+	s.Add(grantAgent("0oa2claudeoidc", "sam@corp.test"), Extra{})
+	for _, o := range s.Observations() {
+		if o.Kind == schema.KindPrincipal {
+			t.Fatalf("a grant alone made a principal: %+v", o)
+		}
+	}
+	signIn := func(at string) schema.Observation {
+		return schema.Observation{
+			Kind: schema.KindAgent, Source: "idp:acme.okta.com", ObservedAt: at, Layer: 4, AgentType: "personal_agent",
+			Name: "ChatGPT", Fingerprint: "oauth:0oa1chatgptsaml:lee@corp.test", Confidence: 85, Person: "lee@corp.test",
+			Evidence: schema.Evidence{"kind": "log_event", "provider": "okta", "event": "user.authentication.sso", "app": "x"},
+		}
+	}
+	// A sign-in lends its event, without its other fields; a later sighting
+	// moves the principal's time, an earlier one does not.
+	s.Add(signIn("2026-01-14T09:30:00Z"), Extra{})
+	s.Add(signIn("2026-01-15T09:30:00Z"), Extra{})
+	s.Add(signIn("2026-01-13T09:30:00Z"), Extra{})
+	var principals []schema.Observation
+	for _, o := range s.Observations() {
+		if o.Kind == schema.KindPrincipal {
+			principals = append(principals, o)
+		}
+	}
+	want := schema.Evidence{"kind": "log_event", "provider": "okta", "event": "user.authentication.sso"}
+	if len(principals) != 1 || principals[0].ObservedAt != "2026-01-15T09:30:00Z" || !reflect.DeepEqual(principals[0].Evidence, want) {
+		t.Errorf("principals = %+v", principals)
 	}
 }

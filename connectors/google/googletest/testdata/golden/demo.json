@@ -507,14 +507,9 @@
         "observed_at": "2026-01-15T09:30:00Z",
         "confidence": 90,
         "evidence": {
-          "client_id": "123456789012-chatgptdemo0abcdef.apps.googleusercontent.com",
-          "kind": "oauth_grant",
-          "provider": "google-workspace",
-          "scopes": [
-            "https://www.googleapis.com/auth/drive.readonly",
-            "https://www.googleapis.com/auth/userinfo.email",
-            "openid"
-          ]
+          "endpoint": "/admin/directory/v1/users/{userKey}/tokens",
+          "kind": "api_record",
+          "provider": "google-workspace"
         },
         "role": "identity",
         "keys": [
@@ -596,14 +591,10 @@
         "observed_at": "2026-01-14T07:30:00Z",
         "confidence": 90,
         "evidence": {
-          "client_id": "210987654321-grokdemo0fedcba987.apps.googleusercontent.com",
-          "granted_at": "2026-01-14T07:30:00Z",
-          "kind": "oauth_grant",
-          "provider": "google-workspace",
-          "scopes": [
-            "https://www.googleapis.com/auth/calendar.readonly",
-            "https://www.googleapis.com/auth/gmail.readonly"
-          ]
+          "at": "2026-01-14T07:30:00Z",
+          "event": "authorize",
+          "kind": "log_event",
+          "provider": "google-workspace"
         },
         "role": "identity",
         "keys": [

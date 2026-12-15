@@ -171,6 +171,11 @@ func pass(t *testing.T, c connector.Connector, set Set, base string, credential 
 func check(t *testing.T, info connector.Info, out *connector.Output) {
 	t.Helper()
 	connectortest.Check(t, info, out)
+	for i, o := range out.Observations {
+		if o.Kind == schema.KindPrincipal && o.Evidence["kind"] == "oauth_grant" {
+			t.Errorf("observation %d: a principal cites a grant, not the record that named the person", i)
+		}
+	}
 	r := schema.Report{SchemaVersion: schema.Version2, Collector: "discover", ReportedAt: connectortest.Now.Format(time.RFC3339)}
 	for _, o := range out.Observations {
 		o.SchemaVersion, o.Collector, o.Connector = schema.Version2, "discover", info.ID

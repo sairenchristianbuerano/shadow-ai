@@ -44,6 +44,11 @@ type Extra struct {
 	AdminConsent bool
 	// PersonKeys are more keys of the person, such as entra-object:<id>.
 	PersonKeys []string
+	// PersonEvidence is the record that named the person, a log event or an
+	// API record, for the principal to cite. When it is nil, an agent whose
+	// evidence is a log event lends the principal that event, and any other
+	// agent adds no principal: a principal never cites a grant.
+	PersonEvidence schema.Evidence
 }
 
 // Add adds an agent observation, then its grant and its person.
@@ -59,7 +64,7 @@ func (s *Sink) Add(agent schema.Observation, x Extra) {
 		s.obs = append(s.obs, s.grant(agent, client, x))
 	}
 	if s.People && agent.Person != "" {
-		s.person(agent, x.PersonKeys)
+		s.person(agent, x)
 	}
 }
 
@@ -97,9 +102,20 @@ func (s *Sink) grant(a schema.Observation, client string, x Extra) schema.Observ
 	}
 }
 
-func (s *Sink) person(a schema.Observation, more []string) {
+// person adds the person a sighting names, once per pass. A later sighting
+// adds its keys and, when it is the latest yet, gives the principal its time
+// and evidence.
+func (s *Sink) person(a schema.Observation, x Extra) {
+	ev := personEvidence(a.Evidence, x.PersonEvidence)
+	if ev == nil {
+		return
+	}
 	if i, seen := s.people[a.Person]; seen {
-		s.obs[i].Keys = keySet(s.obs[i].Keys, more...)
+		p := &s.obs[i]
+		p.Keys = keySet(p.Keys, x.PersonKeys...)
+		if a.ObservedAt > p.ObservedAt {
+			p.ObservedAt, p.Evidence = a.ObservedAt, ev
+		}
 		return
 	}
 	if s.people == nil {
@@ -112,10 +128,29 @@ func (s *Sink) person(a schema.Observation, more []string) {
 		Source:     a.Source,
 		ObservedAt: a.ObservedAt,
 		Confidence: PrincipalConfidence,
-		Evidence:   cloneEvidence(a.Evidence),
-		Keys:       keySet(nil, append([]string{"email:" + a.Person}, more...)...),
+		Evidence:   ev,
+		Keys:       keySet(nil, append([]string{"email:" + a.Person}, x.PersonKeys...)...),
 		Attributes: schema.Attributes{"address": a.Person, "principal_type": "person", "provider": s.Provider},
 	})
+}
+
+// personEvidence is what a principal cites: the record the connector gave, or
+// the agent's own log event without its other fields. Nil when neither is
+// there.
+func personEvidence(agent, given schema.Evidence) schema.Evidence {
+	if given != nil {
+		return cloneEvidence(given)
+	}
+	if agent["kind"] != "log_event" {
+		return nil
+	}
+	ev := schema.Evidence{}
+	for _, k := range []string{"kind", "provider", "event", "event_id", "at"} {
+		if v, ok := agent[k]; ok {
+			ev[k] = v
+		}
+	}
+	return ev
 }
 
 // clientOf is the client id a fingerprint names: oauth:<client>:<address> or

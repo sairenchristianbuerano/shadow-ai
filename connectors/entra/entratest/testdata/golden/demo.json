@@ -311,15 +311,9 @@
         "observed_at": "2026-01-15T09:30:00Z",
         "confidence": 90,
         "evidence": {
-          "client_id": "08ad6f98-a4f8-4635-bb8d-f1a3044760f0",
-          "kind": "oauth_grant",
-          "provider": "entra",
-          "scopes": [
-            "00000003-0000-0ff1-ce00-000000000000/AllSites.Read",
-            "Files.Read.All",
-            "Sites.Read.All",
-            "User.Read"
-          ]
+          "endpoint": "/oauth2PermissionGrants",
+          "kind": "api_record",
+          "provider": "entra"
         },
         "role": "identity",
         "keys": [

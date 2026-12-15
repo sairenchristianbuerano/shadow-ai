@@ -149,10 +149,12 @@ type cursor struct {
 	ReportsSince string `json:"reports_since,omitempty"`
 }
 
-// found is an agent observation with the app name its grant carries.
+// found is an agent observation with the app name its grant carries, and the
+// record that named the person.
 type found struct {
-	obs schema.Observation
-	app string
+	obs    schema.Observation
+	app    string
+	record schema.Evidence
 }
 
 type pass struct {
@@ -201,7 +203,7 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 	}
 	sink := &idkit.Sink{Provider: Provider, ClientNamespace: Provider, Role: connector.RoleFound, Grants: true, People: true}
 	for _, f := range append(tokens, grants...) {
-		sink.Add(f.obs, idkit.Extra{App: f.app})
+		sink.Add(f.obs, idkit.Extra{App: f.app, PersonEvidence: f.record})
 	}
 	p.out.Observations = sink.Observations()
 	b, err := json.Marshal(p.next)
@@ -428,7 +430,8 @@ func (p *pass) userTokens(ctx context.Context, token, userID, person string) ([]
 		}
 		evidence := schema.Evidence{"kind": "oauth_grant", "provider": Provider, "client_id": t.ClientID}
 		p.addScopes(evidence, t.Scopes)
-		out = append(out, found{observation(m, t.ClientID, person, idkit.UTCSecond(p.in.Now), evidence), m.Agent.Name})
+		record := schema.Evidence{"kind": "api_record", "provider": Provider, "endpoint": "/admin/directory/v1/users/{userKey}/tokens"}
+		out = append(out, found{observation(m, t.ClientID, person, idkit.UTCSecond(p.in.Now), evidence), m.Agent.Name, record})
 	}
 	return out, nil
 }
@@ -589,7 +592,8 @@ func (p *pass) grantEvents(a activity, seen map[string]bool) []found {
 			continue
 		}
 		seen[key] = true
-		out = append(out, found{observation(m, client, person, when, evidence), m.Agent.Name})
+		record := schema.Evidence{"kind": "log_event", "provider": Provider, "event": "authorize", "at": when}
+		out = append(out, found{observation(m, client, person, when, evidence), m.Agent.Name, record})
 	}
 	return out
 }

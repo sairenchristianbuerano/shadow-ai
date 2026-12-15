@@ -430,6 +430,7 @@ func (p *pass) observeGrants(ctx context.Context) {
 		} else {
 			o.Fingerprint = "oauth:" + k.appID + ":" + k.person
 			o.Person = k.person
+			x.PersonEvidence = schema.Evidence{"kind": "api_record", "provider": Provider, "endpoint": "/oauth2PermissionGrants"}
 			if a.principalID != "" {
 				x.PersonKeys = []string{"entra-object:" + a.principalID}
 			}

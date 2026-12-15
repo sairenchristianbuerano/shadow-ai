@@ -458,8 +458,10 @@ type sighting struct {
 	client, person string
 	agent          signatures.GrantMatch
 	consent        bool
-	scopes         []string
-	first, last    time.Time
+	// event is the type of the latest event, the record that named the person.
+	event       string
+	scopes      []string
+	first, last time.Time
 }
 
 // observe turns events into observations: one per person and client for
@@ -499,14 +501,14 @@ func observe(bundle *signatures.Bundle, domain string, apps []app, events []logE
 		key := client + "\x00" + person + "\x00" + map[bool]string{true: "consent", false: "sign-in"}[consent]
 		s := sightings[key]
 		if s == nil {
-			s = &sighting{client: client, person: person, agent: m, consent: consent, first: at, last: at}
+			s = &sighting{client: client, person: person, agent: m, consent: consent, event: e.EventType, first: at, last: at}
 			sightings[key] = s
 		}
 		if at.Before(s.first) {
 			s.first = at
 		}
 		if at.After(s.last) {
-			s.last = at
+			s.last, s.event = at, e.EventType
 		}
 		if consent {
 			for _, t := range e.Target {
@@ -553,7 +555,7 @@ func observe(bundle *signatures.Bundle, domain string, apps []app, events []logE
 			Confidence:  s.agent.Confidence,
 			Evidence:    evidence,
 			Person:      s.person,
-		}, idkit.Extra{App: s.agent.Agent.Name})
+		}, idkit.Extra{App: s.agent.Agent.Name, PersonEvidence: schema.Evidence{"kind": "log_event", "provider": Provider, "event": s.event}})
 	}
 	return sink.Observations()
 }

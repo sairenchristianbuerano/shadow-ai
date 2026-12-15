@@ -61,7 +61,7 @@ func (acme) Sync(ctx context.Context, in connector.Input) (*connector.Output, er
 				"granted_at": "2026-01-10T00:00:00Z", "scopes": []string{"mcp.read"},
 			},
 			Person: g.Person,
-		}, idkit.Extra{App: "Claude"})
+		}, idkit.Extra{App: "Claude", PersonEvidence: schema.Evidence{"kind": "api_record", "provider": "acme", "endpoint": "/agents"}})
 	}
 	out.Observations = sink.Observations()
 	idkit.Gap(out, in.Log, "acme-audit-log", connector.CodeNotLicensed, "the audit log needs a plan this account lacks")
