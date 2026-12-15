@@ -28,7 +28,7 @@ type Agent struct {
 	Privileged  bool
 	Findings    schema.Findings
 	Rules       []string
-	Owner       *Owner
+	Owner       OwnerClaim
 }
 
 // AgentID returns the Analyzer's agent id: "agt_" plus the first 8 hex digits

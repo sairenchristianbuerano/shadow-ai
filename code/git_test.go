@@ -120,16 +120,15 @@ func TestTopCommitter(t *testing.T) {
 	repo := gitRepo(t, nil, "", commits)
 	for _, tc := range []struct {
 		path, want string
-		ok         bool
 	}{
-		{"src/a.py", "dana@corp.test", true},
-		{".", "dana@corp.test", true},
-		{"b.py", "dana@corp.test", true}, // tie, byte order
-		{"none.py", "", false},
+		{"src/a.py", "dana@corp.test"},
+		{".", "dana@corp.test"},
+		{"b.py", "dana@corp.test"}, // tie, byte order
+		{"none.py", ""},
 	} {
-		got, ok := topCommitter(ctx, g, repo, tc.path, now)
-		if got != tc.want || ok != tc.ok {
-			t.Errorf("topCommitter(%q) = %q, %v; want %q, %v", tc.path, got, ok, tc.want, tc.ok)
+		got, err := topCommitter(ctx, g, repo, tc.path, now)
+		if got != tc.want || err != nil {
+			t.Errorf("topCommitter(%q) = %q, %v; want %q, nil", tc.path, got, err, tc.want)
 		}
 	}
 }

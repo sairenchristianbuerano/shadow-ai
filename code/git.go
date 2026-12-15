@@ -154,8 +154,10 @@ func remoteRepoName(ctx context.Context, g gitRunner, repo string) (name string,
 }
 
 // topCommitter returns the address with the most commits on path in the 90 days
-// before now, ties to the smallest address. Bots and no-reply addresses do not count.
-func topCommitter(ctx context.Context, g gitRunner, repo, path string, now time.Time) (string, bool) {
+// before now, ties to the smallest address. Bots and no-reply addresses do not
+// count. The error is non-nil only when git failed; an empty address with a nil
+// error means no commit counts.
+func topCommitter(ctx context.Context, g gitRunner, repo, path string, now time.Time) (string, error) {
 	const layout = "2006-01-02 15:04:05 +0000"
 	now = now.UTC()
 	out, err := g.output(ctx, repo, "log",
@@ -163,7 +165,7 @@ func topCommitter(ctx context.Context, g gitRunner, repo, path string, now time.
 		"--until="+now.Format(layout),
 		"--format=%ae", "--", path)
 	if err != nil {
-		return "", false
+		return "", err
 	}
 	counts := map[string]int{}
 	for _, line := range strings.Split(string(out), "\n") {
@@ -176,7 +178,7 @@ func topCommitter(ctx context.Context, g gitRunner, repo, path string, now time.
 		counts[a]++
 	}
 	if len(counts) == 0 {
-		return "", false
+		return "", nil
 	}
 	names := make([]string, 0, len(counts))
 	for a := range counts {
@@ -189,5 +191,5 @@ func topCommitter(ctx context.Context, g gitRunner, repo, path string, now time.
 			best = a
 		}
 	}
-	return best, true
+	return best, nil
 }

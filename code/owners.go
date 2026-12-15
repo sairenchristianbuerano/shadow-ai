@@ -9,17 +9,17 @@ import (
 
 // Owner words, the schema's owner block.
 const (
-	ViaCodeOwners  = "codeowners"
-	ViaCommitter   = "committer"
-	StrengthStrong = "strong"
-	StrengthWeak   = "weak"
+	ViaCodeOwners = "codeowners"
+	ViaCommitter  = "committer"
 )
 
-// Owner says who owns something and how sure the scan is.
-type Owner struct {
-	Person   string
-	Via      string
-	Strength string
+// OwnerClaim is the owner claim handed to correlation. Via is "codeowners" or
+// "committer" (empty when nothing was found), Person the address it names and
+// OwnerLooked says every lookup that applies ran. Account is always empty in a
+// code scan.
+type OwnerClaim struct {
+	Via, Account, Person string
+	OwnerLooked          bool
 }
 
 const (
