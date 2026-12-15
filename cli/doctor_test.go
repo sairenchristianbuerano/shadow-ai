@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -66,7 +67,21 @@ const (
 		"Tell us how one went: trustabl-discover feedback ID\n"
 )
 
+// TestDoctor_BuiltInConnectors runs doctor over every built-in connector with
+// no credential anywhere: this process's TRUSTABL_ variables cleared, an empty
+// keychain and a machine that holds none. No source that takes a credential may
+// be connected, or reach a status that only a credential check gives, and each
+// source is marked untested. A source that takes none, such as a2a-cards, is
+// ready without one.
 func TestDoctor_BuiltInConnectors(t *testing.T) {
+	for _, kv := range os.Environ() {
+		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "TRUSTABL_") {
+			t.Setenv(k, "")
+			if err := os.Unsetenv(k); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	reg, err := all.Registry()
 	if err != nil {
 		t.Fatal(err)
@@ -75,10 +90,32 @@ func TestDoctor_BuiltInConnectors(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut)
 	}
-	for _, id := range reg.IDs() {
-		if !strings.Contains(out, "\n"+id+" ") {
-			t.Errorf("doctor has no row for %s:\n%s", id, out)
+	columns := regexp.MustCompile(` {2,}`)
+	for _, c := range reg.All() {
+		info := c.Info()
+		id := info.ID
+		var row []string
+		for _, line := range strings.Split(out, "\n") {
+			if strings.HasPrefix(line, id+" ") {
+				row = columns.Split(strings.TrimSpace(line), -1)
+			}
 		}
+		if len(row) < 3 {
+			t.Errorf("doctor has no row for %s:\n%s", id, out)
+			continue
+		}
+		switch row[1] {
+		case detect.StatusReady, detect.StatusRefused, detect.StatusFailed:
+			if len(info.Spec.Credentials) > 0 {
+				t.Errorf("%s is %q with no credential set", id, row[1])
+			}
+		}
+		if row[len(row)-1] != "untested" {
+			t.Errorf("%s is not marked untested: %q", id, row)
+		}
+	}
+	if strings.Count(out, untestedFootnote) != 1 {
+		t.Errorf("the untested line is not printed once:\n%s", out)
 	}
 }
 

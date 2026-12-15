@@ -72,8 +72,9 @@ func TestConnectors_FreshValues(t *testing.T) {
 }
 
 // sameValue is true when two connectors are one pointer to a value that can
-// hold state. Go may give every value of a type with no fields one address,
-// and such a value holds nothing to share.
+// hold state. A type of size zero is never the same value: the Go spec says
+// that pointers to distinct zero-size variables may or may not be equal
+// (Comparison operators), and such a value holds no state to share.
 func sameValue(a, b connector.Connector) bool {
 	va, vb := reflect.ValueOf(a), reflect.ValueOf(b)
 	if va.Kind() != reflect.Pointer || vb.Kind() != reflect.Pointer {
