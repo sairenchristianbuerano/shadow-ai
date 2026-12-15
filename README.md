@@ -20,7 +20,7 @@ Discover reads two sources today, each with its own command.
 | Source | Command | What it reads |
 |---|---|---|
 | This machine | `endpoint` | Apps, packages and editor extensions, whether config files exist, process names and paths, MCP server lists, Claude Code and Codex settings, and the git email of each account |
-| Local repositories | `code` | Manifests, imports, MCP client configs, coding-agent setup files, A2A agent cards, and deploy files for image digests and ARNs |
+| Local repositories | `code` | Manifests, imports, MCP client configs, coding-agent setup files, A2A agent cards, deploy files for image digests and ARNs, CODEOWNERS, and the address with the most commits in the last 90 days to each file where it found something |
 
 Connectors for the services below are built, but no command runs them yet. None has been run against a real account, so each one is marked Untested.
 
@@ -73,10 +73,11 @@ On Windows, the program is `trustabl-discover.exe`.
 
 ## How it keeps your data safe
 
-- **Read only.** Discover only reads. On a machine it reads names and settings, never the contents of your files. In a repo it reads manifests, configs and import lines. Reports hold no file contents.
-- **Installs nothing.** Discover is one program that runs, prints its report and exits. The machine scan runs no helper program.
-- **Nothing leaves the machine.** The machine and code scans make no network call, and the code scan runs the Analyzer with rule updates and telemetry off. Reports go to stdout, and Discover sends them nowhere.
-- **No secrets in reports.** Discover never keeps a process's command line or environment, an MCP server's environment values, headers or arguments other than the package it launches, or API keys and tokens. Code scans keep MCP server names only, and credentials are removed from git remote URLs.
+- **Read only.** Discover only reads. On a machine it reads names and settings, never the contents of your files. In a repo it reads manifests, configs and import lines. When installed, the Analyzer reads the repo's source files to list its agents. From its output the report keeps a fixed set of facts, such as each agent's name, file, line, framework and language, and the tools and permission counts of coding-agent setups. Reports hold no file contents.
+- **Installs nothing.** Discover is one program that runs, prints its report and exits. The machine scan runs no helper program. The code scan runs `git` with its network protocols turned off, and the Analyzer when it is installed (`--no-analyze` skips it).
+- **Nothing leaves the machine.** Discover makes no network call in the machine and code scans, and the code scan runs the Analyzer with rule updates and telemetry off. Reports go to stdout, and Discover sends them nowhere.
+- **No secrets in reports.** Discover never keeps a process's command line or environment, an MCP server's environment values, headers or arguments other than the package it launches or the host it connects to, or API keys and tokens. Code scans keep MCP server names only, and credentials are removed from git remote URLs.
+- **Reports can name people.** A machine report can hold the address given with `--person`, addresses built with `--person-domain`, and each account's git email. A code report can hold the address CODEOWNERS gives for an agent's file. For a repo listed as a candidate, it can hold the CODEOWNERS address or the address with the most commits in the last 90 days to the file that made it a candidate.
 - **Credentials in the OS keychain.** `trustabl-discover connect` stores a source's credential in the macOS Keychain, the Windows Credential Manager or the Linux Secret Service, never in a plain file. It asks for the secret at a hidden prompt and never takes it on the command line. Variables named `TRUSTABL_<ID>_<FIELD>` work too, for CI. Connectors make read-only calls only. See [docs/credentials.md](docs/credentials.md).
 - **Private state.** What Discover keeps between runs sits in a folder only you can read, and holds no credentials. On Linux and macOS it refuses a folder that other users can write to. See [docs/state.md](docs/state.md).
 
