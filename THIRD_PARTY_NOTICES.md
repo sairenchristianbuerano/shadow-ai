@@ -1,6 +1,8 @@
 # Third-party notices
 
-The trustabl-discover release binaries include the software below.
+The trustabl-discover release binaries include the software below. The
+last section covers images in this repository that the binaries do not
+include.
 
 ## Go standard library and runtime
 
@@ -84,3 +86,13 @@ Included in Windows binaries only.
 License: Apache-2.0. Copyright 2022 Alan Shreve (@inconshreveable).
 
 The license text is in this repository's `LICENSE` file.
+
+## Repository banner images
+
+Files: `docs/assets/banner-dark.png`, `docs/assets/banner-light.png` and
+`docs/assets/social-preview.png`. They are not part of the release
+binaries.
+
+These images are adapted from a free banner template supplied by the
+maintainer. They are not covered by this repository's Apache-2.0
+license.
