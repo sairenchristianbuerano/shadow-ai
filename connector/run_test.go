@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -146,6 +147,30 @@ func TestRun_AFailingConnectorNeverStopsTheOthers(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "*errors.errorString") {
 		t.Errorf("the log does not name the panic's type: %s", logs.String())
+	}
+}
+
+func TestRun_ASyncWithNoCredentialIsNotConnected(t *testing.T) {
+	res := runOne(t, &Runner{},
+		jobOf("bare", func(context.Context, Input) (*Output, error) {
+			return nil, Problemf(CodeNotConnected, "no credential was found")
+		}),
+		jobOf("wrapped", func(context.Context, Input) (*Output, error) {
+			return nil, fmt.Errorf("reading the account: %w", Problemf(CodeNotConnected, "no credential was found"))
+		}),
+		jobOf("down", func(context.Context, Input) (*Output, error) {
+			return nil, Problemf(CodeUnreachable, "the provider could not be reached")
+		}),
+	)
+	for i, want := range []struct{ status, code string }{
+		{StatusNotConnected, CodeNotConnected},
+		{StatusNotConnected, CodeNotConnected},
+		{StatusFailed, CodeUnreachable},
+	} {
+		r := res[i]
+		if r.Status != want.status || r.Problem == nil || r.Problem.Code != want.code {
+			t.Errorf("%s: got %s %v, want %s with %s", r.ID, r.Status, r.Problem, want.status, want.code)
+		}
 	}
 }
 
