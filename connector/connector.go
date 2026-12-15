@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/trustabl/shadow-ai/schema"
+	"github.com/trustabl/shadow-ai/signatures"
 )
 
 // Role is what an observation says about an agent.
@@ -211,6 +212,9 @@ type Input struct {
 	// Endpoints replaces a vendor's base URLs, for tests against a stand-in
 	// server. Empty in production.
 	Endpoints map[string]string
+	// Signatures is the bundle of known agent products the run was given. It
+	// is read only and may be nil, for a connector that matches nothing.
+	Signatures *signatures.Bundle
 	// Run is what phase 1 found. It is empty in phase 1.
 	Run RunView
 	Log *slog.Logger
