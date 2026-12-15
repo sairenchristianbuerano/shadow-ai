@@ -258,9 +258,7 @@ func (p *pass) observeApproved(ctx context.Context, sink *idkit.Sink) error {
 				Kind: schema.KindAgent, Source: "saas:slack", ObservedAt: idkit.UTCSecond(p.in.Now), Layer: 4, AgentType: "personal_agent",
 				Name: m.Agent.Name + " (approved for the organization)", Fingerprint: "platform:slack:" + a.App.ID,
 				Confidence: m.Confidence,
-				// An empty knowledge list rather than none, for now: the version 1
-				// form of a platform record without one is refused.
-				Evidence: schema.Evidence{"kind": "platform_record", "platform": "slack", "agent_id": a.App.ID, "environment": "approved", "knowledge": []string{}},
+				Evidence:   schema.Evidence{"kind": "platform_record", "platform": "slack", "agent_id": a.App.ID, "environment": "approved"},
 			}, idkit.Extra{App: m.Agent.Name})
 		}
 		cursor = env.ResponseMetadata.NextCursor

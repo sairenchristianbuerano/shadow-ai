@@ -158,7 +158,6 @@
           "agent_id": "A08SF47R6P4",
           "environment": "approved",
           "kind": "platform_record",
-          "knowledge": [],
           "platform": "slack"
         },
         "role": "access",
