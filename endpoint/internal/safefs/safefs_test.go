@@ -88,7 +88,7 @@ func TestReadHead(t *testing.T) {
 
 func TestAccountBudget(t *testing.T) {
 	root := t.TempDir()
-	for _, n := range []string{"a", "b", "c"} {
+	for _, n := range []string{"a", "b", "c", "d"} {
 		write(t, filepath.Join(root, n), []byte("12345678"))
 	}
 	r := newR(root, Limits{MaxAccountBytes: 10})
@@ -101,6 +101,10 @@ func TestAccountBudget(t *testing.T) {
 	r.Account("lee", "")
 	if _, err := r.ReadFile("/c", "c"); err != nil {
 		t.Fatalf("after Account: %v", err)
+	}
+	r.Account("", "")
+	if _, err := r.ReadFile("/d", "c"); !errors.Is(err, ErrSkipped) {
+		t.Fatalf("back to the first account: %v", err)
 	}
 }
 

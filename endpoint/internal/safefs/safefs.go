@@ -80,11 +80,18 @@ type Reader struct {
 	deadline time.Time
 	now      func() time.Time
 
-	mu       sync.Mutex
-	gaps     map[string]int
-	expired  bool
-	home     mpath
-	hasHome  bool
+	mu      sync.Mutex
+	gaps    map[string]int
+	expired bool
+	home    mpath
+	hasHome bool
+	budgets map[string]*budget
+	cur     *budget
+}
+
+// budget is what one account has spent: bytes read and directory entries
+// listed. It carries over when the scan returns to the same account.
+type budget struct {
 	used     int64
 	nentries int
 }
@@ -112,16 +119,25 @@ func New(root string, lim Limits, deadline time.Time, now func() time.Time) *Rea
 	if now == nil {
 		now = time.Now
 	}
-	return &Reader{root: root, lim: lim, deadline: deadline, now: now, gaps: map[string]int{}}
+	first := &budget{}
+	return &Reader{root: root, lim: lim, deadline: deadline, now: now, gaps: map[string]int{},
+		budgets: map[string]*budget{"\x00": first}, cur: first}
 }
 
-// Account starts a fresh byte and entry budget for one account. home is the
-// account's home as a machine path, or "" for machine-wide reads. The home
-// folder itself may be a link; everything below it may not.
+// Account switches to one account's byte and entry budget. home is the
+// account's home as a machine path, or "" for machine-wide reads. The budget
+// carries over: coming back to an account resumes what it has spent. The
+// home folder itself may be a link; everything below it may not.
 func (r *Reader) Account(name, home string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.used, r.nentries = 0, 0
+	key := name + "\x00" + home
+	b, ok := r.budgets[key]
+	if !ok {
+		b = &budget{}
+		r.budgets[key] = b
+	}
+	r.cur = b
 	r.hasHome = false
 	r.home = mpath{}
 	if home != "" {
@@ -261,7 +277,7 @@ func (r *Reader) read(p, class string, head int64) ([]byte, error) {
 		return nil, err
 	}
 	r.mu.Lock()
-	remaining := r.lim.MaxAccountBytes - r.used
+	remaining := r.lim.MaxAccountBytes - r.cur.used
 	r.mu.Unlock()
 	if remaining <= 0 {
 		return nil, r.skipCap()
@@ -289,7 +305,7 @@ func (r *Reader) read(p, class string, head int64) ([]byte, error) {
 		return nil, r.skipCap()
 	}
 	r.mu.Lock()
-	r.used += int64(len(data))
+	r.cur.used += int64(len(data))
 	r.mu.Unlock()
 	return data, nil
 }
@@ -344,7 +360,7 @@ func (r *Reader) ReadDir(p, class string) ([]Entry, error) {
 	}
 	defer f.Close()
 	r.mu.Lock()
-	remaining := r.lim.MaxEntries - r.nentries
+	remaining := r.lim.MaxEntries - r.cur.nentries
 	r.mu.Unlock()
 	var out []Entry
 	for {
@@ -357,7 +373,7 @@ func (r *Reader) ReadDir(p, class string) ([]Entry, error) {
 		}
 		if len(out) > remaining {
 			r.mu.Lock()
-			r.nentries = r.lim.MaxEntries
+			r.cur.nentries = r.lim.MaxEntries
 			r.mu.Unlock()
 			return nil, r.skipCap()
 		}
@@ -369,7 +385,7 @@ func (r *Reader) ReadDir(p, class string) ([]Entry, error) {
 		}
 	}
 	r.mu.Lock()
-	r.nentries += len(out)
+	r.cur.nentries += len(out)
 	r.mu.Unlock()
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
