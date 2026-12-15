@@ -2,7 +2,8 @@
 
 The `code` command looks through local repos for AI agents and prints one
 report on stdout. It reads files on your machine only. Discover makes no
-network calls itself and runs the Analyzer with `--no-rules-update`.
+network calls itself, unless `--push` asks it to send the report to a
+Trustabl Console, and runs the Analyzer with `--no-rules-update`.
 
 ```
 trustabl-discover code --repo ./agents --repo ./tools
@@ -10,10 +11,13 @@ trustabl-discover code --no-analyze
 ```
 
 `--repo` can be repeated and defaults to `.`. `--no-analyze` skips the
-Analyzer (see below). The report is schema version 2, collector `discover`.
-The command exits 0 when the report is written and 2 when it is not (for
-example, a repo path that is not a readable folder). Run it with the
-`--signatures` flag to use a newer signatures bundle.
+Analyzer (see below). The report is schema version 2, collector `discover`,
+or the name `--collector NAME` gives. `--push URL` sends the report to a
+Trustabl Console once it is printed, with the collector token in
+`TRUSTABL_COLLECTOR_TOKEN` (see [push.md](push.md)). The command exits 0
+when the report is written, 2 when it is not (for example, a repo path that
+is not a readable folder) and 6 when `--push` could not send it. Run it with
+the `--signatures` flag to use a newer signatures bundle.
 
 ## Two steps
 

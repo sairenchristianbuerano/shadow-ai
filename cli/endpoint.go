@@ -32,9 +32,10 @@ func newEndpointCommand(now func() time.Time) *cobra.Command {
 		Long: "Scan this machine for AI agents, and print one report on stdout.\n\n" +
 			"The scan reads names and settings only, never the contents of your files,\n" +
 			"and installs nothing. Run it as an administrator to read every account.\n" +
-			"A one-line summary goes to stderr.\n\n" +
+			"A one-line summary goes to stderr. With --push the report is also sent to a\n" +
+			"Trustabl Console, with the collector token from TRUSTABL_COLLECTOR_TOKEN.\n\n" +
 			"Exit codes: 0 read in full, 2 bad usage, 3 no home could be read, 5 report\n" +
-			"printed but part of the machine was not read in full.",
+			"printed but part of the machine was not read in full, 6 the push failed.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runEndpoint(cmd, now)
@@ -47,7 +48,8 @@ func newEndpointCommand(now func() time.Time) *cobra.Command {
 	f.String("at", "", "report time as RFC 3339 UTC to the second; default is now")
 	f.Int("interval-seconds", 0, "how often this report repeats, in seconds; 0 leaves it out")
 	f.String("schema", "2", "report schema version, 1 or 2")
-	f.String("collector", "discover-endpoint", "collector name to put in the report")
+	f.String("collector", "discover-endpoint", "collector name to put in the report and push under")
+	f.String("push", "", "send the report to the Trustabl Console at `URL` (token in TRUSTABL_COLLECTOR_TOKEN)")
 	f.String("osqueryi", "", "ignored in this build")
 	f.Bool("print-pack", false, "ignored in this build")
 	return cmd
@@ -63,6 +65,7 @@ func runEndpoint(cmd *cobra.Command, now func() time.Time) error {
 	interval, _ := f.GetInt("interval-seconds")
 	schemaFlag, _ := f.GetString("schema")
 	collector, _ := f.GetString("collector")
+	pushTo, _ := f.GetString("push")
 
 	person = strings.ToLower(strings.TrimSpace(person))
 	if person != "" && !schema.ValidPerson(person) {
@@ -90,6 +93,17 @@ func runEndpoint(cmd *cobra.Command, now func() time.Time) error {
 		if _, err := endpoint.DeviceName(machine); err != nil {
 			return usageError("--machine is not a valid device name")
 		}
+	}
+	if err := checkCollector(collector); err != nil {
+		return err
+	}
+	var target pushTarget
+	if f.Changed("push") {
+		t, err := checkPush("--push", pushTo)
+		if err != nil {
+			return err
+		}
+		target = t
 	}
 	if f.Changed("osqueryi") {
 		fmt.Fprintln(stderr, "note: --osqueryi is ignored until Wave 2; this build runs no helper programs")
@@ -125,15 +139,11 @@ func runEndpoint(cmd *cobra.Command, now func() time.Time) error {
 		return err
 	}
 
-	ver := currentBuildInfo().Version
-	if !toolVersionShape.MatchString(ver) {
-		ver = fallbackToolVersion
-	}
 	out, err := endpoint.BuildReport(res, endpoint.ReportOptions{
 		Collector: collector,
 		At:        at,
 		Interval:  interval,
-		Tool:      schema.Tool{Name: "trustabl-discover", Version: ver, Signatures: b.Version},
+		Tool:      schema.Tool{Name: "trustabl-discover", Version: toolVersion(), Signatures: b.Version},
 		Stale:     b.Stale(now()),
 		Now:       now(),
 		Tested:    info.Tested.Status(),
@@ -163,11 +173,25 @@ func runEndpoint(cmd *cobra.Command, now func() time.Time) error {
 	if _, err := w.Write(append(canon, '\n')); err != nil {
 		return err
 	}
-	// The summary stays the last line.
+	// The untested notice and the push go before the summary, which stays
+	// the last line: an MDM keeps only the last line of a script's output.
 	untestedNotice(stderr, info)
+	pushFailed := false
+	if f.Changed("push") {
+		line, err := sendReport(cmd, report, target, "", now())
+		if err != nil {
+			fmt.Fprintf(stderr, "trustabl-discover: %v\n", err)
+			pushFailed = true
+		} else {
+			fmt.Fprintln(stderr, line)
+		}
+	}
 	fmt.Fprintln(stderr, out.Summary.Line())
-	if !out.Summary.Complete {
+	switch {
+	case !out.Summary.Complete:
 		return &exitError{code: ExitPartial}
+	case pushFailed:
+		return &exitError{code: ExitPushFailed}
 	}
 	return nil
 }
