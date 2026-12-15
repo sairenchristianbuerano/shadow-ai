@@ -1,0 +1,467 @@
+// Package safefs reads files for a scanner that may run as root or SYSTEM.
+//
+// A scan of a machine reads folders that ordinary users can write. A user
+// can leave a link, a named pipe or a cloud placeholder where the scanner
+// expects a settings file, so every read here refuses links below a home,
+// skips special files and placeholders, and stops at size, entry, depth and
+// time limits. Each refusal is counted under a gap code, never raised as a
+// failure, so a scan finishes and reports what it could not cover.
+//
+// Paths given to a Reader are machine paths ("/etc/x" or "C:/Users/x"). A
+// Reader maps them under a root folder, so the same code runs against a
+// fixture tree on any OS.
+package safefs
+
+import (
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"sort"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/trustabl/shadow-ai/schema"
+)
+
+// GapLink counts a link that was not followed.
+const GapLink = "skipped_link"
+
+// Limits bounds what a Reader will do.
+type Limits struct {
+	MaxFileBytes    int64         // whole-file reads, default 16 MiB
+	MaxAccountBytes int64         // bytes read per account, default 256 MiB
+	MaxEntries      int           // directory entries per account, default 200000
+	MaxDepth        int           // path segments below the home (or the root), default 16
+	FileTimeout     time.Duration // per file, default 2 s
+}
+
+// DefaultLimits returns the limits a scan runs with.
+func DefaultLimits() Limits {
+	return Limits{
+		MaxFileBytes:    16 << 20,
+		MaxAccountBytes: 256 << 20,
+		MaxEntries:      200_000,
+		MaxDepth:        16,
+		FileTimeout:     2 * time.Second,
+	}
+}
+
+// Sentinel errors, compared with errors.Is.
+var (
+	ErrNotExist = errors.New("safefs: does not exist")
+	ErrSkipped  = errors.New("safefs: skipped")
+	ErrDenied   = errors.New("safefs: access denied")
+	ErrDeadline = errors.New("safefs: scan deadline passed")
+)
+
+// Internal reasons an open was refused; mapped to gaps by fail.
+var (
+	errLink        = errors.New("link")
+	errSpecial     = errors.New("special file")
+	errPlaceholder = errors.New("placeholder")
+	errTimeout     = errors.New("read timeout")
+)
+
+// Entry describes one directory entry. A link is never followed.
+type Entry struct {
+	Name    string
+	Dir     bool
+	Regular bool
+	Link    bool
+}
+
+// Reader reads files under a root folder with the limits above.
+type Reader struct {
+	root     string
+	lim      Limits
+	deadline time.Time
+	now      func() time.Time
+
+	mu       sync.Mutex
+	gaps     map[string]int
+	expired  bool
+	home     mpath
+	hasHome  bool
+	used     int64
+	nentries int
+}
+
+// New returns a Reader. root "" reads the real file system; otherwise
+// machine paths are mapped under root. A zero deadline never expires; a nil
+// now uses time.Now. Zero limit fields take their defaults.
+func New(root string, lim Limits, deadline time.Time, now func() time.Time) *Reader {
+	d := DefaultLimits()
+	if lim.MaxFileBytes <= 0 {
+		lim.MaxFileBytes = d.MaxFileBytes
+	}
+	if lim.MaxAccountBytes <= 0 {
+		lim.MaxAccountBytes = d.MaxAccountBytes
+	}
+	if lim.MaxEntries <= 0 {
+		lim.MaxEntries = d.MaxEntries
+	}
+	if lim.MaxDepth <= 0 {
+		lim.MaxDepth = d.MaxDepth
+	}
+	if lim.FileTimeout <= 0 {
+		lim.FileTimeout = d.FileTimeout
+	}
+	if now == nil {
+		now = time.Now
+	}
+	return &Reader{root: root, lim: lim, deadline: deadline, now: now, gaps: map[string]int{}}
+}
+
+// Account starts a fresh byte and entry budget for one account. home is the
+// account's home as a machine path, or "" for machine-wide reads. The home
+// folder itself may be a link; everything below it may not.
+func (r *Reader) Account(name, home string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.used, r.nentries = 0, 0
+	r.hasHome = false
+	r.home = mpath{}
+	if home != "" {
+		if m, ok := parse(home); ok {
+			r.home, r.hasHome = m, true
+		}
+	}
+}
+
+// Real returns the OS path of a machine path.
+func (r *Reader) Real(p string) string {
+	m, ok := parse(p)
+	if !ok {
+		return p
+	}
+	return realPath(r.root, m)
+}
+
+// Count adds n to a gap code.
+func (r *Reader) Count(code string, n int) {
+	if n <= 0 {
+		return
+	}
+	r.mu.Lock()
+	r.gaps[code] += n
+	r.mu.Unlock()
+}
+
+// Gaps returns a copy of the gap counts.
+func (r *Reader) Gaps() map[string]int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make(map[string]int, len(r.gaps))
+	for k, v := range r.gaps {
+		out[k] = v
+	}
+	return out
+}
+
+// Expired reports whether the scan deadline has passed. The first time it
+// has, scan_deadline is counted once.
+func (r *Reader) Expired() bool {
+	if r.deadline.IsZero() || !r.now().After(r.deadline) {
+		return false
+	}
+	r.mu.Lock()
+	if !r.expired {
+		r.expired = true
+		r.gaps[schema.GapScanDeadline]++
+	}
+	r.mu.Unlock()
+	return true
+}
+
+func (r *Reader) skipCap() error {
+	r.Count(schema.GapSkippedCap, 1)
+	return ErrSkipped
+}
+
+// fail maps an internal or OS error to a gap and a sentinel error.
+func (r *Reader) fail(err error, class string) error {
+	switch {
+	case errors.Is(err, errLink):
+		r.Count(GapLink, 1)
+		return ErrSkipped
+	case errors.Is(err, errSpecial):
+		r.Count(schema.GapSkippedSpecialFile, 1)
+		return ErrSkipped
+	case errors.Is(err, errPlaceholder):
+		r.Count(schema.GapSkippedPlaceholder, 1)
+		return ErrSkipped
+	case errors.Is(err, errTimeout):
+		return r.skipCap()
+	case errors.Is(err, ErrNotExist), errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
+		return ErrNotExist
+	case errors.Is(err, ErrDenied), errors.Is(err, fs.ErrPermission), isSharing(err):
+		r.Count(schema.GapReadDenied(class), 1)
+		return ErrDenied
+	}
+	return err
+}
+
+// prepare checks the deadline and depth, then walks the components below
+// the account's home (all but the last) and refuses a link or placeholder.
+// It returns the OS path of p.
+func (r *Reader) prepare(p, class string) (string, mpath, error) {
+	if r.Expired() {
+		return "", mpath{}, ErrDeadline
+	}
+	m, ok := parse(p)
+	if !ok {
+		return "", mpath{}, ErrNotExist
+	}
+	r.mu.Lock()
+	home, hasHome := r.home, r.hasHome
+	r.mu.Unlock()
+	depth, first := len(m.segs), len(m.segs) // first: first component to check
+	if hasHome && m.hasPrefix(home) {
+		depth = len(m.segs) - len(home.segs)
+		first = len(home.segs) + 1
+	}
+	if depth > r.lim.MaxDepth {
+		return "", mpath{}, r.skipCap()
+	}
+	for k := first; k < len(m.segs); k++ {
+		fi, err := os.Lstat(realPath(r.root, m.prefix(k)))
+		if err != nil {
+			return "", mpath{}, r.fail(err, class)
+		}
+		link, ph := lstatKind(fi)
+		if ph {
+			return "", mpath{}, r.fail(errPlaceholder, class)
+		}
+		if link {
+			return "", mpath{}, r.fail(errLink, class)
+		}
+	}
+	return realPath(r.root, m), m, nil
+}
+
+// ReadFile reads a whole file, refusing one over MaxFileBytes.
+func (r *Reader) ReadFile(p, class string) ([]byte, error) {
+	return r.read(p, class, -1)
+}
+
+// ReadHead reads at most the first n bytes of a file of any size.
+func (r *Reader) ReadHead(p, class string, n int64) ([]byte, error) {
+	if n < 0 {
+		n = 0
+	}
+	return r.read(p, class, n)
+}
+
+func (r *Reader) read(p, class string, head int64) ([]byte, error) {
+	real, _, err := r.prepare(p, class)
+	if err != nil {
+		return nil, err
+	}
+	r.mu.Lock()
+	remaining := r.lim.MaxAccountBytes - r.used
+	r.mu.Unlock()
+	if remaining <= 0 {
+		return nil, r.skipCap()
+	}
+	f, size, err := openFile(real)
+	if err != nil {
+		return nil, r.fail(err, class)
+	}
+	var limit int64
+	if head < 0 {
+		if size > r.lim.MaxFileBytes || size > remaining {
+			f.Close()
+			return nil, r.skipCap()
+		}
+		// One byte past the cap catches a file that grew after the stat.
+		limit = min(r.lim.MaxFileBytes, remaining) + 1
+	} else {
+		limit = min(head, remaining)
+	}
+	data, err := readWithTimeout(f, limit, r.lim.FileTimeout)
+	if err != nil {
+		return nil, r.fail(err, class)
+	}
+	if head < 0 && int64(len(data)) >= limit {
+		return nil, r.skipCap()
+	}
+	r.mu.Lock()
+	r.used += int64(len(data))
+	r.mu.Unlock()
+	return data, nil
+}
+
+// readWithTimeout reads up to limit bytes from rc and closes it. Past d it
+// closes rc, to free a blocked read, and returns errTimeout.
+func readWithTimeout(rc io.ReadCloser, limit int64, d time.Duration) ([]byte, error) {
+	type result struct {
+		b   []byte
+		err error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		b, err := io.ReadAll(io.LimitReader(rc, limit))
+		ch <- result{b, err}
+	}()
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case res := <-ch:
+		rc.Close()
+		return res.b, res.err
+	case <-t.C:
+		rc.Close()
+		return nil, errTimeout
+	}
+}
+
+// ReadDir lists a directory, sorted by name. It refuses a link.
+func (r *Reader) ReadDir(p, class string) ([]Entry, error) {
+	real, _, err := r.prepare(p, class)
+	if err != nil {
+		return nil, err
+	}
+	fi, err := os.Lstat(real)
+	if err != nil {
+		return nil, r.fail(err, class)
+	}
+	link, ph := lstatKind(fi)
+	if ph {
+		return nil, r.fail(errPlaceholder, class)
+	}
+	if link {
+		return nil, r.fail(errLink, class)
+	}
+	if !fi.IsDir() {
+		return nil, ErrNotExist
+	}
+	f, err := openDir(real)
+	if err != nil {
+		return nil, r.fail(err, class)
+	}
+	defer f.Close()
+	r.mu.Lock()
+	remaining := r.lim.MaxEntries - r.nentries
+	r.mu.Unlock()
+	var out []Entry
+	for {
+		des, err := f.ReadDir(512)
+		for _, de := range des {
+			mode := de.Type()
+			e := Entry{Name: de.Name(), Dir: de.IsDir(), Link: entryIsLink(mode)}
+			e.Regular = !e.Dir && !e.Link && mode.IsRegular()
+			out = append(out, e)
+		}
+		if len(out) > remaining {
+			r.mu.Lock()
+			r.nentries = r.lim.MaxEntries
+			r.mu.Unlock()
+			return nil, r.skipCap()
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, r.fail(err, class)
+		}
+	}
+	r.mu.Lock()
+	r.nentries += len(out)
+	r.mu.Unlock()
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+// Stat describes a path without following a link.
+func (r *Reader) Stat(p string) (Entry, error) {
+	real, m, err := r.prepare(p, "stat")
+	if err != nil {
+		return Entry{}, err
+	}
+	fi, err := os.Lstat(real)
+	if err != nil {
+		return Entry{}, r.fail(err, "stat")
+	}
+	link, ph := lstatKind(fi)
+	name := "/"
+	if n := len(m.segs); n > 0 {
+		name = m.segs[n-1]
+	}
+	e := Entry{Name: name, Dir: fi.IsDir() && !link, Link: link && !ph}
+	e.Regular = fi.Mode().IsRegular() && !e.Link
+	return e, nil
+}
+
+// Glob expands "*" inside path segments and returns sorted machine paths of
+// regular files and directories. A "*" never matches a name that starts with
+// a dot. Links, special files and unreadable folders are counted, not
+// returned.
+func (r *Reader) Glob(pattern, class string) []string {
+	mp, ok := parse(pattern)
+	if !ok {
+		return nil
+	}
+	cur := []mpath{{drive: mp.drive}}
+	for i, seg := range mp.segs {
+		last := i == len(mp.segs)-1
+		var next []mpath
+		for _, base := range cur {
+			if !strings.Contains(seg, "*") {
+				cand := base.join(seg)
+				e, err := r.Stat(cand.String())
+				if err != nil {
+					if errors.Is(err, ErrDeadline) {
+						return nil
+					}
+					continue
+				}
+				if r.usable(e, last) {
+					next = append(next, cand)
+				}
+				continue
+			}
+			ents, err := r.ReadDir(base.String(), class)
+			if err != nil {
+				if errors.Is(err, ErrDeadline) {
+					return nil
+				}
+				continue
+			}
+			for _, e := range ents {
+				if strings.HasPrefix(e.Name, ".") && !strings.HasPrefix(seg, ".") {
+					continue
+				}
+				if matchStar(seg, e.Name) && r.usable(e, last) {
+					next = append(next, base.join(e.Name))
+				}
+			}
+		}
+		cur = next
+	}
+	out := make([]string, 0, len(cur))
+	for _, m := range cur {
+		out = append(out, m.String())
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (r *Reader) usable(e Entry, last bool) bool {
+	switch {
+	case e.Link:
+		r.Count(GapLink, 1)
+		return false
+	case e.Dir:
+		return true
+	case e.Regular:
+		return last
+	default:
+		if last {
+			r.Count(schema.GapSkippedSpecialFile, 1)
+		}
+		return false
+	}
+}
