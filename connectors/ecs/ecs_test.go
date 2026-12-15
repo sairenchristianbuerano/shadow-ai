@@ -1,0 +1,419 @@
+package ecs_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/trustabl/shadow-ai/connector"
+	"github.com/trustabl/shadow-ai/connector/connectortest"
+	"github.com/trustabl/shadow-ai/connectors/ecs"
+	"github.com/trustabl/shadow-ai/connectors/ecs/ecstest"
+	"github.com/trustabl/shadow-ai/connectors/internal/awsread/awsreadtest"
+	"github.com/trustabl/shadow-ai/connectors/internal/workloads"
+	"github.com/trustabl/shadow-ai/schema"
+)
+
+// badKeyID is a key id the fake does not know. A different id, not only a
+// different secret, keeps the signer in the client from reusing a key it derived
+// for the good one.
+const badKeyID = "AKIAWRONGKEY0000000A"
+
+func key() map[string]string {
+	return map[string]string{"access_key_id": ecstest.SampleAccessKeyID, "secret_access_key": ecstest.SampleSecretAccessKey}
+}
+
+func settings() map[string]string { return map[string]string{"regions": ecstest.SampleRegion} }
+
+func input(s *ecstest.Server, set, cred map[string]string, run connector.RunView) connector.Input {
+	in := connectortest.Input(set, cred)
+	in.Endpoints = map[string]string{"ecs": s.URL}
+	if run != nil {
+		in.Run = run
+	}
+	return in
+}
+
+func syncWith(t *testing.T, s *ecstest.Server, set map[string]string, run connector.RunView) *connector.Output {
+	t.Helper()
+	got, err := ecs.New().Sync(context.Background(), input(s, set, key(), run))
+	if err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+	connectortest.Check(t, ecs.New().Info(), got)
+	return got
+}
+
+func byWorkload(got *connector.Output) map[string]schema.Observation {
+	out := map[string]schema.Observation{}
+	for _, o := range got.Observations {
+		out[o.Evidence["workload"].(string)] = o
+	}
+	return out
+}
+
+func gapNames(got *connector.Output) []string {
+	var out []string
+	for _, g := range got.Gaps {
+		out = append(out, g.Name)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func TestInfo_IsValid(t *testing.T) {
+	info := ecs.New().Info()
+	if err := connector.CheckInfo(info); err != nil {
+		t.Fatal(err)
+	}
+	if info.ID != ecs.ID || !slices.Equal(info.Gaps, []string{workloads.GapUnsignedAgents}) || !slices.Equal(info.Needs, []string{connector.NeedRepos}) {
+		t.Fatalf("info = %+v", info)
+	}
+	if field, why := connector.CheckSettings(info.Spec, map[string]string{"regions": "us-east-1,eu-west-1", "registries": "ghcr.io"}, nil); why != "" {
+		t.Fatalf("spec refuses a good input: %s %s", field, why)
+	}
+	if _, why := connector.CheckSettings(info.Spec, map[string]string{"regions": "east"}, nil); why == "" {
+		t.Error("spec takes a bad region")
+	}
+}
+
+func TestDetect_ReadsTheAWSVariables(t *testing.T) {
+	env := connectortest.FakeEnv{Vars: map[string]string{
+		"AWS_ACCESS_KEY_ID": ecstest.SampleAccessKeyID, "AWS_SECRET_ACCESS_KEY": ecstest.SampleSecretAccessKey, "AWS_REGION": "eu-west-1",
+	}}.Env()
+	got, err := ecs.New().Detect(context.Background(), env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Detected || got.From != "AWS_ACCESS_KEY_ID" || got.Settings["regions"] != "eu-west-1" || got.Credential["access_key_id"] != ecstest.SampleAccessKeyID {
+		t.Fatalf("Detect = %+v", got)
+	}
+	got, err = ecs.New().Detect(context.Background(), connectortest.FakeEnv{}.Env())
+	if err != nil || got.Detected || got.Credential != nil {
+		t.Fatalf("Detect with nothing = %+v, %v", got, err)
+	}
+}
+
+// Each agent among a cluster's running tasks is an observation by its image's
+// digest. A service's tasks are one sighting, a secret named for a model
+// provider's key makes an agent without its value being read, an owner's label
+// makes one, a task with no sign is not reported, and a task still pulling its
+// image is a gap.
+func TestSync_ReportsTheRunningAgents(t *testing.T) {
+	s := ecstest.NewServer(ecstest.Sample())
+	defer s.Close()
+	got := syncWith(t, s, settings(), nil)
+
+	all := byWorkload(got)
+	if len(got.Observations) != 2 {
+		t.Fatalf("observations = %d, want 2", len(got.Observations))
+	}
+	agent := all["service/support-agent"]
+	if agent.Fingerprint != "image:"+ecstest.SampleAgentDigest || agent.Name != "support-agent" || agent.Confidence != 70 ||
+		agent.Source != "aws-ecs:"+ecstest.SampleAccount+"/us-east-1" || agent.Role != schema.RoleFound || agent.Layer != 2 {
+		t.Errorf("agent = %+v", agent)
+	}
+	if !slices.Equal(agent.Keys, []string{"image:" + ecstest.SampleAgentDigest}) {
+		t.Errorf("keys = %v", agent.Keys)
+	}
+	want := schema.Evidence{"kind": "workload", "workload": "service/support-agent", "cluster": "agents",
+		"image": ecstest.SampleAgentImage + "@" + ecstest.SampleAgentDigest}
+	if len(agent.Evidence) != len(want) {
+		t.Errorf("evidence = %v", agent.Evidence)
+	}
+	for k, v := range want {
+		if agent.Evidence[k] != v {
+			t.Errorf("evidence[%s] = %v, want %v", k, agent.Evidence[k], v)
+		}
+	}
+	if all["task/batch-summarizer"].Confidence != 100 {
+		t.Errorf("batch confidence = %d", all["task/batch-summarizer"].Confidence)
+	}
+	if _, ok := all["service/web"]; ok {
+		t.Error("a task with no sign was reported")
+	}
+	if g := gapNames(got); !slices.Equal(g, []string{workloads.GapImageLabelsUnread, workloads.GapImagesWithoutDigest}) {
+		t.Errorf("gaps = %v", g)
+	}
+	if s.Calls["DescribeTaskDefinition"] != 3 {
+		t.Errorf("definitions read = %d, want each once a pass (3)", s.Calls["DescribeTaskDefinition"])
+	}
+	raw, _ := json.Marshal(got)
+	if strings.Contains(string(raw), "never-read") {
+		t.Error("a secret's reference reached the output")
+	}
+}
+
+// An image the task definition pins by digest is still read by its digest.
+func TestSync_APinnedImageKeepsItsDigest(t *testing.T) {
+	f := ecstest.Sample()
+	for _, task := range f.Regions[ecstest.SampleRegion].Clusters[ecstest.SampleCluster] {
+		for _, c := range task["containers"].([]map[string]any) {
+			if c["name"] == "summarizer" {
+				c["image"] = "ghcr.io/acme/summarizer:1.4@" + ecstest.SampleBatchDigest
+			}
+		}
+	}
+	s := ecstest.NewServer(f)
+	defer s.Close()
+	got := syncWith(t, s, settings(), nil)
+	if img := byWorkload(got)["task/batch-summarizer"].Evidence["image"]; img != "ghcr.io/acme/summarizer@"+ecstest.SampleBatchDigest {
+		t.Errorf("image = %v", img)
+	}
+}
+
+// A wrong secret is refused by the signature check, and the error does not
+// repeat it.
+func TestSync_SignsEveryRequest(t *testing.T) {
+	s := ecstest.NewServer(ecstest.Sample())
+	defer s.Close()
+	cred := map[string]string{"access_key_id": badKeyID, "secret_access_key": "not-the-secret-access-key"}
+	_, err := ecs.New().Sync(context.Background(), input(s, settings(), cred, nil))
+	if err == nil {
+		t.Fatal("a wrong secret was accepted")
+	}
+	if strings.Contains(err.Error(), "not-the-secret") || connector.ProblemOf(err).Code != connector.CodeCredentialRefused {
+		t.Errorf("error = %v (%s)", err, connector.ProblemOf(err).Code)
+	}
+}
+
+func TestSync_RefusesBadSettings(t *testing.T) {
+	s := ecstest.NewServer(ecstest.Sample())
+	defer s.Close()
+	cases := map[string]struct{ set, cred map[string]string }{
+		"no region":      {map[string]string{}, key()},
+		"bad region":     {map[string]string{"regions": "east"}, key()},
+		"half a key":     {settings(), map[string]string{"access_key_id": ecstest.SampleAccessKeyID}},
+		"bad registries": {map[string]string{"regions": "us-east-1", "registries": "not a host!"}, key()},
+	}
+	for name, c := range cases {
+		_, err := ecs.New().Sync(context.Background(), input(s, c.set, c.cred, nil))
+		if err == nil || connector.ProblemOf(err).Code != connector.CodeNotConnected {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+	if s.Calls["ListClusters"] != 0 {
+		t.Error("a refused setting still reached ECS")
+	}
+}
+
+// Each region is read in turn, and an agent is named by its own region.
+func TestSync_ReadsEveryRegion(t *testing.T) {
+	f := ecstest.Sample()
+	west := ecstest.Sample().Regions[ecstest.SampleRegion]
+	f.Regions["eu-west-1"] = west
+	s := ecstest.NewServer(f)
+	defer s.Close()
+	got := syncWith(t, s, map[string]string{"regions": "us-east-1, eu-west-1, us-east-1"}, nil)
+	var sources []string
+	for _, o := range got.Observations {
+		sources = append(sources, o.Source)
+	}
+	slices.Sort(sources)
+	if len(sources) != 4 || sources[0] != "aws-ecs:"+ecstest.SampleAccount+"/eu-west-1" || sources[3] != "aws-ecs:"+ecstest.SampleAccount+"/us-east-1" {
+		t.Errorf("sources = %v", sources)
+	}
+}
+
+// With no AWS key given, the default chain finds one in the environment, and
+// STS is asked who it is before ECS is read.
+func TestSync_DefaultChain(t *testing.T) {
+	awsreadtest.Isolate(t)
+	t.Setenv("AWS_ACCESS_KEY_ID", ecstest.SampleAccessKeyID)
+	t.Setenv("AWS_SECRET_ACCESS_KEY", ecstest.SampleSecretAccessKey)
+	s := ecstest.NewServer(ecstest.Sample())
+	defer s.Close()
+	sts := awsreadtest.NewSTS(t)
+	in := input(s, settings(), nil, nil)
+	in.Endpoints["sts"] = sts.URL
+	got, err := ecs.New().Sync(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	connectortest.Check(t, ecs.New().Info(), got)
+	if len(got.Observations) != 2 || sts.CallerIdentityCalls() != 1 {
+		t.Errorf("observations = %d, caller identity calls = %d", len(got.Observations), sts.CallerIdentityCalls())
+	}
+}
+
+func TestSync_DefaultChainWithNoCredential(t *testing.T) {
+	awsreadtest.Isolate(t)
+	s := ecstest.NewServer(ecstest.Sample())
+	defer s.Close()
+	_, err := ecs.New().Sync(context.Background(), input(s, settings(), nil, nil))
+	if err == nil || connector.ProblemOf(err).Code != connector.CodeNotConnected {
+		t.Fatalf("err = %v", err)
+	}
+	if s.Calls["ListClusters"] != 0 {
+		t.Error("ECS was read with no credential")
+	}
+}
+
+// An image's labels name the repo that built it. When the run found agents in
+// that repo, the image is an agent, with the repo as a candidate key; with no
+// view of the run, the same image is not reported.
+func TestSync_ReadsReposFromPhaseOne(t *testing.T) {
+	reg := newRegistry(t, map[string]string{"org.opencontainers.image.source": "https://github.com/acme/web"})
+	defer reg.Close()
+	f := ecstest.Sample()
+	addWeb(f, reg)
+	s := ecstest.NewServer(f)
+	defer s.Close()
+	set := settings()
+	set["registries"] = "http://" + reg.host()
+
+	got := syncWith(t, s, set, connectortest.View{Repos: []string{"github.com/acme/web"}})
+	web, ok := byWorkload(got)["service/shop"]
+	if !ok || len(got.Observations) != 3 {
+		t.Fatalf("observations = %d, shop found = %v", len(got.Observations), ok)
+	}
+	if web.Confidence != 90 || web.Fingerprint != "image:"+reg.digest || web.Evidence["source"] != "github.com/acme/web" {
+		t.Errorf("web = %+v", web)
+	}
+	if !slices.Equal(web.Keys, []string{"image:" + reg.digest, "repo:github.com/acme/web"}) {
+		t.Errorf("keys = %v", web.Keys)
+	}
+
+	// The repo is not one with agents: not reported.
+	got = syncWith(t, s, set, connectortest.View{Repos: []string{"github.com/acme/other"}})
+	if _, ok := byWorkload(got)["service/shop"]; ok {
+		t.Error("an image from a repo with no agents was reported")
+	}
+}
+
+// With nothing from phase 1, declared and key-signed agents are still reported.
+func TestSync_NoReposStillReportsDeclaredAgents(t *testing.T) {
+	s := ecstest.NewServer(ecstest.Sample())
+	defer s.Close()
+	for name, run := range map[string]connector.RunView{"empty view": connectortest.View{}, "no view": nil} {
+		in := input(s, settings(), key(), nil)
+		in.Run = run
+		got, err := ecs.New().Sync(context.Background(), in)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		connectortest.Check(t, ecs.New().Info(), got)
+		if len(got.Observations) != 2 {
+			t.Errorf("%s: observations = %d, want 2", name, len(got.Observations))
+		}
+	}
+}
+
+func runner(log *slog.Logger, s *ecstest.Server) *connector.Runner {
+	return &connector.Runner{
+		Client: connectortest.Options(), Now: func() time.Time { return connectortest.Now }, Log: log,
+		Endpoints: map[string]string{"ecs": s.URL},
+	}
+}
+
+func job(cred map[string]string) []connector.Job {
+	return []connector.Job{{Connector: ecs.New(), Settings: settings(), Credential: cred}}
+}
+
+func TestRunner_ReadsTheAccount(t *testing.T) {
+	s := ecstest.NewServer(ecstest.Sample())
+	defer s.Close()
+	results, err := runner(nil, s).Run(context.Background(), job(key()))
+	if err != nil || len(results) != 1 {
+		t.Fatalf("run = %d results, %v", len(results), err)
+	}
+	res := results[0]
+	if res.Phase != 2 || res.Status != connector.StatusPartial || res.Output == nil || len(res.Output.Observations) != 2 {
+		t.Fatalf("phase = %d, status = %s, problem = %v, output = %+v", res.Phase, res.Status, res.Problem, res.Output)
+	}
+	connectortest.Check(t, ecs.New().Info(), res.Output)
+}
+
+func TestRunner_AnEmptyAccountIsUsed(t *testing.T) {
+	s := ecstest.NewServer(ecstest.Fixture{AccessKeyID: ecstest.SampleAccessKeyID, SecretAccessKey: ecstest.SampleSecretAccessKey})
+	defer s.Close()
+	results, err := runner(nil, s).Run(context.Background(), job(key()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := results[0]
+	if res.Status != connector.StatusUsed || res.Output == nil || res.Output.Read < 1 || len(res.Output.Observations) != 0 {
+		t.Fatalf("status = %s, problem = %v, output = %+v", res.Status, res.Problem, res.Output)
+	}
+	connectortest.Check(t, ecs.New().Info(), res.Output)
+}
+
+// A key AWS refuses fails the pass, and neither the problem nor the log holds
+// the key.
+func TestRunner_ARefusedKeyFailsWithoutEchoing(t *testing.T) {
+	s := ecstest.NewServer(ecstest.Sample())
+	defer s.Close()
+	var logs bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	const secret = "not-the-secret-access-key-12345"
+	results, err := runner(log, s).Run(context.Background(), job(map[string]string{"access_key_id": badKeyID, "secret_access_key": secret}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := results[0]
+	if res.Status != connector.StatusFailed || res.Problem == nil || res.Problem.Code != connector.CodeCredentialRefused {
+		t.Fatalf("status = %s, problem = %+v", res.Status, res.Problem)
+	}
+	if strings.Contains(res.Problem.Message, secret) || strings.Contains(logs.String(), secret) || strings.Contains(logs.String(), badKeyID) {
+		t.Error("the key reached the problem or the log")
+	}
+}
+
+// registry is a stand-in for an image registry that serves one image's labels.
+type registry struct {
+	*httptest.Server
+	digest string
+	blobs  map[string][]byte
+}
+
+func digestOf(b []byte) string {
+	sum := sha256.Sum256(b)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+func newRegistry(t *testing.T, labels map[string]string) *registry {
+	t.Helper()
+	config, err := json.Marshal(map[string]any{"architecture": "amd64", "config": map[string]any{"Labels": labels}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := json.Marshal(map[string]any{"mediaType": "application/vnd.oci.image.manifest.v1+json", "config": map[string]any{"digest": digestOf(config)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &registry{digest: digestOf(manifest), blobs: map[string][]byte{digestOf(config): config, digestOf(manifest): manifest}}
+	r.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		digest := req.URL.Path[strings.LastIndex(req.URL.Path, "/")+1:]
+		body, ok := r.blobs[digest]
+		if !ok || !strings.HasPrefix(req.URL.Path, "/v2/team/web/") {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write(body)
+	}))
+	return r
+}
+
+func (r *registry) host() string { return strings.TrimPrefix(r.URL, "http://") }
+
+// addWeb adds a service whose image the registry holds and whose definition has
+// no sign of its own.
+func addWeb(f ecstest.Fixture, reg *registry) {
+	region := f.Regions[ecstest.SampleRegion]
+	def := "arn:aws:ecs:us-east-1:" + ecstest.SampleAccount + ":task-definition/shop:1"
+	region.Clusters[ecstest.SampleCluster] = append(region.Clusters[ecstest.SampleCluster], map[string]any{
+		"taskArn": "arn:aws:ecs:us-east-1:" + ecstest.SampleAccount + ":task/agents/5a1b2c3d4e5f60718293a4b5c6d7e8f9",
+		"group":   "service:shop", "taskDefinitionArn": def, "desiredStatus": "RUNNING",
+		"containers": []map[string]any{{"name": "shop", "image": reg.host() + "/team/web:2", "imageDigest": reg.digest}},
+	})
+	region.Definitions[def] = map[string]any{"family": "shop", "containerDefinitions": []any{map[string]any{"name": "shop"}}}
+}
