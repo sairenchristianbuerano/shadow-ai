@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/trustabl/shadow-ai/internal/owneronly"
 	"github.com/trustabl/shadow-ai/schema"
 )
 
@@ -191,7 +192,7 @@ func prepareFolder(dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("report: make %s: %w", dir, err)
 	}
-	if err := restrictFolder(dir); err != nil {
+	if err := owneronly.Folder(dir); err != nil {
 		return fmt.Errorf("report: protect %s: %w", dir, err)
 	}
 	return nil
@@ -212,7 +213,7 @@ func writeFile(dir, name string, data []byte) (err error) {
 			_ = os.Remove(tmpPath)
 		}
 	}()
-	if err = restrictFile(tmp, tmpPath); err != nil {
+	if err = owneronly.File(tmp, tmpPath); err != nil {
 		return fmt.Errorf("report: protect %s: %w", path, err)
 	}
 	if _, err = tmp.Write(data); err != nil {

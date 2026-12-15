@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/trustabl/shadow-ai/internal/owneronly/owneronlytest"
 )
 
 func checkMode(t *testing.T, path string, want os.FileMode) {
@@ -25,9 +27,9 @@ func TestPerm_NewFolderIsPrivate(t *testing.T) {
 	if _, err := Write(sampleReport(), Options{Dir: dir, Now: fixedNow}); err != nil {
 		t.Fatal(err)
 	}
-	checkMode(t, dir, 0o700)
-	checkMode(t, filepath.Join(dir, FileJSON), 0o600)
-	checkMode(t, filepath.Join(dir, FileSARIF), 0o600)
+	owneronlytest.Folder(t, dir)
+	owneronlytest.File(t, filepath.Join(dir, FileJSON))
+	owneronlytest.File(t, filepath.Join(dir, FileSARIF))
 }
 
 func TestPerm_ExistingFolderKeepsItsMode(t *testing.T) {
@@ -39,8 +41,8 @@ func TestPerm_ExistingFolderKeepsItsMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkMode(t, dir, 0o755)
-	checkMode(t, filepath.Join(dir, FileJSON), 0o600)
-	checkMode(t, filepath.Join(dir, FileSARIF), 0o600)
+	owneronlytest.File(t, filepath.Join(dir, FileJSON))
+	owneronlytest.File(t, filepath.Join(dir, FileSARIF))
 }
 
 func TestPerm_ReplacedFileIsPrivate(t *testing.T) {
@@ -56,5 +58,5 @@ func TestPerm_ReplacedFileIsPrivate(t *testing.T) {
 	if _, err := Write(sampleReport(), Options{Dir: dir, Now: fixedNow}); err != nil {
 		t.Fatal(err)
 	}
-	checkMode(t, old, 0o600)
+	owneronlytest.File(t, old)
 }
