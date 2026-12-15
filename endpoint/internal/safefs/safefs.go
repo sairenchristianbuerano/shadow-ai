@@ -17,6 +17,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -65,6 +66,14 @@ var (
 	errTimeout     = errors.New("read timeout")
 )
 
+// The OS calls that can block sit behind these variables, so a test can swap
+// in one that blocks on a chosen path.
+var (
+	lstat        = os.Lstat
+	openFileHook = openFile
+	openDirHook  = openDir
+)
+
 // Entry describes one directory entry. A link is never followed.
 type Entry struct {
 	Name    string
@@ -94,6 +103,7 @@ type Reader struct {
 type budget struct {
 	used     int64
 	nentries int
+	stuck    bool // a call inside this account's home timed out
 }
 
 // New returns a Reader. root "" reads the real file system; otherwise
@@ -183,13 +193,18 @@ func (r *Reader) Expired() bool {
 	if r.deadline.IsZero() || !r.now().After(r.deadline) {
 		return false
 	}
+	r.expire()
+	return true
+}
+
+// expire counts scan_deadline, once.
+func (r *Reader) expire() {
 	r.mu.Lock()
 	if !r.expired {
 		r.expired = true
 		r.gaps[schema.GapScanDeadline]++
 	}
 	r.mu.Unlock()
-	return true
 }
 
 func (r *Reader) skipCap() error {
@@ -233,7 +248,11 @@ func (r *Reader) prepare(p, class string) (string, mpath, error) {
 	}
 	r.mu.Lock()
 	home, hasHome := r.home, r.hasHome
+	stuck := r.cur.stuck
 	r.mu.Unlock()
+	if stuck && hasHome && m.hasPrefix(home) {
+		return "", mpath{}, ErrSkipped
+	}
 	depth, first := len(m.segs), len(m.segs) // first: first component to check
 	if hasHome && m.hasPrefix(home) {
 		depth = len(m.segs) - len(home.segs)
@@ -243,7 +262,8 @@ func (r *Reader) prepare(p, class string) (string, mpath, error) {
 		return "", mpath{}, r.skipCap()
 	}
 	for k := first; k < len(m.segs); k++ {
-		fi, err := os.Lstat(realPath(r.root, m.prefix(k)))
+		rp := realPath(r.root, m.prefix(k))
+		fi, err := run(r, m, func() (os.FileInfo, error) { return lstat(rp) }, nil)
 		if err != nil {
 			return "", mpath{}, r.fail(err, class)
 		}
@@ -272,7 +292,7 @@ func (r *Reader) ReadHead(p, class string, n int64) ([]byte, error) {
 }
 
 func (r *Reader) read(p, class string, head int64) ([]byte, error) {
-	real, _, err := r.prepare(p, class)
+	real, m, err := r.prepare(p, class)
 	if err != nil {
 		return nil, err
 	}
@@ -282,10 +302,18 @@ func (r *Reader) read(p, class string, head int64) ([]byte, error) {
 	if remaining <= 0 {
 		return nil, r.skipCap()
 	}
-	f, size, err := openFile(real)
+	op, err := run(r, m, func() (opened, error) {
+		f, size, err := openFileHook(real)
+		return opened{f, size}, err
+	}, func(o opened) {
+		if o.f != nil {
+			o.f.Close()
+		}
+	})
 	if err != nil {
 		return nil, r.fail(err, class)
 	}
+	f, size := op.f, op.size
 	var limit int64
 	if head < 0 {
 		if size > r.lim.MaxFileBytes || size > remaining {
@@ -297,8 +325,20 @@ func (r *Reader) read(p, class string, head int64) ([]byte, error) {
 	} else {
 		limit = min(head, remaining)
 	}
-	data, err := readWithTimeout(f, limit, r.lim.FileTimeout)
+	d, byDeadline, err := r.callBudget()
 	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	data, err := readWithTimeout(f, limit, d)
+	if err != nil {
+		if errors.Is(err, errTimeout) {
+			if byDeadline {
+				r.expire()
+				return nil, ErrDeadline
+			}
+			r.markStuck(m)
+		}
 		return nil, r.fail(err, class)
 	}
 	if head < 0 && int64(len(data)) >= limit {
@@ -334,13 +374,149 @@ func readWithTimeout(rc io.ReadCloser, limit int64, d time.Duration) ([]byte, er
 	}
 }
 
+type opened struct {
+	f    *os.File
+	size int64
+}
+
+// callBudget is how long one blocking call may take: FileTimeout, or the
+// time left before the scan deadline when that is less (byDeadline). With no
+// time left it returns ErrDeadline, as Expired does.
+func (r *Reader) callBudget() (d time.Duration, byDeadline bool, err error) {
+	d = r.lim.FileTimeout
+	if r.deadline.IsZero() {
+		return d, false, nil
+	}
+	left := r.deadline.Sub(r.now())
+	if left <= 0 {
+		r.expire()
+		return 0, true, ErrDeadline
+	}
+	if left < d {
+		return left, true, nil
+	}
+	return d, false, nil
+}
+
+// markStuck records that a call inside the current account's home timed out.
+// Every later call inside that home is then skipped without an OS call.
+// Machine-wide paths are never marked.
+func (r *Reader) markStuck(m mpath) {
+	r.mu.Lock()
+	if r.hasHome && m.hasPrefix(r.home) {
+		r.cur.stuck = true
+	}
+	r.mu.Unlock()
+}
+
+// run calls an OS function that may block forever, bounded by callBudget.
+// On a timeout the call is left running; release frees what it returns later
+// (an open file, for one). The timeout returns errTimeout, and marks the
+// account stuck when m lies inside its home.
+func run[T any](r *Reader, m mpath, call func() (T, error), release func(T)) (T, error) {
+	var zero T
+	d, byDeadline, err := r.callBudget()
+	if err != nil {
+		return zero, err
+	}
+	type result struct {
+		v   T
+		err error
+	}
+	var (
+		mu     sync.Mutex
+		gaveUp bool
+	)
+	ch := make(chan result, 1)
+	go func() {
+		v, err := call()
+		mu.Lock()
+		defer mu.Unlock()
+		if gaveUp {
+			if err == nil && release != nil {
+				release(v)
+			}
+			return
+		}
+		ch <- result{v, err}
+	}()
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case res := <-ch:
+		return res.v, res.err
+	case <-t.C:
+	}
+	mu.Lock()
+	gaveUp = true
+	mu.Unlock()
+	select {
+	case res := <-ch: // finished just as the timer fired
+		return res.v, res.err
+	default:
+	}
+	if byDeadline {
+		// The scan ran out of time, which is not this path's fault.
+		r.expire()
+		return zero, ErrDeadline
+	}
+	r.markStuck(m)
+	return zero, errTimeout
+}
+
+// Resolve follows every link in p and returns the machine path it ends at.
+// It is only for fixed system folders (such as /home, which some systems
+// make a link to another folder), never for a path a user can write: it
+// follows links on purpose. With a non-empty root, a target outside the
+// root is refused.
+func (r *Reader) Resolve(p string) (string, error) {
+	m, ok := parse(p)
+	if !ok {
+		return "", ErrNotExist
+	}
+	real := realPath(r.root, m)
+	got, err := run(r, m, func() (string, error) {
+		res, err := filepath.EvalSymlinks(real)
+		if err != nil {
+			return "", err
+		}
+		if r.root == "" {
+			return filepath.ToSlash(res), nil
+		}
+		base, err := filepath.EvalSymlinks(r.root)
+		if err != nil {
+			return "", err
+		}
+		rel, err := filepath.Rel(base, res)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return "", ErrDenied
+		}
+		rel = filepath.ToSlash(rel)
+		if rel == "." {
+			rel = ""
+		}
+		if m.drive != "" {
+			first, rest, _ := strings.Cut(rel, "/")
+			if len(first) != 1 {
+				return "", ErrDenied
+			}
+			return strings.ToUpper(first) + ":/" + rest, nil
+		}
+		return "/" + rel, nil
+	}, nil)
+	if err != nil {
+		return "", r.fail(err, "home")
+	}
+	return got, nil
+}
+
 // ReadDir lists a directory, sorted by name. It refuses a link.
 func (r *Reader) ReadDir(p, class string) ([]Entry, error) {
-	real, _, err := r.prepare(p, class)
+	real, m, err := r.prepare(p, class)
 	if err != nil {
 		return nil, err
 	}
-	fi, err := os.Lstat(real)
+	fi, err := run(r, m, func() (os.FileInfo, error) { return lstat(real) }, nil)
 	if err != nil {
 		return nil, r.fail(err, class)
 	}
@@ -354,36 +530,49 @@ func (r *Reader) ReadDir(p, class string) ([]Entry, error) {
 	if !fi.IsDir() {
 		return nil, ErrNotExist
 	}
-	f, err := openDir(real)
-	if err != nil {
-		return nil, r.fail(err, class)
-	}
-	defer f.Close()
 	r.mu.Lock()
 	remaining := r.lim.MaxEntries - r.cur.nentries
 	r.mu.Unlock()
-	var out []Entry
-	for {
-		des, err := f.ReadDir(512)
-		for _, de := range des {
-			mode := de.Type()
-			e := Entry{Name: de.Name(), Dir: de.IsDir(), Link: entryIsLink(mode)}
-			e.Regular = !e.Dir && !e.Link && mode.IsRegular()
-			out = append(out, e)
-		}
-		if len(out) > remaining {
-			r.mu.Lock()
-			r.cur.nentries = r.lim.MaxEntries
-			r.mu.Unlock()
-			return nil, r.skipCap()
-		}
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return nil, r.fail(err, class)
-		}
+	type listing struct {
+		out    []Entry
+		capped bool
 	}
+	ls, err := run(r, m, func() (listing, error) {
+		f, err := openDirHook(real)
+		if err != nil {
+			return listing{}, err
+		}
+		defer f.Close()
+		var out []Entry
+		for {
+			des, err := f.ReadDir(512)
+			for _, de := range des {
+				mode := de.Type()
+				e := Entry{Name: de.Name(), Dir: de.IsDir(), Link: entryIsLink(mode)}
+				e.Regular = !e.Dir && !e.Link && mode.IsRegular()
+				out = append(out, e)
+			}
+			if len(out) > remaining {
+				return listing{capped: true}, nil
+			}
+			if err == io.EOF {
+				return listing{out: out}, nil
+			}
+			if err != nil {
+				return listing{}, err
+			}
+		}
+	}, nil)
+	if err != nil {
+		return nil, r.fail(err, class)
+	}
+	if ls.capped {
+		r.mu.Lock()
+		r.cur.nentries = r.lim.MaxEntries
+		r.mu.Unlock()
+		return nil, r.skipCap()
+	}
+	out := ls.out
 	r.mu.Lock()
 	r.cur.nentries += len(out)
 	r.mu.Unlock()
@@ -397,7 +586,7 @@ func (r *Reader) Stat(p string) (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
-	fi, err := os.Lstat(real)
+	fi, err := run(r, m, func() (os.FileInfo, error) { return lstat(real) }, nil)
 	if err != nil {
 		return Entry{}, r.fail(err, "stat")
 	}

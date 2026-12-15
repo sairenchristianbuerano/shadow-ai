@@ -14,7 +14,7 @@ func openFile(real string) (*os.File, int64, error) {
 	var fd int
 	var err error
 	for {
-		fd, err = syscall.Open(real, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+		fd, err = syscall.Open(real, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC|syscall.O_NOCTTY, 0)
 		if err != syscall.EINTR {
 			break
 		}
@@ -53,7 +53,7 @@ func openDir(real string) (*os.File, error) {
 	var fd int
 	var err error
 	for {
-		fd, err = syscall.Open(real, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
+		fd, err = syscall.Open(real, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_DIRECTORY|syscall.O_CLOEXEC|syscall.O_NOCTTY, 0)
 		if err != syscall.EINTR {
 			break
 		}

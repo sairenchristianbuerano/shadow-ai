@@ -42,6 +42,9 @@ func openFile(real string) (*os.File, int64, error) {
 	if e := attrError(attrsOf(fi)); e != nil {
 		return nil, 0, e
 	}
+	if fi.IsDir() {
+		return nil, 0, errSpecial
+	}
 	name, err := syscall.UTF16PtrFromString(real)
 	if err != nil {
 		return nil, 0, ErrNotExist
