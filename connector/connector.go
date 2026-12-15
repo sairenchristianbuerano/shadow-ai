@@ -132,7 +132,28 @@ type Availability struct {
 	Settings map[string]string
 	// Validated is true when the vendor accepted the credential.
 	Validated bool
+	// Scopes are the scope names the found credential carries, as the vendor
+	// reports them. Names only, never a value. doctor shows them; they never
+	// go into a report or the interaction log.
+	Scopes []string
+	// Access is the most the found credential can do. The zero value means
+	// unknown. doctor warns on AccessWrite and AccessAdmin; it never goes
+	// into a report or the interaction log.
+	Access Access
 }
+
+// Access is how much a credential can do at its source.
+type Access string
+
+// The levels of Access. The zero value means unknown.
+const (
+	// AccessRead can read only.
+	AccessRead Access = "read"
+	// AccessWrite can change data.
+	AccessWrite Access = "write"
+	// AccessAdmin can change settings, users or permissions.
+	AccessAdmin Access = "admin"
+)
 
 // ErrUnavailable is what ReadFile and Command return when their function is
 // not set.
