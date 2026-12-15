@@ -117,6 +117,7 @@ func runEndpoint(cmd *cobra.Command, now func() time.Time) error {
 		return err
 	}
 	warnIfStale(stderr, b, now())
+	info := endpointScanInfo()
 
 	env, err := localEnv()
 	if err != nil {
@@ -145,6 +146,7 @@ func runEndpoint(cmd *cobra.Command, now func() time.Time) error {
 		Tool:      schema.Tool{Name: "trustabl-discover", Version: toolVersion(), Signatures: b.Version},
 		Stale:     b.Stale(now()),
 		Now:       now(),
+		Tested:    info.Tested.Status(),
 	})
 	if err != nil {
 		return err
@@ -171,8 +173,9 @@ func runEndpoint(cmd *cobra.Command, now func() time.Time) error {
 	if _, err := w.Write(append(canon, '\n')); err != nil {
 		return err
 	}
-	// The push goes before the summary, which stays the last line: an MDM
-	// keeps only the last line of a script's output.
+	// The untested notice and the push go before the summary, which stays
+	// the last line: an MDM keeps only the last line of a script's output.
+	untestedNotice(stderr, info)
 	pushFailed := false
 	if f.Changed("push") {
 		line, err := sendReport(cmd, report, target, "", now())

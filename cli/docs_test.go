@@ -1,0 +1,162 @@
+package cli
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/trustabl/shadow-ai/connector"
+	"github.com/trustabl/shadow-ai/connectors/all"
+	"github.com/trustabl/shadow-ai/detect"
+)
+
+// The setup pages live in the repo, beside the code they describe.
+var docsDir = filepath.Join("..", "docs", "connectors")
+
+func readPage(t *testing.T, name string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(docsDir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.ReplaceAll(string(raw), "\r\n", "\n")
+}
+
+func rolesText(info connector.Info) string {
+	roles := make([]string, len(info.Roles))
+	for i, r := range info.Roles {
+		roles[i] = string(r)
+	}
+	return strings.Join(roles, ", ")
+}
+
+func builtInCatalog(t *testing.T) []connector.Info {
+	t.Helper()
+	reg, err := all.Registry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return catalog(reg)
+}
+
+func TestDocs_EverySourceHasAPage(t *testing.T) {
+	for _, info := range builtInCatalog(t) {
+		if _, err := os.Stat(filepath.Join(docsDir, info.ID+".md")); err != nil {
+			t.Errorf("%s has no setup page: %v", info.ID, err)
+			continue
+		}
+		page := readPage(t, info.ID+".md")
+		if !strings.HasPrefix(page, "# "+info.Name+"\n") {
+			t.Errorf("%s: the page title is not %q", info.ID, info.Name)
+		}
+		lines := strings.SplitN(page, "\n", 4)
+		if len(lines) < 3 || !strings.HasPrefix(lines[2], "Source id `"+info.ID+"`") ||
+			!strings.HasSuffix(lines[2], "Fills: "+rolesText(info)+". Mode: "+info.Mode+".") {
+			t.Errorf("%s: the first line under the title does not give its id, Fills: %s and Mode: %s", info.ID, rolesText(info), info.Mode)
+		}
+		for _, h := range []string{"## Set it up\n", "## Least permissions\n", "## Footprint\n", "## Audit events\n", "## Feedback\n"} {
+			if !strings.Contains(page, "\n"+h) {
+				t.Errorf("%s: the page has no %q section", info.ID, strings.TrimSpace(h))
+			}
+		}
+		if !info.Tested.Live() && !strings.Contains(page, connector.UntestedLabel) {
+			t.Errorf("%s is untested but its page does not say %q", info.ID, connector.UntestedLabel)
+		}
+		if !strings.Contains(page, "trustabl-discover feedback "+info.ID) {
+			t.Errorf("%s: the page does not name its feedback command", info.ID)
+		}
+	}
+}
+
+func TestDocs_IndexListsEveryPage(t *testing.T) {
+	index := readPage(t, "README.md")
+	ids := map[string]bool{}
+	for _, info := range builtInCatalog(t) {
+		ids[info.ID] = true
+		row := "| [" + info.ID + "](" + info.ID + ".md) | " + info.Name + " | " + rolesText(info) + " | " + info.Tested.Describe() + " |\n"
+		if !strings.Contains(index, row) {
+			t.Errorf("the index lacks the row %q", row)
+		}
+	}
+	entries, err := os.ReadDir(docsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if name != "README.md" && !ids[strings.TrimSuffix(name, ".md")] {
+			t.Errorf("%s is not the page of any source", name)
+		}
+	}
+}
+
+// A page may name another connector's variables (the Microsoft connectors
+// share Entra's) or one the code names itself, such as the variable the code
+// scan sets for the Analyzer. It may not name one the tool never reads or sets.
+func TestDocs_VariablesAreReal(t *testing.T) {
+	reg, err := all.Registry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := regexp.MustCompile(`TRUSTABL_[A-Z0-9_]+`)
+	known := map[string]bool{}
+	err = filepath.WalkDir("..", func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && (d.Name() == ".git" || d.Name() == "testdata") {
+			return filepath.SkipDir
+		}
+		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, v := range named.FindAllString(string(raw), -1) {
+			known[v] = true
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range reg.All() {
+		info := c.Info()
+		for _, f := range info.Spec.Settings {
+			known[detect.VarName(info.ID, f.Name)] = true
+		}
+		for _, form := range info.Spec.Credentials {
+			for _, f := range form.Fields {
+				known[detect.VarName(info.ID, f.Name)] = true
+			}
+		}
+	}
+	entries, err := os.ReadDir(docsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		for _, v := range named.FindAllString(readPage(t, e.Name()), -1) {
+			if !known[v] {
+				t.Errorf("%s names %s, which no connector reads", e.Name(), v)
+			}
+		}
+	}
+}
+
+func TestDocs_PlainText(t *testing.T) {
+	entries, err := os.ReadDir(docsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		page := readPage(t, e.Name())
+		if strings.ContainsAny(page, "\u2014\u2013\t") {
+			t.Errorf("%s holds a long dash or a tab", e.Name())
+		}
+	}
+}

@@ -26,6 +26,9 @@ type ReportOptions struct {
 	Tool      schema.Tool
 	Stale     bool      // signatures past their age
 	Now       time.Time // the schema's clock
+	// Tested is the sources entry's test status. Only "live" gives live;
+	// anything else, the empty value included, gives untested.
+	Tested string
 }
 
 // Summary is what the stderr line says.
@@ -468,8 +471,17 @@ func (b *builder) report(kept []candidate, o ReportOptions, counts map[string]in
 		Observations:    obs,
 		Tool:            &tool,
 		Sources: []schema.SourceEntry{{
-			ID: connectorID, Roles: roles, Status: status, Tested: "untested",
+			ID: connectorID, Roles: roles, Status: status, Tested: testedStatus(o.Tested),
 			Observations: len(obs), Gaps: covered,
 		}},
 	}
+}
+
+// testedStatus keeps "live" and turns every other value into "untested", so
+// a source is never called tested by mistake.
+func testedStatus(s string) string {
+	if s == "live" {
+		return s
+	}
+	return "untested"
 }

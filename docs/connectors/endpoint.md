@@ -1,0 +1,56 @@
+# This machine
+
+Source id `endpoint`, the endpoint scan. Fills: found, identity, access, control. Mode: snapshot.
+
+**Untested, use at your own risk.** The endpoint scan has not had its live check on real machines yet. Its tests run on fixture folder trees. If you run it, please [send feedback](#feedback).
+
+It scans the machine it runs on for AI agents and prints one report. It makes no network call and installs nothing. It reads names and settings, never the contents of your files. For detail, see [The endpoint command](../endpoint.md).
+
+## What it reads
+
+- The device name, operating system and version, and a hashed serial number and hardware id where the system gives them. The serial number and hardware id themselves are not kept.
+- Home folders: installed applications, global packages, editor extensions, whether each product's config file exists, MCP server lists, and the settings, hooks, skills, subagents and plugins of Claude Code, and the approval and sandbox settings of Codex.
+- The name and program path of each running process. Command lines and environments are never kept.
+- The git email of each home, for the owner, from the files the signatures bundle names.
+- On Windows, the profile list and uninstall keys in the registry.
+
+## Set it up
+
+No credential is needed.
+
+| Field | Variable | Needed | What it is |
+|---|---|---|---|
+| `--machine NAME` | none | no | Device name to report. Default: the host name. |
+| `--person ADDRESS` | none | no | The person who owns the machine. |
+| `--person-domain DOMAIN` | none | no | Mail domain. Each account `dana` becomes `dana@corp.test`. |
+| `--at TIME` | none | no | Report time, RFC 3339 UTC to the second. Default: now. |
+| `--interval-seconds N` | none | no | How often the report repeats. 0 leaves it out. |
+| `--schema 1` or `2` | none | no | Report version. Default 2. |
+| `--collector NAME` | none | no | Collector name. Default `discover-endpoint`. |
+
+`--osqueryi` and `--print-pack` are accepted and ignored. A newer bundle comes with `--signatures`.
+
+## Least permissions
+
+Read access to the files it reads. A normal run reads your own home only and counts the other accounts it did not read (`other_accounts`). A run as root (Linux, macOS) or elevated on Windows (SYSTEM or an administrator prompt) reads every account's home, and the machine-wide locations. It writes nothing. It does not need more than read access, so prefer a normal run unless you need every account.
+
+## Footprint
+
+| Call | How many per run | Notes |
+|---|---|---|
+| Network requests | 0 | The endpoint scan makes none. |
+| Local programs | 0 | This build runs no helper program. |
+
+The scan stops after 5 minutes and reports what it had (`scan_deadline`). Per file it allows 16 MiB and 2 seconds; per account 256 MiB read, 200,000 entries and 16 folders deep. Links are not followed.
+
+## Audit events
+
+It calls no vendor, so no vendor audit log records it. A run as root or SYSTEM reads every account's home. A security product on the machine may notice that. Whether yours does is not verified.
+
+## What it cannot see
+
+The scan names these in the report: `skipped_link`, `skipped_special_file`, `skipped_placeholder`, `skipped_cap`, `skipped_outside`, `skipped_unparsed`, `skipped_label`, `skipped_invalid`, `read_denied.<class>`, `scan_deadline`, `other_accounts`, `lead_without_person`, `registry_unloaded`, `server_managed_policy` and `signatures_stale`. It also says which products it does not read in this release (for example browser extensions and JetBrains). Each one's meaning is in [The endpoint command](../endpoint.md). Exit code 5 means the report is printed but part of the machine was not read in full. Exit code 3 means no home could be read.
+
+## Feedback
+
+This scan keeps no interaction log, because it makes no network call. `trustabl-discover feedback endpoint` still writes a file with the source, version, system and status to `./trustabl-discover-feedback/endpoint-<date>.log` and prints a link to open an issue. Read the file before you share it. Nothing is uploaded.

@@ -67,6 +67,7 @@ func runCode(cmd *cobra.Command, now func() time.Time) error {
 	}
 	t := now().UTC().Truncate(time.Second)
 	warnIfStale(cmd.ErrOrStderr(), bundle, t)
+	info := codeScanInfo()
 
 	repos := make([]code.RepoInput, 0, len(paths))
 	for _, p := range paths {
@@ -92,6 +93,7 @@ func runCode(cmd *cobra.Command, now func() time.Time) error {
 		Signatures:  bundle.Version,
 		RunID:       hex.EncodeToString(id[:]),
 		Now:         t,
+		Tested:      info.Tested.Status(),
 	}
 	if bundle.Stale(t) {
 		meta.Gaps = []string{schema.GapSignaturesStale}
@@ -108,6 +110,7 @@ func runCode(cmd *cobra.Command, now func() time.Time) error {
 		return err
 	}
 
+	untestedNotice(cmd.ErrOrStderr(), info)
 	for _, note := range stderrNotes(res, noAnalyze) {
 		fmt.Fprintln(cmd.ErrOrStderr(), note)
 	}

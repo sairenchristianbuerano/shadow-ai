@@ -1,0 +1,68 @@
+name: Connector feedback
+description: Tell us how a source ran for you, so we can fix it and mark it tested.
+title: "Connector feedback: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for telling us how a source ran. Most sources have never run against a real account, so every report helps.
+
+        `trustabl-discover feedback ID` filled in the first three fields and wrote a file to `./trustabl-discover-feedback/` on your machine. Nothing was uploaded. The file says what each call was (method, path template, status, retries, pages, error codes and time), never headers, bodies, tokens, hosts or record ids. Read it before you paste any of it here, because this issue is public.
+  - type: input
+    id: connector
+    attributes:
+      label: Source
+      description: The source id, as `trustabl-discover sources` lists it.
+      placeholder: okta
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The version number on the first line of `trustabl-discover version`, such as 1.0.0.
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: input
+    id: status
+    attributes:
+      label: How the run ended
+      description: The status line of the feedback file.
+      placeholder: ran-with-1-retry
+    validations:
+      required: true
+  - type: dropdown
+    id: account
+    attributes:
+      label: Kind of account
+      description: Never name the company or the account.
+      options:
+        - Free
+        - Trial
+        - Developer
+        - Self-hosted
+        - Our own company account
+        - Prefer not to say
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you ran, what you expected and what you saw.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Lines from the feedback file
+      description: Paste only the lines you are happy to make public.
+      render: text
+  - type: checkboxes
+    id: check
+    attributes:
+      label: Before you submit
+      options:
+        - label: I read what I pasted. It holds no token, password, customer name or internal address.
+          required: true

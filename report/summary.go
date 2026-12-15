@@ -220,7 +220,7 @@ func Summary(w io.Writer, r *schema.Report, out Written, catalog []connector.Inf
 	}
 	if len(untested) > 0 {
 		slices.Sort(untested)
-		line("Untested (not yet run against a real account): %s", strings.Join(untested, ", "))
+		line("Untested, use at your own risk: %s (never run against a real account)", strings.Join(untested, ", "))
 	}
 
 	free := map[string]bool{}

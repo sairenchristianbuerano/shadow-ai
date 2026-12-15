@@ -3,12 +3,56 @@
 // Connectors.
 package all
 
-import "github.com/trustabl/shadow-ai/connector"
+import (
+	"github.com/trustabl/shadow-ai/connector"
+	"github.com/trustabl/shadow-ai/connectors/a2acards"
+	"github.com/trustabl/shadow-ai/connectors/agent365"
+	"github.com/trustabl/shadow-ai/connectors/agentcore"
+	"github.com/trustabl/shadow-ai/connectors/agentforce"
+	"github.com/trustabl/shadow-ai/connectors/copilotstudio"
+	"github.com/trustabl/shadow-ai/connectors/ecs"
+	"github.com/trustabl/shadow-ai/connectors/entra"
+	"github.com/trustabl/shadow-ai/connectors/fleet"
+	"github.com/trustabl/shadow-ai/connectors/google"
+	"github.com/trustabl/shadow-ai/connectors/kubernetes"
+	"github.com/trustabl/shadow-ai/connectors/m365"
+	"github.com/trustabl/shadow-ai/connectors/n8n"
+	"github.com/trustabl/shadow-ai/connectors/okta"
+	"github.com/trustabl/shadow-ai/connectors/openaifrontier"
+	"github.com/trustabl/shadow-ai/connectors/slack"
+	"github.com/trustabl/shadow-ai/repos"
+)
 
-// Connectors returns a fresh value of every built-in connector. No two calls
-// share a connector.
+// Connectors returns a fresh value of every built-in connector, in id order.
+// No two calls share a connector that holds state. Making them reads nothing
+// and calls nothing.
+//
+// The four repo connectors get no code scan here. Listing them, detecting
+// them and connecting them do not need one, and a pass of one reports that
+// no code scan is set up until the full run gives them one.
 func Connectors() []connector.Connector {
-	return []connector.Connector{}
+	r := repos.All(nil) // azure-devops, bitbucket, github, gitlab
+	return []connector.Connector{
+		a2acards.New(),       // a2a-cards
+		agent365.New(),       // agent-365
+		agentforce.New(),     // agentforce
+		r[0],                 // azure-devops
+		agentcore.New(),      // bedrock-agentcore
+		r[1],                 // bitbucket
+		ecs.New(),            // cloud-ecs
+		kubernetes.New(),     // cluster-kubernetes
+		copilotstudio.New(),  // copilot-studio
+		entra.New(),          // entra
+		fleet.New(),          // fleet
+		r[2],                 // github
+		r[3],                 // gitlab
+		google.New(),         // google-workspace
+		m365.New(),           // m365
+		n8n.New(),            // n8n
+		okta.New(),           // okta
+		openaifrontier.New(), // openai-frontier
+		slack.New(),          // slack
+	}
 }
 
 // Registry builds the registry of every built-in connector.
