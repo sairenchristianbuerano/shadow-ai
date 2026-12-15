@@ -18,7 +18,8 @@ const Version1 = "1"
 // The kinds of observation. A lead is a sighting tied to a person that is not
 // an agent record: a desktop client for a personal agent, until an identity or
 // SaaS signal shows that agent reaching company tools (a lead is
-// not an agent record). A lead is stored and makes no agent.
+// not an agent record). A lead is stored and makes no agent. In version 2 a
+// lead may also name a repo that may hold an agent, with no person yet.
 const (
 	KindAgent = "agent"
 	KindLead  = "lead"
@@ -145,7 +146,7 @@ type Observation struct {
 	Confidence int      `json:"confidence"`
 	Evidence   Evidence `json:"evidence"`
 	// Person is the address of the person it is tied to, if any. Required on a
-	// lead.
+	// lead, except a version 2 lead for a candidate repo.
 	Person string `json:"person,omitempty"`
 	// Connector, Role, Keys and Attributes are schema version 2's. Connector is
 	// the connector that produced the observation and Role what it is for: one

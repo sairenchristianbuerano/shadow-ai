@@ -112,6 +112,38 @@ func TestV1Form_LeavesOutWhatCannotFit(t *testing.T) {
 	requireLen(t, out.Observations, 1)
 }
 
+// A lead for a candidate repo may go without a person in version 2. Version 1
+// needs the person, so the v1 form leaves the lead out and counts it.
+func TestV1Form_LeavesOutACandidateRepoLeadWithoutPerson(t *testing.T) {
+	lead := Observation{
+		SchemaVersion: Version2, Kind: KindLead, Collector: "endpoint-osquery", Connector: "code", Role: RoleFound,
+		Source: "repo:github.com/acme/agents", ObservedAt: "2026-11-09T02:14:00Z",
+		Layer: 1, AgentType: "code_agent", Name: "github.com/acme/agents",
+		Fingerprint: "repo:github.com/acme/agents:pyproject.toml", Confidence: 50,
+		Evidence: Evidence{"kind": "repo_file", "path": "pyproject.toml"},
+		Keys:     []string{"repo:github.com/acme/agents"},
+	}
+	agent := agentFor("device:lp-0142", "process:claude", "", npmEvidence())
+	agent.Keys = []string{"process-name:claude"}
+	r := inMemoryReport("", lead, agent)
+
+	raw, err := r.Canonical()
+	requireNoError(t, err)
+	_, refusedV2 := ParseReport(raw, testNow)
+	requireEmpty(t, refusedV2)
+
+	out, refused := V1Form(r, testNow)
+	assertEqual(t, []Refusal{{Index: 0, Field: "person", Reason: ReasonLeadPerson}}, refused)
+	requireLen(t, out.Observations, 1)
+	assertEqual(t, KindAgent, out.Observations[0].Kind)
+
+	lead.Person = "dana@corp.test"
+	out, refused = V1Form(inMemoryReport("", lead), testNow)
+	requireEmpty(t, refused)
+	requireLen(t, out.Observations, 1)
+	assertEqual(t, "dana@corp.test", out.Observations[0].Person)
+}
+
 func TestV1Form_NoAgentObservations(t *testing.T) {
 	set, err := GoldenSet(Version2)
 	requireNoError(t, err)
