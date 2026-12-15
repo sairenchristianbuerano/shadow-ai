@@ -183,3 +183,53 @@ func (r *repoFS) read(rel string, max int64) ([]byte, bool) {
 	r.bytes += int64(len(data))
 	return data, true
 }
+
+// readHead returns the first max bytes of a regular file. Unlike read it never
+// refuses a file for its size; the bytes returned count against the total.
+func (r *repoFS) readHead(rel string, max int64) ([]byte, bool) {
+	if r.pastDeadline() {
+		return nil, false
+	}
+	if filepath.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, "../") {
+		r.g.add(schema.GapSkippedSpecialFile)
+		return nil, false
+	}
+	full := filepath.Join(r.root, filepath.FromSlash(rel))
+	info, err := os.Lstat(full)
+	if err != nil {
+		if errors.Is(err, fs.ErrPermission) {
+			r.g.add(schema.GapReadDenied("repo"))
+		}
+		return nil, false
+	}
+	if !info.Mode().IsRegular() {
+		r.g.add(schema.GapSkippedSpecialFile)
+		return nil, false
+	}
+	want := info.Size()
+	if want > max {
+		want = max
+	}
+	if r.limits.MaxTotalBytes > 0 && r.bytes+want > r.limits.MaxTotalBytes {
+		r.g.add(schema.GapSkippedCap)
+		return nil, false
+	}
+	f, err := os.Open(full)
+	if err != nil {
+		if errors.Is(err, fs.ErrPermission) {
+			r.g.add(schema.GapReadDenied("repo"))
+		}
+		return nil, false
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, max))
+	if err != nil {
+		return nil, false
+	}
+	if r.limits.MaxTotalBytes > 0 && r.bytes+int64(len(data)) > r.limits.MaxTotalBytes {
+		r.g.add(schema.GapSkippedCap)
+		return nil, false
+	}
+	r.bytes += int64(len(data))
+	return data, true
+}
