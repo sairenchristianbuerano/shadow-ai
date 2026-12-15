@@ -151,7 +151,8 @@ func TestSync_ReportsTheClustersAgents(t *testing.T) {
 			t.Errorf("%s is reported but carries no sign", w)
 		}
 	}
-	if !hasGap(out, workloads.GapImageLabelsUnread) {
+	// No registry is named: no label is read and none is unread.
+	if hasGap(out, workloads.GapImageLabelsUnread) {
 		t.Errorf("gaps = %v", gapNames(out))
 	}
 	if out.Read < 2 {
@@ -321,7 +322,7 @@ func TestRunner_ReadsTheCluster(t *testing.T) {
 		t.Fatalf("run = %d results, %v", len(results), err)
 	}
 	res := results[0]
-	if res.Status != connector.StatusPartial || res.Output == nil || len(res.Output.Observations) != 3 {
+	if res.Status != connector.StatusUsed || res.Output == nil || len(res.Output.Observations) != 3 {
 		t.Fatalf("status = %s, problem = %v, output = %+v", res.Status, res.Problem, res.Output)
 	}
 	connectortest.Check(t, kubernetes.New().Info(), res.Output)
@@ -373,5 +374,53 @@ func TestRunner_EmptyClusterIsUsed(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("gaps = %+v, want the always-named gap", res.Gaps)
+	}
+}
+
+// With a registry named, an image outside it is met: its labels are unread.
+func TestSync_AnImageOutsideTheNamedRegistriesIsAGap(t *testing.T) {
+	reg := kubetest.NewRegistry("acme/web", map[string]string{})
+	defer reg.Close()
+	s := kubetest.NewServer(kubetest.Sample())
+	defer s.Close()
+	settings := explicit(t, s)
+	settings["registries"] = "http://" + reg.Host()
+	out := mustSync(t, settings, nil)
+	if !hasGap(out, workloads.GapImageLabelsUnread) {
+		t.Errorf("gaps = %v", gapNames(out))
+	}
+}
+
+// A server that keeps giving the same continue token ends the listing as the
+// page cap does: incomplete, with the limit_reached reason.
+func TestSync_ARepeatedContinueTokenEndsTheListing(t *testing.T) {
+	f := kubetest.Sample()
+	f.PageSize = 2
+	f.RepeatContinue = true
+	s := kubetest.NewServer(f)
+	defer s.Close()
+	out := mustSync(t, explicit(t, s), nil)
+	found := false
+	for _, g := range out.Gaps {
+		found = found || g.Name == kubernetes.GapPods && g.Reason == connector.CodeLimitReached
+	}
+	if !found {
+		t.Errorf("gaps = %+v, want %s with %s", out.Gaps, kubernetes.GapPods, connector.CodeLimitReached)
+	}
+}
+
+// A token file that is a directory (not a regular file) is refused before it is
+// opened.
+func TestSync_ANonRegularTokenFileIsRefused(t *testing.T) {
+	s := kubetest.NewServer(kubetest.Sample())
+	defer s.Close()
+	settings := explicit(t, s)
+	settings["token_file"] = t.TempDir()
+	_, err := sync(t, settings, nil)
+	if err == nil {
+		t.Fatal("a directory was taken as a token file")
+	}
+	if code := problemCode(t, err); code != connector.CodeNotConnected {
+		t.Errorf("code = %s", code)
 	}
 }

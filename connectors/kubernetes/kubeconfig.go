@@ -32,7 +32,17 @@ func refuse(format string, args ...any) error {
 }
 
 // readCapped reads a regular file of at most maxFile bytes.
+//
+// The path is checked before it is opened (a link is followed): opening a FIFO
+// blocks until something writes to it, so a pass could hang.
 func readCapped(path string) ([]byte, error) {
+	pre, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !pre.Mode().IsRegular() {
+		return nil, errors.New("not a regular file")
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err

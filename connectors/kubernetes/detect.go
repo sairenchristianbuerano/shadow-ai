@@ -86,7 +86,8 @@ func inCluster(env connector.Env) connector.Availability {
 	if host == "" || port == "" {
 		return connector.Availability{}
 	}
-	// The files are checked for existence only: nothing read is kept.
+	// Env offers no stat, only a read, so each file is read and the content is
+	// dropped at once (not held, not logged): it is checked for existence only.
 	if _, err := env.ReadFile(inClusterToken); err != nil {
 		return connector.Availability{}
 	}

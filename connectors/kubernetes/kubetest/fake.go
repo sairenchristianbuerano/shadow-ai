@@ -57,6 +57,9 @@ type Fixture struct {
 	// RefuseJobs answers the job list with 403, as for an account that may not
 	// list jobs.
 	RefuseJobs bool
+	// RepeatContinue makes every list answer with the same continue token
+	// forever.
+	RepeatContinue bool
 }
 
 // Sample is the recording.
@@ -212,7 +215,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	end := min(offset+size, len(all))
 	meta := map[string]any{"resourceVersion": "1000"}
-	if end < len(all) {
+	if s.fixture.RepeatContinue {
+		meta["continue"] = "page-0"
+	} else if end < len(all) {
 		meta["continue"] = "page-" + strconv.Itoa(end)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"kind": kind, "apiVersion": "v1", "metadata": meta, "items": all[offset:end]})

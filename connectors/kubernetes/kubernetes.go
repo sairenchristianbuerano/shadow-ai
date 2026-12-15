@@ -81,6 +81,7 @@ func (*Connector) Info() connector.Info {
 			Requirements: []string{
 				"A cluster's API server this machine can reach",
 				"Either api_url with token_file (and ca_file for a private authority), or kubeconfig with an optional context",
+				"Image labels are read only from the registries named in the registries setting; with none named, none are read",
 			},
 			Permissions: []string{
 				"An account that may list pods in every namespace, and jobs if cron jobs should be named, and nothing else",
@@ -171,6 +172,7 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 	if err != nil {
 		return nil, refuse("the registries setting names a registry that cannot be read")
 	}
+	labels := len(in.List("registries")) > 0
 	repos := map[string]bool{}
 	if in.Run != nil {
 		for _, r := range in.Run.ReposWithAgents() {
@@ -262,8 +264,12 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 					signs.ProviderKey = signs.ProviderKey || workloads.ProviderKey(e.Name)
 				}
 			}
+			// Labels are read only from the registries the setting names: with
+			// none named, nothing is read and nothing is unread. The gap is for
+			// an image outside the named registries, or a read that failed.
 			source := ""
 			switch {
+			case !labels:
 			case !images.Allowed(ref):
 				out.AddGap(workloads.GapImageLabelsUnread, connector.CodeNotVisible)
 			case !time.Now().Before(labelsUntil):
@@ -339,6 +345,7 @@ func nameOf(workload string) string {
 // expected stops the listing.
 func list(ctx context.Context, client *connector.Client, base *url.URL, bearer, path string, each func(json.RawMessage) error) (bool, error) {
 	next := ""
+	tokens := map[string]bool{}
 	for range maxPages {
 		u := *base
 		u.Path = base.Path + path
@@ -368,6 +375,10 @@ func list(ctx context.Context, client *connector.Client, base *url.URL, bearer, 
 		if page.Metadata.Continue == "" {
 			return true, nil
 		}
+		if tokens[page.Metadata.Continue] {
+			return false, nil // a token seen before: the listing would never end
+		}
+		tokens[page.Metadata.Continue] = true
 		next = page.Metadata.Continue
 	}
 	return false, nil
