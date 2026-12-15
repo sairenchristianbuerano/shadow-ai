@@ -187,10 +187,12 @@ func pfPomNames(data []byte) []string {
 }
 
 // markers returns the repo-relative path patterns that say a repo holds agent
-// files, sorted and distinct. A nil bundle gives only the fixed list.
+// files, sorted and distinct: a few fixed folders and agent cards, plus every
+// project and local path the bundle holds. A nil bundle gives only the fixed
+// list.
 func markers(b *signatures.Bundle) []string {
 	set := map[string]bool{
-		".claude": true, ".codex": true, ".gemini": true, ".mcp.json": true,
+		".claude": true, ".codex": true, ".gemini": true,
 		".well-known/agent.json": true, ".well-known/agent-card.json": true,
 		"agent-card.json": true,
 	}
@@ -297,15 +299,16 @@ func prefilter(ctx context.Context, paths []string, complete bool, read func(ctx
 	if m, ok := hasMarker(paths, markers(b)); ok {
 		return verdict{true, "marker:" + m}, nil
 	}
+	if b == nil {
+		// Without the bundle most markers and every framework are unknown.
+		return verdict{true, "nobundle"}, nil
+	}
 	if !complete {
 		return verdict{true, "cut"}, nil
 	}
 	manifests := pickManifests(paths)
 	if len(manifests) == 0 {
 		return verdict{false, "none"}, nil
-	}
-	if b == nil {
-		return verdict{true, "nobundle"}, nil
 	}
 	if len(manifests) > maxManifests {
 		return verdict{true, "many"}, nil

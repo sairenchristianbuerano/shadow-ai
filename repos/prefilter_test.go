@@ -206,6 +206,9 @@ func TestPrefilter(t *testing.T) {
 		{"plain", []string{"requirements.txt"}, true, map[string]string{"requirements.txt": "requests\n"}, b, verdict{false, "none"}, 1},
 		{"unread", []string{"requirements.txt"}, true, nil, b, verdict{true, "unread"}, 1},
 		{"nobundle", []string{"requirements.txt"}, true, nil, nil, verdict{true, "nobundle"}, 0},
+		{"nobundle bundle marker", []string{".mcp.json"}, true, nil, nil, verdict{true, "nobundle"}, 0},
+		{"nobundle cut", []string{"README.md"}, false, nil, nil, verdict{true, "nobundle"}, 0},
+		{"nobundle fixed marker", []string{".claude/agents/a.md"}, true, nil, nil, verdict{true, "marker:.claude"}, 0},
 		{"nothing", []string{"README.md"}, true, nil, b, verdict{false, "none"}, 0},
 	}
 	for _, c := range cases {
