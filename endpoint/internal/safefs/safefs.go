@@ -67,12 +67,20 @@ var (
 )
 
 // The OS calls that can block sit behind these variables, so a test can swap
-// in one that blocks on a chosen path.
+// in one that blocks on a chosen path. Read them before run starts its
+// goroutine: a call left running after a timeout must never read a variable
+// that a test is putting back.
 var (
 	lstat        = os.Lstat
 	openFileHook = openFile
 	openDirHook  = openDir
 )
+
+// lstatCall reads lstat now and returns the call for run to make.
+func lstatCall(p string) func() (os.FileInfo, error) {
+	f := lstat
+	return func() (os.FileInfo, error) { return f(p) }
+}
 
 // Entry describes one directory entry. A link is never followed.
 type Entry struct {
@@ -263,7 +271,7 @@ func (r *Reader) prepare(p, class string) (string, mpath, error) {
 	}
 	for k := first; k < len(m.segs); k++ {
 		rp := realPath(r.root, m.prefix(k))
-		fi, err := run(r, m, func() (os.FileInfo, error) { return lstat(rp) }, nil)
+		fi, err := run(r, m, lstatCall(rp), nil)
 		if err != nil {
 			return "", mpath{}, r.fail(err, class)
 		}
@@ -302,8 +310,9 @@ func (r *Reader) read(p, class string, head int64) ([]byte, error) {
 	if remaining <= 0 {
 		return nil, r.skipCap()
 	}
+	hook := openFileHook
 	op, err := run(r, m, func() (opened, error) {
-		f, size, err := openFileHook(real)
+		f, size, err := hook(real)
 		return opened{f, size}, err
 	}, func(o opened) {
 		if o.f != nil {
@@ -516,7 +525,7 @@ func (r *Reader) ReadDir(p, class string) ([]Entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	fi, err := run(r, m, func() (os.FileInfo, error) { return lstat(real) }, nil)
+	fi, err := run(r, m, lstatCall(real), nil)
 	if err != nil {
 		return nil, r.fail(err, class)
 	}
@@ -537,8 +546,9 @@ func (r *Reader) ReadDir(p, class string) ([]Entry, error) {
 		out    []Entry
 		capped bool
 	}
+	hook := openDirHook
 	ls, err := run(r, m, func() (listing, error) {
-		f, err := openDirHook(real)
+		f, err := hook(real)
 		if err != nil {
 			return listing{}, err
 		}
@@ -586,7 +596,7 @@ func (r *Reader) Stat(p string) (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
-	fi, err := run(r, m, func() (os.FileInfo, error) { return lstat(real) }, nil)
+	fi, err := run(r, m, lstatCall(real), nil)
 	if err != nil {
 		return Entry{}, r.fail(err, "stat")
 	}
