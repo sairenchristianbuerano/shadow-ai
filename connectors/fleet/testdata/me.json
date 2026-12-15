@@ -1,0 +1,21 @@
+{
+  "token": "fleet-test-token",
+  "exchanges": [
+    {
+      "method": "GET",
+      "path": "/api/v1/fleet/me",
+      "status": 200,
+      "body": {
+        "user": {
+          "id": 3,
+          "name": "Discover reader",
+          "email": "reader@corp.test",
+          "global_role": "observer",
+          "api_only": true,
+          "teams": []
+        },
+        "available_teams": []
+      }
+    }
+  ]
+}

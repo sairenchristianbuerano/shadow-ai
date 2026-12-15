@@ -21,11 +21,6 @@ const (
 // New returns the Fleet connector.
 func New() connector.Connector { return fleetConnector{} }
 
-// Detect finds nothing yet.
-func (fleetConnector) Detect(ctx context.Context, env connector.Env) (connector.Availability, error) {
-	return connector.Availability{}, nil
-}
-
 // Sync reads the host list page by page and maps each host. Only a failure on
 // the first page is an error. A later failure is a gap and the pass keeps what
 // it has.

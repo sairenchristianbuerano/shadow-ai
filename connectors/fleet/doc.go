@@ -18,5 +18,10 @@
 // Fleet's own host id. A serial or UUID that is empty, a known placeholder or
 // all F is left out, so two machines never meet through a value they share.
 //
+// Detect reads fleetctl's config file (~/.fleet/config), context default, for a
+// Fleet address and API token, and checks the token with /api/v1/fleet/me. The
+// rootca and tls-skip-verify settings are not used, and certificate checks are
+// never skipped.
+//
 // The connector is untested until it has run against a self-hosted Fleet.
 package fleet
