@@ -66,6 +66,7 @@ func newRootWith(now func() time.Time, d deps) *cobra.Command {
 	root.AddCommand(newCodeCommand(now))
 	root.AddCommand(newEndpointCommand(now))
 	root.AddCommand(newSourcesCommand(d))
+	root.AddCommand(newFeedbackCommand(now, d))
 	return root
 }
 
