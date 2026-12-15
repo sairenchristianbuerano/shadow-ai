@@ -95,8 +95,6 @@ func Sample() Fixture {
 						"name": "Greeting", "schemaname": "cr5e3_hrHelper.topic.Greeting", "content": topicYAML},
 					{"botcomponentid": "c0000001-0000-4000-8000-000000000008", "_parentbotid_value": SampleExpenseDraft, "componenttype": 9,
 						"name": "Submit expense", "schemaname": "cr5e3_expenseAgent.action.Submit", "content": flowToolYAML},
-					{"botcomponentid": "c0000001-0000-4000-8000-000000000009", "_parentbotid_value": SampleHRHelper, "componenttype": 9,
-						"name": "Broken", "schemaname": "cr5e3_hrHelper.action.Broken", "content": "kind: [not, yaml"},
 				},
 				ConnectionReferences: []map[string]any{
 					{"connectionreferencelogicalname": "cr5e3_sharedoffice365_abc12", "connectorid": "/providers/Microsoft.PowerApps/apis/shared_office365"},

@@ -23,6 +23,7 @@ import (
 	"log/slog"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -58,6 +59,15 @@ const (
 	// Its agents keep their records, and what the inventory says of them
 	// stands.
 	GapDataverseUnreadable = "dataverse-unreadable"
+	// GapComponentsUnreadable: an agent's component could not be read (its YAML
+	// is outside the subset the connector reads, or a tool has no usable name),
+	// so a tool or knowledge source of that agent may be missing. An agent with
+	// such a component keeps the tools the inventory named.
+	GapComponentsUnreadable = "components-unreadable"
+	// GapInventoryUnread: the inventory could not be read on this pass, and
+	// Dataverse was read in its place, so agents Dataverse does not hold are
+	// missing.
+	GapInventoryUnread = "inventory-unread"
 )
 
 // Fixed parts of every observation.
@@ -165,8 +175,8 @@ func checkDataverseItem(item string) string {
 }
 
 // tally counts what a pass read: one for each listing read in full, plus one
-// for each record, kept or not.
-type tally struct{ listings, records int }
+// for each record, kept or not. It also counts the components it could not read.
+type tally struct{ listings, records, unreadable int }
 
 func (t *tally) read() int { return t.listings + t.records }
 
@@ -237,15 +247,32 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 	}
 
 	out := &connector.Output{}
+	if secret == "" && len(dataverse) > 0 {
+		out.AddGap(GapEnvironmentsWithoutDataverse, connector.CodeNotVisible)
+	}
 	agents := map[string]*agent{}
 	key := func(env, bot string) string { return strings.ToLower(env) + "/" + strings.ToLower(bot) }
 
 	inventoryEnvironments := map[string]bool{}
+	var inventoryErr error
+	var rows []inventoryRow
 	if inv != nil {
-		rows, err := inv.agents(ctx)
-		if err != nil {
-			return nil, err
+		rows, inventoryErr = inv.agents(ctx)
+		if inventoryErr != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			// With Dataverse to read, a refused or failed inventory is a gap and
+			// the pass goes on; with nothing else to read it has failed.
+			if len(readers) == 0 {
+				return nil, inventoryErr
+			}
+			log.Warn("copilot studio: the inventory could not be read", "code", connector.ProblemOf(inventoryErr).Code)
+			out.AddGap(GapInventoryUnread, platform.GapReason(inventoryErr))
 		}
+	}
+	inventoryRead := inv != nil && inventoryErr == nil
+	if inventoryRead {
 		out.Lag = InventoryLag
 		for _, row := range rows {
 			env, bot := strings.ToLower(row.Properties.EnvironmentID), strings.ToLower(row.botID())
@@ -278,7 +305,7 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 			}
 			agents[key(env, bot)] = a
 		}
-	} else {
+	} else if inv == nil {
 		out.AddGap(GapUnlistedEnvironments, connector.CodeNotVisible)
 	}
 
@@ -314,7 +341,10 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 		}
 	}
 	if unreadable > 0 {
-		if inv == nil && unreadable == len(environments) {
+		if !inventoryRead && unreadable == len(environments) {
+			if inventoryErr != nil {
+				return nil, inventoryErr
+			}
 			return nil, lastErr
 		}
 		out.AddGap(GapDataverseUnreadable, platform.GapReason(firstErr))
@@ -340,7 +370,13 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 	if leftOut > 0 {
 		out.AddGap(connector.GapValuesLeftOut, connector.CodeValuesLeftOut)
 	}
+	if counts.unreadable > 0 {
+		out.AddGap(GapComponentsUnreadable, connector.CodePartial)
+	}
 	out.Read = counts.read()
+	if out.Read == 0 && inventoryErr != nil {
+		return nil, inventoryErr
+	}
 	log.Info("copilot studio read", "agents", len(out.Observations), "read", out.Read, "gaps", len(out.Gaps))
 	return out, nil
 }
@@ -383,9 +419,18 @@ func readDataverse(ctx context.Context, dv *dataverseClient, env string, agents 
 		if a.schemaName == "" {
 			a.schemaName = b.SchemaName
 		}
-		a.tools = nil
+		// Dataverse's tool names replace the inventory's operation ids, unless a
+		// component of this agent could not be read: then the tools it has stay
+		// and what Dataverse read is added to them.
+		unread := false
 		for _, p := range byBot[bot] {
-			if p.tool != "" {
+			unread = unread || p.unreadable
+		}
+		if !unread {
+			a.tools = nil
+		}
+		for _, p := range byBot[bot] {
+			if p.tool != "" && (!unread || !slices.Contains(a.tools, p.tool)) {
 				a.tools = append(a.tools, p.tool)
 			}
 			if conn := refs[p.connRef]; conn != "" {

@@ -84,21 +84,35 @@ func sub(m map[string]any, key string) map[string]any {
 	return s
 }
 
+// partState says how reading one component went.
+type partState int
+
+const (
+	// partSkipped is a component of a kind the connector does not read.
+	partSkipped partState = iota
+	// partRead is a tool, a child agent or a knowledge source, read.
+	partRead
+	// partUnreadable is a component that should be read but cannot be: its YAML
+	// is outside the subset, or a tool or source has no usable name.
+	partUnreadable
+)
+
 // parseComponent reads a component's YAML. Content that is not YAML is an
-// unread component, not a failed read: one broken part does not cost the agent
-// its record.
-func parseComponent(content string) (componentYAML, bool) {
+// unreadable component, not a failed read: one broken part does not cost the
+// agent its record, but the pass names the gap. Empty content, and a kind the
+// connector does not read, are skipped.
+func parseComponent(content string) (componentYAML, partState) {
 	var c componentYAML
 	if strings.TrimSpace(content) == "" {
-		return c, false
+		return c, partSkipped
 	}
 	doc, err := yamlite.Parse([]byte(content))
 	if err != nil {
-		return c, false
+		return c, partUnreadable
 	}
 	root, ok := doc.(map[string]any)
 	if !ok {
-		return c, false
+		return c, partUnreadable
 	}
 	c.Kind = field(root, "kind")
 	c.DisplayName = field(root, "displayName")
@@ -106,39 +120,54 @@ func parseComponent(content string) (componentYAML, bool) {
 	c.ConnectionReference = field(sub(root, "action"), "connectionReference")
 	c.SourceKind = field(sub(root, "source"), "kind")
 	c.SourceSite = field(sub(root, "source"), "site")
-	return c, c.Kind != ""
+	if c.Kind == "" {
+		return c, partSkipped
+	}
+	return c, partRead
 }
 
 // part is what the inventory keeps of one component: the agent it belongs to
-// and what it adds, and nothing else of its content.
+// and what it adds, and nothing else of its content. An unreadable part keeps
+// only its agent, so the agent's tools are not taken for complete.
 type part struct {
-	botID     string
-	tool      string
-	connRef   string
-	knowledge string
+	botID      string
+	tool       string
+	connRef    string
+	knowledge  string
+	unreadable bool
 }
 
-// partOf reads one component down to what the inventory keeps, or nothing.
-func partOf(comp dvComponent) (part, bool) {
+// partOf reads one component down to what the inventory keeps, and says
+// whether it was read, skipped or unreadable.
+func partOf(comp dvComponent) (part, partState) {
 	p := part{botID: strings.ToLower(comp.ParentBotID)}
 	if comp.ComponentType == componentFileAttachment {
 		p.knowledge = "files"
-		return p, true
+		return p, partRead
 	}
-	y, ok := parseComponent(comp.Content)
-	if !ok {
-		return p, false
+	y, state := parseComponent(comp.Content)
+	if state != partRead {
+		p.unreadable = state == partUnreadable
+		return p, state
 	}
 	switch y.Kind {
 	case "TaskDialog", "AgentDialog":
 		p.tool = firstNonEmpty(y.ModelDisplayName, y.DisplayName, comp.Name, comp.SchemaName)
+		if p.tool == "" {
+			p.unreadable = true
+			return p, partUnreadable
+		}
 		p.connRef = strings.ToLower(y.ConnectionReference)
-		return p, p.tool != ""
+		return p, partRead
 	case "KnowledgeSourceConfiguration":
+		if strings.TrimSpace(y.SourceKind) == "" && strings.TrimSpace(y.SourceSite) == "" {
+			p.unreadable = true
+			return p, partUnreadable
+		}
 		p.knowledge = knowledgeOf(y.SourceKind, y.SourceSite)
-		return p, true
+		return p, partRead
 	}
-	return p, false
+	return p, partSkipped
 }
 
 // dataverseClient reads one environment's Dataverse.
@@ -169,6 +198,7 @@ func each[T any](ctx context.Context, c *dataverseClient, table string, query ur
 	u.RawQuery = strings.ReplaceAll(query.Encode(), "+", "%20")
 	target := u.String()
 	template := dataverseAPIPath + "/" + table
+	seen := map[string]bool{target: true}
 	for page := 0; page < maxDataversePages; page++ {
 		token, err := c.token.Token(ctx)
 		if err != nil {
@@ -195,6 +225,10 @@ func each[T any](ctx context.Context, c *dataverseClient, table string, query ur
 		if !connector.SameOrigin(c.base.String(), res.NextLink) {
 			return connector.Problemf(connector.CodeProviderError, "%s: the next page is not on the environment's host", table)
 		}
+		if seen[res.NextLink] {
+			return connector.Problemf(connector.CodeProviderError, "%s: the next page repeats an earlier one", table)
+		}
+		seen[res.NextLink] = true
 		target = res.NextLink
 	}
 	return connector.Problemf(connector.CodeProviderError, "%s: more pages than one read takes", table)
@@ -211,7 +245,8 @@ func (c *dataverseClient) bots(ctx context.Context) ([]dvBot, error) {
 }
 
 // parts lists what the inventory keeps of every agent's components, but those
-// deleted, reading each page's YAML and keeping none of it.
+// deleted, reading each page's YAML and keeping none of it. A component that
+// cannot be read is kept as an unreadable part of its agent and counted.
 func (c *dataverseClient) parts(ctx context.Context) ([]part, error) {
 	var out []part
 	err := each(ctx, c, "botcomponents", url.Values{
@@ -219,7 +254,11 @@ func (c *dataverseClient) parts(ctx context.Context) ([]part, error) {
 		"$filter": {"statecode eq 0 and componentstate eq 0"},
 	}, func(rows []dvComponent) {
 		for _, comp := range rows {
-			if p, ok := partOf(comp); ok {
+			switch p, state := partOf(comp); state {
+			case partRead:
+				out = append(out, p)
+			case partUnreadable:
+				c.tally.unreadable++
 				out = append(out, p)
 			}
 		}

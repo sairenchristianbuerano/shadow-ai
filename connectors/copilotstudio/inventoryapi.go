@@ -99,7 +99,7 @@ type inventoryClient struct {
 }
 
 // errTooManyPages is a read the client stopped rather than run on without end.
-var errTooManyPages = errors.New("the inventory has more pages than one read takes")
+var errTooManyPages = errors.New("the inventory has more pages than one read takes, or repeats a page")
 
 // agents lists every Copilot Studio agent the inventory holds.
 func (c *inventoryClient) agents(ctx context.Context) ([]inventoryRow, error) {
@@ -117,6 +117,7 @@ func (c *inventoryClient) agents(ctx context.Context) ([]inventoryRow, error) {
 		Options: queryOptions{Top: inventoryPageSize},
 	}
 	var rows []inventoryRow
+	seen := map[string]bool{}
 	for page := 0; page < maxInventoryPages; page++ {
 		token, err := c.token.Token(ctx)
 		if err != nil {
@@ -145,6 +146,10 @@ func (c *inventoryClient) agents(ctx context.Context) ([]inventoryRow, error) {
 			c.tally.listings++
 			return rows, nil
 		}
+		if seen[res.SkipToken] {
+			return nil, errTooManyPages
+		}
+		seen[res.SkipToken] = true
 		q.Options.SkipToken = res.SkipToken
 	}
 	return nil, errTooManyPages

@@ -280,7 +280,156 @@ func TestSync_MalformedComponentsAreUnread(t *testing.T) {
 	defer s.Close()
 	out := collect(t, inputFor(s, true, true))
 	hr := byFingerprint(out)[fingerprint(cst.SampleDefaultEnvironment, cst.SampleHRHelper)].Evidence
-	equal(t, "hr tools", hr["tools"], []string{"GitHub", "Send an email (V2)"})
+	// A component that cannot be read keeps the inventory's tools for the agent
+	// and adds what Dataverse could read.
+	equal(t, "hr tools", hr["tools"], []string{"GitHub", "Send an email (V2)", "shared_office365/SendEmailV2"})
+	if gapReason(out, "components-unreadable") != connector.CodePartial {
+		t.Errorf("gaps %v", out.Gaps)
+	}
+}
+
+// Every component of a healthy tenant is read, so no gap names components.
+func TestSync_ReadableComponentsRaiseNoGap(t *testing.T) {
+	s := cst.NewServer(cst.Sample())
+	defer s.Close()
+	out := collect(t, inputFor(s, true, true))
+	if gapReason(out, "components-unreadable") != "" {
+		t.Errorf("gaps %v", out.Gaps)
+	}
+}
+
+// A tool or source with no usable name is unreadable, and a kind the connector
+// does not read is not.
+func TestSync_NamelessToolsAreUnreadableAndOtherKindsAreNot(t *testing.T) {
+	for name, tc := range map[string]struct {
+		content string
+		gap     bool
+	}{
+		"nameless tool":      {"kind: TaskDialog\n", true},
+		"nameless agent":     {"kind: AgentDialog\n", true},
+		"nameless knowledge": {"kind: KnowledgeSourceConfiguration\nsource: {}\n", true},
+		"topic":              {"kind: AdaptiveDialog\n", false},
+		"empty":              {"", false},
+	} {
+		f := cst.Sample()
+		env := f.Environments[cst.SampleDefaultEnvironment]
+		env.Components = append(env.Components, map[string]any{
+			"botcomponentid": "c0000002-0000-4000-8000-000000000099", "_parentbotid_value": cst.SampleHRHelper,
+			"componenttype": 9, "name": "", "schemaname": "", "content": tc.content,
+		})
+		f.Environments[cst.SampleDefaultEnvironment] = env
+		s := cst.NewServer(f)
+		out := collect(t, inputFor(s, true, true))
+		s.Close()
+		if got := gapReason(out, "components-unreadable") != ""; got != tc.gap {
+			t.Errorf("%s: gap %v, want %v (gaps %v)", name, got, tc.gap, out.Gaps)
+		}
+	}
+}
+
+// repeating serves the fake, but answers a request that match picks with a
+// page whose next link (or skip token) is the page itself.
+func repeating(inner http.Handler, match func(*http.Request) bool, body func(*http.Request) string) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if match(r) {
+			_, _ = w.Write([]byte(body(r)))
+			return
+		}
+		inner.ServeHTTP(w, r)
+	}))
+}
+
+// A Dataverse that repeats its next link is stopped on the repeat, as the page
+// cap stops it: the environment is a gap, not 2000 requests.
+func TestSync_ARepeatedDataverseNextLinkStops(t *testing.T) {
+	var hits int
+	srv := repeating(cst.Handler(cst.Sample()),
+		func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/botcomponents") },
+		func(r *http.Request) string {
+			hits++
+			return `{"value":[],"@odata.nextLink":"http://` + r.Host + r.URL.RequestURI() + `"}`
+		})
+	defer srv.Close()
+	fake := cst.NewServer(cst.Sample())
+	defer fake.Close()
+	in := inputFor(fake, true, true)
+	in.Settings["dataverse"] = cst.SampleDefaultEnvironment + "=" + srv.URL + "/dv/" + cst.SampleDefaultEnvironment
+	in.Endpoints = map[string]string{"login": srv.URL, "inventory": srv.URL}
+	out := collect(t, in)
+	if gapReason(out, "dataverse-unreadable") != connector.CodeProviderError {
+		t.Errorf("gaps %v", out.Gaps)
+	}
+	if hits > 3 {
+		t.Errorf("%d requests for a repeated link", hits)
+	}
+}
+
+// An inventory that repeats its skip token is stopped on the repeat.
+func TestSync_ARepeatedInventorySkipTokenStops(t *testing.T) {
+	var hits int
+	srv := repeating(cst.Handler(cst.Sample()),
+		func(r *http.Request) bool { return r.URL.Path == "/resourcequery/resources/query" },
+		func(r *http.Request) string {
+			hits++
+			return `{"data":[],"skipToken":"same"}`
+		})
+	defer srv.Close()
+	fake := cst.NewServer(cst.Sample())
+	defer fake.Close()
+	in := inputFor(fake, true, false)
+	in.Endpoints = map[string]string{"login": srv.URL, "inventory": srv.URL}
+	_, err := sync(t, in)
+	if p := problemOf(t, err); p.Code != connector.CodeProviderError {
+		t.Errorf("problem %+v", p)
+	}
+	if hits > 3 {
+		t.Errorf("%d requests for a repeated token", hits)
+	}
+}
+
+// A refused inventory beside readable Dataverse environments is a gap, and the
+// pass goes on to read Dataverse.
+func TestSync_ARefusedInventoryIsAGapWhenDataverseReads(t *testing.T) {
+	s := cst.NewServer(cst.Sample())
+	defer s.Close()
+	in := inputFor(s, true, true)
+	in.Credential["refresh_token"] = "not-the-grant"
+	out := collect(t, in)
+	if gapReason(out, "inventory-unread") != connector.CodeCredentialRefused {
+		t.Errorf("gaps %v", out.Gaps)
+	}
+	if len(out.Observations) != 3 {
+		t.Errorf("%d agents, want Dataverse's 3", len(out.Observations))
+	}
+	if out.Lag != 0 {
+		t.Errorf("lag %v without an inventory read", out.Lag)
+	}
+}
+
+// A refused inventory and an unreadable Dataverse read nothing: the pass fails
+// with the inventory's error.
+func TestSync_RefusedInventoryAndDataverseFails(t *testing.T) {
+	s := cst.NewServer(cst.Sample())
+	defer s.Close()
+	in := inputFor(s, true, true)
+	in.Credential["refresh_token"] = "not-the-grant"
+	in.Settings["dataverse"] = "a=" + s.DataverseURL("no-such-environment")
+	_, err := sync(t, in)
+	if p := problemOf(t, err); p.Code != connector.CodeCredentialRefused {
+		t.Errorf("problem %+v", p)
+	}
+}
+
+// Dataverse items with no client secret are not read, and the pass says so.
+func TestSync_DataverseItemsWithoutASecretAreAGap(t *testing.T) {
+	s := cst.NewServer(cst.Sample())
+	defer s.Close()
+	in := inputFor(s, true, true)
+	delete(in.Credential, "client_secret")
+	out := collect(t, in)
+	if gapReason(out, "environments-without-dataverse") != connector.CodeNotVisible {
+		t.Errorf("gaps %v", out.Gaps)
+	}
 }
 
 // Reading the tenant again finds the same content.
@@ -385,7 +534,7 @@ func TestSync_TheRotatedRefreshTokenStaysInThePass(t *testing.T) {
 func TestSync_ARefusedGrantFailsTheReadWithoutEchoing(t *testing.T) {
 	s := cst.NewServer(cst.Sample())
 	defer s.Close()
-	in := inputFor(s, true, true)
+	in := inputFor(s, true, false)
 	in.Credential["refresh_token"] = "not-the-grant"
 	_, err := sync(t, in)
 	p := problemOf(t, err)
