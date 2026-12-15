@@ -547,7 +547,7 @@ func TestPush_MapsRefusalsToTheReport(t *testing.T) {
 
 func TestPush_StopsAtTheFirstFailedPart(t *testing.T) {
 	srv := consoleAt(t, "discover-endpoint", pushClock)
-	srv.Script(pushtest.Step{Status: http.StatusOK})
+	srv.Script(pushtest.Step{Status: http.StatusOK, Body: consoleAnswer(1000)})
 	for range 5 {
 		srv.Script(pushtest.Step{Status: http.StatusServiceUnavailable})
 	}
@@ -838,5 +838,162 @@ func TestCheckToken(t *testing.T) {
 		if in != "" && strings.TrimSpace(in) != "" && strings.Contains(err.Error(), strings.TrimSpace(in)) {
 			t.Errorf("CheckToken(%q) error repeats the token", in)
 		}
+	}
+}
+
+// consoleAnswer is an answer in the Console's shape: every count, zero or
+// not, and the refusals.
+func consoleAnswer(stored int, refused ...schema.Refusal) string {
+	if refused == nil {
+		refused = []schema.Refusal{}
+	}
+	b, err := json.Marshal(map[string]any{
+		"stored": stored, "updated": 0, "duplicates": 0, "agents_created": 0, "refused": refused,
+	})
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}
+
+// A sign-in page or a proxy that answers 200 or 207 with a body of its own
+// has not stored anything, so the push fails rather than claim success.
+func TestPush_RefusesAnAnswerThatIsNotTheConsoles(t *testing.T) {
+	cases := []struct {
+		name string
+		step pushtest.Step
+	}{
+		{"sign-in page", pushtest.Step{Status: http.StatusOK, Body: "<html><body>Sign in to continue</body></html>"}},
+		{"empty object", pushtest.Step{Status: http.StatusOK, Body: "{}"}},
+		{"no body", pushtest.Step{Status: http.StatusOK, Body: " "}},
+		{"counts missing", pushtest.Step{Status: http.StatusOK, Body: `{"refused":[]}`}},
+		{"a negative count", pushtest.Step{Status: http.StatusOK, Body: `{"stored":-1,"updated":0,"duplicates":0}`}},
+		{"207 of its own", pushtest.Step{Status: http.StatusMultiStatus, Body: `{"message":"partial"}`}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := consoleAt(t, "discover-endpoint", pushClock)
+			srv.Script(tc.step)
+			o, _ := pushTo(t, srv.URL)
+
+			res, err := Push(context.Background(), pushReport("dev-0142", 2), o)
+			var pe *PushError
+			if !errors.As(err, &pe) || pe.Status != tc.step.Status {
+				t.Fatalf("err = %v, want a PushError for the %d", err, tc.step.Status)
+			}
+			if !strings.Contains(err.Error(), "could not be read") {
+				t.Errorf("message = %q", err)
+			}
+			if res.Parts != 0 || res.Accepted != 0 || res.Agents != 0 {
+				t.Errorf("result = %+v, want nothing taken", res)
+			}
+			if n := len(srv.Requests()); n != 1 {
+				t.Errorf("requests = %d, want 1: such an answer is not tried again", n)
+			}
+		})
+	}
+}
+
+// A part whose every observation the Console refused keeps nothing, but the
+// other parts still go, as they would in one request: the push then reads
+// like a 207.
+func TestPush_GoesOnAfterAPartWithEveryObservationRefused(t *testing.T) {
+	srv := consoleAt(t, "discover-endpoint", pushClock)
+	srv.Script(pushtest.Step{Status: http.StatusBadRequest, Body: consoleAnswer(0,
+		schema.Refusal{Index: 0, Field: "observed_at", Reason: "is in the future"})})
+	o, _ := pushTo(t, srv.URL)
+
+	res, err := Push(context.Background(), pushReport("dev-0142", 1001), o)
+	if err != nil {
+		t.Fatalf("Push: %v", err)
+	}
+	if n := len(srv.Requests()); n != 2 {
+		t.Fatalf("requests = %d, want 2", n)
+	}
+	// The report's first observation is its device, so the part's first
+	// observation is the report's second.
+	want := []schema.Refusal{{Index: 1, Field: "observed_at", Reason: "is in the future"}}
+	if !slices.Equal(res.Refused, want) {
+		t.Errorf("Refused = %+v, want %+v", res.Refused, want)
+	}
+	if res.Parts != 1 || res.Accepted != 1 || res.Agents != 1 {
+		t.Errorf("result = %+v, want the second part's one agent", res)
+	}
+}
+
+// When the Console refused every observation of every part, nothing was
+// kept and the push fails, however many parts it took.
+func TestPush_FailsWhenEveryObservationIsRefused(t *testing.T) {
+	for _, n := range []int{1, 1001} {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			srv := consoleAt(t, "discover-endpoint", pushClock)
+			srv.Script(
+				pushtest.Step{Status: http.StatusBadRequest, Body: consoleAnswer(0,
+					schema.Refusal{Index: 0, Field: "observed_at", Reason: "is in the future"})},
+				pushtest.Step{Status: http.StatusBadRequest, Body: consoleAnswer(0,
+					schema.Refusal{Index: 0, Field: "observed_at", Reason: "is in the future"})},
+			)
+			o, _ := pushTo(t, srv.URL)
+
+			res, err := Push(context.Background(), pushReport("dev-0142", n), o)
+			var pe *PushError
+			if !errors.As(err, &pe) || pe.Status != http.StatusBadRequest {
+				t.Fatalf("err = %v, want a PushError for the 400", err)
+			}
+			if !strings.Contains(err.Error(), "refused every observation") {
+				t.Errorf("message = %q", err)
+			}
+			parts := (n + MaxPartObservations - 1) / MaxPartObservations
+			if len(res.Refused) != parts || res.Parts != 0 || res.Accepted != 0 {
+				t.Errorf("result = %+v, want %d refusals and nothing taken", res, parts)
+			}
+			// The report's first observation is its device.
+			if parts == 2 && len(res.Refused) == 2 && res.Refused[1].Index != 1001 {
+				t.Errorf("the second part's refusal points at %d, want 1001", res.Refused[1].Index)
+			}
+		})
+	}
+}
+
+// The refusals of the parts the Console took are kept when a later part
+// fails, so they are still printed.
+func TestPush_KeepsRefusalsFromBeforeAFailedPart(t *testing.T) {
+	srv := consoleAt(t, "discover-endpoint", pushClock)
+	srv.Script(
+		pushtest.Step{Status: http.StatusMultiStatus, Body: consoleAnswer(999,
+			schema.Refusal{Index: 3, Field: "observed_at", Reason: "is in the future"})},
+		pushtest.Step{Status: http.StatusInternalServerError},
+	)
+	o, _ := pushTo(t, srv.URL)
+
+	res, err := Push(context.Background(), pushReport("dev-0142", 1001), o)
+	if err == nil || !strings.Contains(err.Error(), "1 of 2 parts") {
+		t.Fatalf("err = %v, want the second part's failure", err)
+	}
+	want := []schema.Refusal{{Index: 4, Field: "observed_at", Reason: "is in the future"}}
+	if !slices.Equal(res.Refused, want) {
+		t.Errorf("Refused = %+v, want %+v", res.Refused, want)
+	}
+}
+
+// A refusal that names an observation outside the part is kept and marked,
+// not pinned on an observation it may not be about.
+func TestPush_MarksARefusalOutsideThePart(t *testing.T) {
+	srv := consoleAt(t, "discover-endpoint", pushClock)
+	srv.Script(pushtest.Step{Status: http.StatusMultiStatus, Body: consoleAnswer(1,
+		schema.Refusal{Index: 7, Field: "fingerprint", Reason: "is not a known value"})})
+	o, _ := pushTo(t, srv.URL)
+
+	res, err := Push(context.Background(), pushReport("dev-0142", 1), o)
+	if err != nil {
+		t.Fatalf("Push: %v", err)
+	}
+	if len(res.Refused) != 1 || res.Refused[0].Index != unknownIndex {
+		t.Fatalf("Refused = %+v, want one at %d", res.Refused, unknownIndex)
+	}
+	var buf bytes.Buffer
+	WritePushNotes(&buf, res)
+	if !strings.Contains(buf.String(), "an observation it did not name") {
+		t.Errorf("notes = %q", buf.String())
 	}
 }

@@ -39,7 +39,7 @@ The address must be https. Plain http is taken only for this machine (`localhost
 
 ## Parts
 
-One request holds at most 1,000 observations and 2 MiB. A larger report goes in parts, each with the report's own fields: collector, time, machine and gaps. The parts are sent in turn. If one fails, the push stops there and says how many parts the Console took. Sending the whole report again is safe: the Console counts what it already holds as a repeat.
+One request holds at most 1,000 observations and 2 MiB. A larger report goes in parts, each with the report's own fields: collector, time, machine and gaps. The parts are sent in turn. When the Console refuses every observation in a part, it keeps nothing of that part, and the push goes on with the next one, so the outcome is the one a single request would have had. If a part fails in any other way, the push stops there and says how many parts the Console took. Sending the whole report again is safe: the Console counts what it already holds as a repeat.
 
 ## Retries
 
@@ -65,7 +65,8 @@ A failed push is explained in one line on stderr. No message holds the token, a 
 |---|---|---|
 | 200 | The Console took the report. | 0 |
 | 207 | The Console took the report but refused some observations. Each is listed. | 0 |
-| 400 | The Console refused the report, or every observation in a part. A refused report time usually means this machine's clock is wrong. | 6 |
+| 200 or 207 without the Console's counts | Something else answered, such as a sign-in page or a proxy, so the push cannot tell what was stored. | 6 |
+| 400 | The Console refused the report whole, or every observation in it. A refused report time usually means this machine's clock is wrong. | 6 |
 | 401 | The Console did not take the token. | 6 |
 | 403 | The token writes under another collector name. | 6 |
 | 404, 405 | No collector route answered at that address. | 6 |

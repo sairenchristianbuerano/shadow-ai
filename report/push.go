@@ -146,7 +146,7 @@ type PushResult struct {
 	Refused []schema.Refusal
 	// Agents is how many agents the observations the Console took make, and
 	// Unowned how many of them have no owner. Both are counted only when the
-	// whole report went.
+	// push succeeds.
 	Agents, Unowned int
 }
 
@@ -156,8 +156,8 @@ type PushResult struct {
 type PushError struct {
 	// Status is the Console's last answer, 0 when none came.
 	Status int
-	// Part is the part that failed, from 1, of Parts. Both are 0 when nothing
-	// was sent.
+	// Part is the part that failed, from 1, of Parts. Part is 0 when the
+	// Console refused every part, and both are 0 when nothing was sent.
 	Part, Parts int
 	// Tries is how often the failed part was sent.
 	Tries int
@@ -223,6 +223,11 @@ func Push(ctx context.Context, r *schema.Report, o PushOptions) (PushResult, err
 	for k, part := range parts {
 		ans, err := p.send(ctx, part.body, k+1, len(parts))
 		res.Refused = append(res.Refused, mapRefusals(ans.Refused, part, index)...)
+		if errors.Is(err, errPartRefused) {
+			// Nothing of this part was kept, and its refusals say why. The
+			// other parts still go, as they would in one request.
+			continue
+		}
 		if err != nil {
 			var pe *PushError
 			if errors.As(err, &pe) && res.Parts > 0 {
@@ -240,6 +245,10 @@ func Push(ctx context.Context, r *schema.Report, o PushOptions) (PushResult, err
 				accepted = append(accepted, fi)
 			}
 		}
+	}
+	if res.Parts == 0 {
+		return res, &PushError{Status: http.StatusBadRequest, Parts: len(parts),
+			msg: "the Console refused every observation in the report (400)"}
 	}
 	res.Accepted = len(accepted)
 	res.Agents, res.Unowned = countAgents(r, form, index, accepted)
@@ -437,14 +446,36 @@ func countAgents(r *schema.Report, form *schema.Report, index, accepted []int) (
 	return agents, unowned
 }
 
-// answer is the Console's answer to a report it read.
+// answer is the Console's answer to a report it read (see readAnswer).
 type answer struct {
-	Stored        int              `json:"stored"`
-	Updated       int              `json:"updated"`
-	Duplicates    int              `json:"duplicates"`
-	AgentsCreated int              `json:"agents_created"`
-	Refused       []schema.Refusal `json:"refused"`
+	Stored, Updated, Duplicates, AgentsCreated int
+	Refused                                    []schema.Refusal
 }
+
+// readAnswer reads the Console's answer to a report it read. The Console
+// sends every count, zero or not, so a body without them, such as a sign-in
+// page or a proxy's own answer, is not the Console's.
+func readAnswer(data []byte) (answer, bool) {
+	var a struct {
+		Stored        *int             `json:"stored"`
+		Updated       *int             `json:"updated"`
+		Duplicates    *int             `json:"duplicates"`
+		AgentsCreated int              `json:"agents_created"`
+		Refused       []schema.Refusal `json:"refused"`
+	}
+	if json.Unmarshal(data, &a) != nil || a.Stored == nil || a.Updated == nil || a.Duplicates == nil ||
+		*a.Stored < 0 || *a.Updated < 0 || *a.Duplicates < 0 {
+		return answer{}, false
+	}
+	return answer{
+		Stored: *a.Stored, Updated: *a.Updated, Duplicates: *a.Duplicates,
+		AgentsCreated: a.AgentsCreated, Refused: a.Refused,
+	}, true
+}
+
+// errPartRefused is send's answer to a part whose every observation the
+// Console refused: nothing of it was kept, and its refusals say why.
+var errPartRefused = errors.New("the Console refused every observation in the part")
 
 // reply is one answer to one try.
 type reply struct {
@@ -490,8 +521,9 @@ func newPusher(o PushOptions) *pusher {
 }
 
 // send posts one part, trying again while the Console is busy or cannot be
-// reached. It returns the Console's answer to a part it took, and on a 400
-// the refusals of a part it refused observation by observation.
+// reached. It returns the Console's answer to a part it took. For a part it
+// refused observation by observation (a 400), it returns the refusals and
+// errPartRefused.
 func (p *pusher) send(ctx context.Context, body []byte, part, parts int) (answer, error) {
 	for try := 1; ; try++ {
 		rep, err := p.once(ctx, body)
@@ -511,9 +543,7 @@ func (p *pusher) send(ctx context.Context, body []byte, part, parts int) (answer
 				fail.msg = fmt.Sprintf("could not reach the Console after %d tries (%s)", try, reason(err))
 				return answer{}, fail
 			}
-		case rep.status == http.StatusOK:
-			return rep.ans, nil
-		case rep.status == http.StatusMultiStatus && rep.readable:
+		case (rep.status == http.StatusOK || rep.status == http.StatusMultiStatus) && rep.readable:
 			return rep.ans, nil
 		case busy(rep.status):
 			if try == pushTries {
@@ -550,7 +580,9 @@ func (p *pusher) once(ctx context.Context, body []byte) (reply, error) {
 	defer resp.Body.Close()
 	rep := reply{status: resp.StatusCode}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
-	rep.readable = err == nil && json.Unmarshal(data, &rep.ans) == nil
+	if err == nil {
+		rep.ans, rep.readable = readAnswer(data)
+	}
 	rep.wait, rep.waitSet = retryAfter(resp.Header.Get("Retry-After"))
 	return rep, nil
 }
@@ -587,8 +619,7 @@ func refusal(fail *PushError, rep reply) (answer, error) {
 	case s == http.StatusBadRequest && rep.readable && wholeRefusal(rep.ans):
 		fail.msg = refusedWhole(rep.ans.Refused[0])
 	case s == http.StatusBadRequest && rep.readable && len(rep.ans.Refused) > 0:
-		fail.msg = fmt.Sprintf("the Console refused every observation in %s (400)", which)
-		return rep.ans, fail
+		return rep.ans, errPartRefused
 	case s == http.StatusBadRequest:
 		fail.msg = fmt.Sprintf("the Console refused %s (400)", which)
 	case s == http.StatusUnauthorized:
@@ -604,8 +635,8 @@ func refusal(fail *PushError, rep reply) (answer, error) {
 		fail.msg = fmt.Sprintf("no collector route answered at that address (%d); check the Console's address", s)
 	case s >= 300 && s < 400:
 		fail.msg = fmt.Sprintf("the Console answered with a redirect (%d), and a push follows none; send to the address it moved to", s)
-	case s == http.StatusMultiStatus:
-		fail.msg = fmt.Sprintf("the Console's answer to %s could not be read (207)", which)
+	case s == http.StatusOK || s == http.StatusMultiStatus:
+		fail.msg = fmt.Sprintf("the answer to %s could not be read as the Console's (%d); check the Console's address", which, s)
 	case s >= 500:
 		fail.msg = fmt.Sprintf("the Console failed on %s (%d)", which, s)
 	default:

@@ -47,6 +47,8 @@ type Step struct {
 	Location string
 	// Drop closes the connection without an answer.
 	Drop bool
+	// Body, when set, is sent as it is in place of the default answer.
+	Body string
 }
 
 // Request is one request the server got, and what it answered.
@@ -153,6 +155,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	if status == 0 {
 		return
 	}
+	if b, ok := body.(raw); ok {
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, string(b))
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(body)
@@ -228,8 +235,14 @@ func (s *Server) scripted(w http.ResponseWriter, step Step) (int, any) {
 	if step.Location != "" {
 		w.Header().Set("Location", step.Location)
 	}
+	if step.Body != "" {
+		return step.Status, raw(step.Body)
+	}
 	return step.Status, message(http.StatusText(step.Status))
 }
+
+// raw is an answer sent as it is.
+type raw string
 
 // keep stores what the report holds, as the Console does: a report whose
 // every observation was refused, or that was refused whole, moves nothing.
