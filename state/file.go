@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/trustabl/shadow-ai/internal/owneronly"
 )
 
 const (
@@ -231,12 +233,18 @@ func prepareFolder(dir string) error {
 		if !info.IsDir() {
 			return fmt.Errorf("state: %s is not a folder", dir)
 		}
-		return checkFolder(dir, info)
+		if err := owneronly.CheckFolder(dir, info); err != nil {
+			return fmt.Errorf("state: %w", err)
+		}
+		return nil
 	case errors.Is(err, os.ErrNotExist):
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return fmt.Errorf("state: cannot make the state folder %s: %w", dir, err)
 		}
-		return restrictFolder(dir)
+		if err := owneronly.Folder(dir); err != nil {
+			return fmt.Errorf("state: %w", err)
+		}
+		return nil
 	}
 	return fmt.Errorf("state: cannot use the state folder %s: %w", dir, err)
 }
@@ -255,9 +263,9 @@ func openLock(root *os.Root, dir string) (*os.File, error) {
 		}
 		return nil, fmt.Errorf("state: cannot lock %s: %w", filepath.Join(dir, lockName), err)
 	}
-	if err := restrictFile(f, filepath.Join(dir, lockName)); err != nil {
+	if err := owneronly.File(f, filepath.Join(dir, lockName)); err != nil {
 		_ = f.Close()
-		return nil, err
+		return nil, fmt.Errorf("state: %w", err)
 	}
 	return f, nil
 }
@@ -278,8 +286,8 @@ func writeAtomic(root *os.Root, dir string, data []byte) error {
 			_ = root.Remove(tempName)
 		}
 	}()
-	if err := restrictFile(f, filepath.Join(dir, tempName)); err != nil {
-		return err
+	if err := owneronly.File(f, filepath.Join(dir, tempName)); err != nil {
+		return fmt.Errorf("state: %w", err)
 	}
 	if _, err := f.Write(data); err != nil {
 		return fmt.Errorf("state: cannot write %s in %s: %w", tempName, dir, err)
