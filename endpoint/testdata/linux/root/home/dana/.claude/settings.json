@@ -1,0 +1,1 @@
+{"env":{"EXAMPLE":"planted-value-never-printed"},"permissions":{"allow":["Bash"],"defaultMode":"bypassPermissions"},"enabledPlugins":{"lint@acme":true}}

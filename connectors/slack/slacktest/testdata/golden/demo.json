@@ -1,0 +1,294 @@
+{
+  "connector": "slack",
+  "now": "2026-01-15T09:30:00Z",
+  "settings": {},
+  "credential_form": "user_token",
+  "endpoints": [
+    "slack-api",
+    "slack-audit"
+  ],
+  "recording": {
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/admin.apps.approved.list",
+        "query": "limit=1000",
+        "status": 200,
+        "body": {
+          "approved_apps": [
+            {
+              "app": {
+                "developer_type": "third_party",
+                "id": "A08SF47R6P4",
+                "is_internal": false,
+                "name": "Claude"
+              },
+              "date_updated": 1767029400,
+              "scopes": [
+                {
+                  "name": "chat:write",
+                  "token_type": "bot"
+                },
+                {
+                  "name": "channels:history",
+                  "token_type": "bot"
+                }
+              ]
+            },
+            {
+              "app": {
+                "developer_type": "third_party",
+                "id": "A0DEMOJIRA",
+                "name": "Jira Cloud"
+              },
+              "scopes": [
+                {
+                  "name": "links:read",
+                  "token_type": "bot"
+                }
+              ]
+            }
+          ],
+          "ok": true,
+          "response_metadata": {
+            "next_cursor": ""
+          }
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/logs",
+        "query": "action=app_installed%2Capp_scopes_expanded%2Capp_resources_added%2Capp_uninstalled\u0026limit=1000\u0026oldest=1752917400",
+        "status": 200,
+        "body": {
+          "entries": [
+            {
+              "action": "app_installed",
+              "actor": {
+                "type": "user",
+                "user": {
+                  "email": "sam@corp.test",
+                  "id": "W0SAM",
+                  "name": "sam"
+                }
+              },
+              "date_create": 1768451400,
+              "entity": {
+                "app": {
+                  "id": "A0DEMOPOLLY",
+                  "name": "Polly",
+                  "scopes": [
+                    "commands"
+                  ]
+                },
+                "type": "app"
+              },
+              "id": "e3"
+            },
+            {
+              "action": "app_scopes_expanded",
+              "actor": {
+                "type": "user",
+                "user": {
+                  "email": "lee@corp.test",
+                  "id": "W0LEE",
+                  "name": "lee"
+                }
+              },
+              "date_create": 1768433400,
+              "entity": {
+                "app": {
+                  "id": "A0DEMOCHATGPT",
+                  "name": "ChatGPT",
+                  "scopes": [
+                    "files:read"
+                  ]
+                },
+                "type": "app"
+              },
+              "id": "e2"
+            },
+            {
+              "action": "app_installed",
+              "actor": {
+                "type": "user",
+                "user": {
+                  "email": "lee@corp.test",
+                  "id": "W0LEE",
+                  "name": "lee"
+                }
+              },
+              "date_create": 1768397400,
+              "entity": {
+                "app": {
+                  "id": "A0DEMOCHATGPT",
+                  "is_distributed": true,
+                  "name": "ChatGPT",
+                  "scopes": [
+                    "channels:history",
+                    "users:read"
+                  ]
+                },
+                "type": "app"
+              },
+              "id": "e1"
+            }
+          ],
+          "response_metadata": {
+            "next_cursor": ""
+          }
+        }
+      }
+    ]
+  },
+  "want": {
+    "observations": [
+      {
+        "schema_version": "",
+        "kind": "agent",
+        "collector": "",
+        "source": "saas:slack",
+        "observed_at": "2026-01-15T09:30:00Z",
+        "layer": 4,
+        "agent_type": "personal_agent",
+        "name": "Claude (approved for the organization)",
+        "fingerprint": "platform:slack:A08SF47R6P4",
+        "confidence": 95,
+        "evidence": {
+          "agent_id": "A08SF47R6P4",
+          "environment": "approved",
+          "kind": "platform_record",
+          "platform": "slack"
+        },
+        "role": "access",
+        "keys": [
+          "oauth-client:slack:A08SF47R6P4",
+          "platform:slack:A08SF47R6P4"
+        ]
+      },
+      {
+        "schema_version": "",
+        "kind": "agent",
+        "collector": "",
+        "source": "saas:slack",
+        "observed_at": "2026-01-14T13:30:00Z",
+        "layer": 4,
+        "agent_type": "personal_agent",
+        "name": "ChatGPT",
+        "fingerprint": "oauth:A0DEMOCHATGPT:lee@corp.test",
+        "confidence": 85,
+        "evidence": {
+          "client_id": "A0DEMOCHATGPT",
+          "granted_at": "2026-01-14T13:30:00Z",
+          "kind": "oauth_grant",
+          "provider": "slack",
+          "scopes": [
+            "channels:history",
+            "users:read"
+          ]
+        },
+        "person": "lee@corp.test",
+        "role": "access",
+        "keys": [
+          "oauth-client:slack:A0DEMOCHATGPT",
+          "oauth:A0DEMOCHATGPT:lee@corp.test"
+        ]
+      },
+      {
+        "schema_version": "",
+        "kind": "grant",
+        "collector": "",
+        "source": "saas:slack",
+        "observed_at": "2026-01-14T13:30:00Z",
+        "confidence": 85,
+        "evidence": {
+          "client_id": "A0DEMOCHATGPT",
+          "granted_at": "2026-01-14T13:30:00Z",
+          "kind": "oauth_grant",
+          "provider": "slack",
+          "scopes": [
+            "channels:history",
+            "users:read"
+          ]
+        },
+        "role": "access",
+        "keys": [
+          "oauth-client:slack:A0DEMOCHATGPT",
+          "oauth:A0DEMOCHATGPT:lee@corp.test"
+        ],
+        "attributes": {
+          "app": "ChatGPT",
+          "client_id": "A0DEMOCHATGPT",
+          "granted_at": "2026-01-14T13:30:00Z",
+          "person": "lee@corp.test",
+          "provider": "slack",
+          "scopes": [
+            "channels:history",
+            "users:read"
+          ]
+        }
+      },
+      {
+        "schema_version": "",
+        "kind": "agent",
+        "collector": "",
+        "source": "saas:slack",
+        "observed_at": "2026-01-14T23:30:00Z",
+        "layer": 4,
+        "agent_type": "personal_agent",
+        "name": "ChatGPT",
+        "fingerprint": "oauth:A0DEMOCHATGPT:lee@corp.test",
+        "confidence": 85,
+        "evidence": {
+          "client_id": "A0DEMOCHATGPT",
+          "granted_at": "2026-01-14T23:30:00Z",
+          "kind": "oauth_grant",
+          "provider": "slack",
+          "scopes": [
+            "files:read"
+          ]
+        },
+        "person": "lee@corp.test",
+        "role": "access",
+        "keys": [
+          "oauth-client:slack:A0DEMOCHATGPT",
+          "oauth:A0DEMOCHATGPT:lee@corp.test"
+        ]
+      },
+      {
+        "schema_version": "",
+        "kind": "grant",
+        "collector": "",
+        "source": "saas:slack",
+        "observed_at": "2026-01-14T23:30:00Z",
+        "confidence": 85,
+        "evidence": {
+          "client_id": "A0DEMOCHATGPT",
+          "granted_at": "2026-01-14T23:30:00Z",
+          "kind": "oauth_grant",
+          "provider": "slack",
+          "scopes": [
+            "files:read"
+          ]
+        },
+        "role": "access",
+        "keys": [
+          "oauth-client:slack:A0DEMOCHATGPT",
+          "oauth:A0DEMOCHATGPT:lee@corp.test"
+        ],
+        "attributes": {
+          "app": "ChatGPT",
+          "client_id": "A0DEMOCHATGPT",
+          "granted_at": "2026-01-14T23:30:00Z",
+          "person": "lee@corp.test",
+          "provider": "slack",
+          "scopes": [
+            "files:read"
+          ]
+        }
+      }
+    ],
+    "gaps": null,
+    "unattributed": 0
+  }
+}

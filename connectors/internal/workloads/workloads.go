@@ -1,0 +1,187 @@
+// Package workloads is what the cluster and cloud connectors share: which signs
+// say a running container is an agent, and how one becomes an observation, by
+// its image's digest.
+//
+// A container is reported when its owner says it is an agent (the annotation or
+// label trustabl.ai/agent), when its image was built from a repo the run found
+// agents in, or when it is handed a model provider's key by name. The key's
+// value is never read: a name is enough to say the workload calls a model.
+package workloads
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"strings"
+	"time"
+
+	"github.com/trustabl/shadow-ai/connectors/internal/ociimage"
+	"github.com/trustabl/shadow-ai/schema"
+)
+
+// The marks a workload's owner sets: on a pod's annotations, or a container's
+// labels in a task definition.
+const (
+	// AgentMark is "true", or the names of the containers that are agents, comma
+	// separated.
+	AgentMark = "trustabl.ai/agent"
+	// AgentTypeMark is workload (the default) or mcp_server.
+	AgentTypeMark = "trustabl.ai/agent-type"
+)
+
+// The confidence of each sign: an owner's word, a repo the run found agents
+// in, and a model provider's key alone.
+const (
+	confidenceDeclared = 100
+	confidenceRepo     = 90
+	confidenceKey      = 70
+)
+
+// The gaps the connectors here name.
+const (
+	// GapUnsignedAgents: a workload that runs an agent but carries none of the
+	// signs is not seen. Always named.
+	GapUnsignedAgents = "agents-without-signs"
+	// GapImageLabelsUnread: the registries setting names registries, and an
+	// image's registry is not one of them (or its labels could not be read), so
+	// whether a repo built it is not known. Labels are read only from named
+	// registries: with none named, none are read and this gap is not raised.
+	GapImageLabelsUnread = "image-labels-unread"
+	// GapImagesWithoutDigest: a container runs an image with no digest to name it.
+	GapImagesWithoutDigest = "images-without-digest"
+)
+
+// providerKeys are the names model providers' SDKs read their key from.
+var providerKeys = map[string]bool{
+	"OPENAI_API_KEY": true, "AZURE_OPENAI_API_KEY": true, "ANTHROPIC_API_KEY": true, "GEMINI_API_KEY": true,
+	"GOOGLE_GENERATIVE_AI_API_KEY": true, "MISTRAL_API_KEY": true, "COHERE_API_KEY": true, "CO_API_KEY": true,
+	"GROQ_API_KEY": true, "XAI_API_KEY": true, "DEEPSEEK_API_KEY": true, "OPENROUTER_API_KEY": true,
+	"TOGETHER_API_KEY": true, "FIREWORKS_API_KEY": true, "PERPLEXITY_API_KEY": true,
+}
+
+// ProviderKey reports whether an environment variable's name is a model
+// provider's key.
+func ProviderKey(name string) bool { return providerKeys[name] }
+
+// sidecars are containers a mesh or a platform adds beside the workload's own:
+// "true" on a pod means its own containers, not these.
+var sidecars = map[string]bool{
+	"istio-proxy": true, "istio-init": true, "linkerd-proxy": true, "linkerd-init": true, "envoy": true,
+	"vault-agent": true, "vault-agent-init": true, "cloud-sql-proxy": true, "datadog-agent": true,
+	"otel-collector": true, "aws-otel-collector": true, "fluent-bit": true,
+}
+
+// Declared reports whether a mark's value declares container an agent.
+func Declared(value, container string) bool {
+	value = strings.TrimSpace(value)
+	if strings.EqualFold(value, "true") {
+		return !sidecars[container]
+	}
+	for _, name := range strings.Split(value, ",") {
+		if strings.TrimSpace(name) == container && container != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// maxWorkload is the longest workload the schema takes.
+const maxWorkload = 128
+
+// Clip keeps a workload's name inside the schema's 128 characters: a longer one
+// is cut and given the start of its own SHA-256, so it stays one spelling.
+func Clip(workload string) string {
+	if len(workload) <= maxWorkload {
+		return workload
+	}
+	sum := sha256.Sum256([]byte(workload))
+	return workload[:maxWorkload-9] + "-" + hex.EncodeToString(sum[:])[:8]
+}
+
+// AgentType is the agent type a mark asks for.
+func AgentType(value string) string {
+	if strings.TrimSpace(value) == "mcp_server" {
+		return "mcp_server"
+	}
+	return "workload"
+}
+
+// Signs are what says a container is an agent.
+type Signs struct {
+	Declared bool
+	// ProviderKey is set when the container is handed a model provider's key.
+	ProviderKey bool
+	// RepoWithAgents is set when its image was built from a repo with agents.
+	RepoWithAgents bool
+}
+
+// Agent reports whether any sign says so, and how sure it is.
+func (s Signs) Agent() (bool, int) {
+	switch {
+	case s.Declared:
+		return true, confidenceDeclared
+	case s.RepoWithAgents:
+		return true, confidenceRepo
+	case s.ProviderKey:
+		return true, confidenceKey
+	}
+	return false, 0
+}
+
+// Sighting is one image a workload runs, as an agent.
+type Sighting struct {
+	Source                             string
+	Cluster, Namespace, Workload, Name string
+	Image                              ociimage.Ref
+	// SourceRepo is the repo its labels name, as host/path, or "".
+	SourceRepo string
+	AgentType  string
+	Confidence int
+}
+
+// Keys are the sighting's keys: the image by digest, and the repo its labels
+// name as a candidate (a link only). A key the schema does not take is left
+// out and counted in leftOut, for the values-left-out gap.
+func (s Sighting) Keys() (keys []string, leftOut int) {
+	candidates := []string{"image:" + s.Image.Digest}
+	if s.SourceRepo != "" {
+		candidates = append(candidates, "repo:"+s.SourceRepo)
+	}
+	for _, k := range candidates {
+		if _, ok := schema.ParseKey(k); ok {
+			keys = append(keys, k)
+		} else {
+			leftOut++
+		}
+	}
+	return keys, leftOut
+}
+
+// Observation is the sighting as the schema's object, at layer 2: what runs.
+// The runner sets the schema version and the connector, and the report writer
+// the collector.
+func (s Sighting) Observation(now time.Time) schema.Observation {
+	evidence := schema.Evidence{"kind": "workload", "workload": Clip(s.Workload), "image": s.Image.String()}
+	if s.Cluster != "" {
+		evidence["cluster"] = s.Cluster
+	}
+	if s.Namespace != "" {
+		evidence["namespace"] = s.Namespace
+	}
+	if s.SourceRepo != "" {
+		evidence["source"] = s.SourceRepo
+	}
+	keys, _ := s.Keys()
+	return schema.Observation{
+		Kind:        schema.KindAgent,
+		Source:      s.Source,
+		ObservedAt:  now.UTC().Format(time.RFC3339),
+		Layer:       2,
+		AgentType:   s.AgentType,
+		Name:        schema.NameOr(s.Workload, s.Name),
+		Fingerprint: "image:" + s.Image.Digest,
+		Confidence:  s.Confidence,
+		Evidence:    evidence,
+		Role:        schema.RoleFound,
+		Keys:        keys,
+	}
+}

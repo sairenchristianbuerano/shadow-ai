@@ -1,0 +1,2425 @@
+{
+  "products": [
+    {
+      "row": {
+        "kind": "npm",
+        "name": "@anthropic-ai/claude-code",
+        "version": "2.1.347"
+      },
+      "want": "claude",
+      "version": "2.1.347"
+    },
+    {
+      "row": {
+        "kind": "extension",
+        "name": "anthropic.claude-code",
+        "version": "2.1.347"
+      },
+      "want": "claude",
+      "version": "2.1.347"
+    },
+    {
+      "row": {
+        "kind": "jetbrains",
+        "name": "Claude Code [Beta]"
+      },
+      "want": "claude",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "jetbrains",
+        "name": "Claude Code"
+      },
+      "want": "claude",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "brew",
+        "name": "claude-code",
+        "version": "2.1.345"
+      },
+      "want": "claude",
+      "version": "2.1.345"
+    },
+    {
+      "row": {
+        "kind": "config",
+        "path": "~/.claude/settings.json"
+      },
+      "want": "claude",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "claude.exe",
+        "path": "~/.local/bin/claude.exe",
+        "product_version": "2.1.347"
+      },
+      "want": "claude",
+      "version": "2.1.347"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "claude.exe",
+        "path": "~/AppData/Roaming/Claude/claude-code/2.1.347/claude.exe",
+        "product_version": "9.9.9"
+      },
+      "want": "claude",
+      "version": "2.1.347"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "claude",
+        "path": "~/.local/share/claude/versions/2.1.347"
+      },
+      "want": "claude",
+      "version": "2.1.347"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "node",
+        "path": "~/.nvm/versions/node/v24.1.0/lib/node_modules/@anthropic-ai/claude-code/cli.js"
+      },
+      "want": "claude",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "browser",
+        "name": "fcoeoabgfenejglbffodgkkbkcdhcgfn"
+      },
+      "want": "claude-chrome",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "claude-chrome",
+        "path": "/usr/local/bin/claude-chrome"
+      },
+      "want": "claude-chrome",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "npm",
+        "name": "@openai/codex",
+        "version": "0.177.4"
+      },
+      "want": "codex",
+      "version": "0.177.4"
+    },
+    {
+      "row": {
+        "kind": "extension",
+        "name": "openai.chatgpt",
+        "version": "26.51209.41427"
+      },
+      "want": "codex",
+      "version": "26.51209.41427"
+    },
+    {
+      "row": {
+        "kind": "brew",
+        "name": "codex",
+        "version": "0.177.4"
+      },
+      "want": "codex",
+      "version": "0.177.4"
+    },
+    {
+      "row": {
+        "kind": "mac_app",
+        "name": "Codex.app",
+        "version": "26.623.141536"
+      },
+      "want": "codex",
+      "version": "26.623.141536"
+    },
+    {
+      "row": {
+        "kind": "win_app",
+        "name": "Codex",
+        "publisher": "OpenAI"
+      },
+      "want": "codex",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "config",
+        "path": "~/.codex/config.toml"
+      },
+      "want": "codex",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "node",
+        "path": "~/.nvm/versions/node/v24.1.0/lib/node_modules/@openai/codex/bin/codex.js"
+      },
+      "want": "codex",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "codex",
+        "path": "/usr/local/bin/codex",
+        "product_version": "0.177.4"
+      },
+      "want": "codex",
+      "version": "0.177.4"
+    },
+    {
+      "row": {
+        "kind": "win_app",
+        "name": "Cursor (User)",
+        "publisher": "Anysphere, Inc."
+      },
+      "want": "cursor",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "win_app",
+        "name": "Cursor",
+        "publisher": "Anysphere, Inc."
+      },
+      "want": "cursor",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "mac_app",
+        "name": "Cursor.app"
+      },
+      "want": "cursor",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "package",
+        "name": "cursor"
+      },
+      "want": "cursor",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "brew",
+        "name": "cursor"
+      },
+      "want": "cursor",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "Cursor.exe",
+        "path": "~/AppData/Local/Programs/cursor/Cursor.exe"
+      },
+      "want": "cursor",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "cursor",
+        "path": "/usr/share/cursor/cursor"
+      },
+      "want": "cursor",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "Cursor",
+        "path": "/Applications/Cursor.app/Contents/MacOS/Cursor"
+      },
+      "want": "cursor",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "cursor",
+        "path": "/usr/local/bin/cursor"
+      },
+      "want": "cursor",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "cursor-agent",
+        "path": "~/.local/share/cursor-agent/versions/2025.09.18"
+      },
+      "want": "cursor-agent",
+      "version": "2025.09.18"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "cursor-agent.exe",
+        "path": "~/AppData/Local/cursor-agent/versions/2025.09.18/cursor-agent.exe"
+      },
+      "want": "cursor-agent",
+      "version": "2025.09.18"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "cursor-agent",
+        "path": "/usr/local/bin/cursor-agent"
+      },
+      "want": "cursor-agent",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "npm",
+        "name": "@google/gemini-cli",
+        "version": "0.73.0"
+      },
+      "want": "gemini-cli",
+      "version": "0.73.0"
+    },
+    {
+      "row": {
+        "kind": "brew",
+        "name": "gemini-cli",
+        "version": "0.73.0"
+      },
+      "want": "gemini-cli",
+      "version": "0.73.0"
+    },
+    {
+      "row": {
+        "kind": "config",
+        "path": "~/.gemini/settings.json"
+      },
+      "want": "gemini-cli",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "gemini",
+        "path": "/usr/local/bin/gemini",
+        "product_version": "0.73.0"
+      },
+      "want": "gemini-cli",
+      "version": "0.73.0"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "grok",
+        "path": "~/.grok/downloads/grok-2.0.21-macos-arm64",
+        "product_version": "2.0.21"
+      },
+      "want": "grok-build",
+      "version": "2.0.21"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "muse-bin-1.4.28-R10562.1",
+        "path": "~/.local/bin/muse-bin-1.4.28-R10562.1"
+      },
+      "want": "muse-code",
+      "version": "1.4.28-R10562.1"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "muse-bin-1.4.28-R10562.1.exe",
+        "path": "~/AppData/Local/Programs/muse/muse-bin-1.4.28-R10562.1.exe"
+      },
+      "want": "muse-code",
+      "version": "1.4.28-R10562.1"
+    },
+    {
+      "row": {
+        "kind": "npm",
+        "name": "opencode-ai",
+        "version": "1.19.6"
+      },
+      "want": "opencode",
+      "version": "1.19.6"
+    },
+    {
+      "row": {
+        "kind": "npm",
+        "name": "@opencode/cli",
+        "version": "2.5.1"
+      },
+      "want": "opencode",
+      "version": "2.5.1"
+    },
+    {
+      "row": {
+        "kind": "brew",
+        "name": "opencode",
+        "version": "2.5.1"
+      },
+      "want": "opencode",
+      "version": "2.5.1"
+    },
+    {
+      "row": {
+        "kind": "mac_app",
+        "name": "OpenCode.app",
+        "version": "2.5.1"
+      },
+      "want": "opencode",
+      "version": "2.5.1"
+    },
+    {
+      "row": {
+        "kind": "win_app",
+        "name": "opencode",
+        "publisher": "opencode"
+      },
+      "want": "opencode",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "opencode",
+        "path": "~/scoop/apps/opencode/current/opencode.exe",
+        "product_version": "1.3.13.0"
+      },
+      "want": "opencode",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "opencode",
+        "path": "~/AppData/Local/OpenCode/opencode-cli.exe",
+        "product_version": "1.3.13.0"
+      },
+      "want": "opencode",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "opencode",
+        "path": "~/.opencode/bin/opencode",
+        "product_version": "1.3.13.0"
+      },
+      "want": "opencode",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "opencode",
+        "path": "~/.nvm/versions/node/v24.1.0/lib/node_modules/opencode-ai/bin/opencode",
+        "product_version": "1.3.13.0"
+      },
+      "want": "opencode",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "opencode",
+        "path": "~/.nvm/versions/node/v24.1.0/lib/node_modules/@opencode/cli/bin/opencode",
+        "product_version": "1.3.13.0"
+      },
+      "want": "opencode",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "opencode",
+        "path": "/usr/local/bin/opencode",
+        "product_version": "1.3.13.0"
+      },
+      "want": "opencode",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "extension",
+        "name": "github.copilot",
+        "version": "1.388.0"
+      },
+      "want": "github-copilot",
+      "version": "1.388.0"
+    },
+    {
+      "row": {
+        "kind": "extension",
+        "name": "github.copilot-chat",
+        "version": "0.48.1"
+      },
+      "want": "github-copilot",
+      "version": "0.48.1"
+    },
+    {
+      "row": {
+        "kind": "jetbrains",
+        "name": "GitHub Copilot"
+      },
+      "want": "github-copilot",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "extension",
+        "name": "saoudrizwan.claude-dev",
+        "version": "4.1.28"
+      },
+      "want": "cline",
+      "version": "4.1.28"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "cline",
+        "path": "/usr/local/bin/cline"
+      },
+      "want": "cline",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "extension",
+        "name": "rooveterinaryinc.roo-cline",
+        "version": "3.54.0"
+      },
+      "want": "roo-code",
+      "version": "3.54.0"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "roo-code",
+        "path": "/usr/local/bin/roo-code"
+      },
+      "want": "roo-code",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "extension",
+        "name": "Continue.continue",
+        "version": "2.1.0"
+      },
+      "want": "continue",
+      "version": "2.1.0"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "continue",
+        "path": "/usr/local/bin/continue"
+      },
+      "want": "continue",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "python",
+        "name": "aider-chat",
+        "version": "0.86.2"
+      },
+      "want": "aider",
+      "version": "0.86.2"
+    },
+    {
+      "row": {
+        "kind": "python",
+        "name": "aider_chat",
+        "version": "0.86.2"
+      },
+      "want": "aider",
+      "version": "0.86.2"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "aider",
+        "path": "/usr/local/bin/aider"
+      },
+      "want": "aider",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "python",
+        "name": "open-interpreter",
+        "version": "0.4.3"
+      },
+      "want": "open-interpreter",
+      "version": "0.4.3"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "interpreter",
+        "path": "/usr/local/bin/interpreter"
+      },
+      "want": "open-interpreter",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "npm",
+        "name": "openclaw",
+        "version": "2026.12.11"
+      },
+      "want": "openclaw",
+      "version": "2026.12.11"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "openclaw",
+        "path": "/usr/local/bin/openclaw"
+      },
+      "want": "openclaw",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "npm",
+        "name": "nemoclaw",
+        "version": "0.1.0"
+      },
+      "want": "nemoclaw",
+      "version": "0.1.0"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "nemoclaw",
+        "path": "/usr/local/bin/nemoclaw"
+      },
+      "want": "nemoclaw",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "win_app",
+        "name": "Claude",
+        "publisher": "Anthropic, PBC"
+      },
+      "want": "claude-desktop",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "package",
+        "name": "claude-desktop"
+      },
+      "want": "claude-desktop",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "mac_app",
+        "name": "Claude.app",
+        "version": "19.9903.1"
+      },
+      "want": "claude-desktop",
+      "version": "19.9903.1"
+    },
+    {
+      "row": {
+        "kind": "brew",
+        "name": "claude",
+        "version": "19.9903.1"
+      },
+      "want": "claude-desktop",
+      "version": "19.9903.1"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "claude.exe",
+        "path": "C:/Program Files/WindowsApps/Claude_19.9903.1.0_x64__pzs8sxrjxfjjc/app/claude.exe"
+      },
+      "want": "claude-desktop",
+      "version": "19.9903.1.0"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "Claude",
+        "path": "/Applications/Claude.app/Contents/MacOS/Claude"
+      },
+      "want": "claude-desktop",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "Claude Helper",
+        "path": "/Applications/Claude.app/Contents/Resources/app.asar.unpacked/helper"
+      },
+      "want": "claude-desktop",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "win_app",
+        "name": "ChatGPT",
+        "publisher": "OpenAI"
+      },
+      "want": "chatgpt-desktop",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "package",
+        "name": "chatgpt"
+      },
+      "want": "chatgpt-desktop",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "mac_app",
+        "name": "ChatGPT.app",
+        "version": "26.1212.21740"
+      },
+      "want": "chatgpt-desktop",
+      "version": "26.1212.21740"
+    },
+    {
+      "row": {
+        "kind": "brew",
+        "name": "chatgpt",
+        "version": "26.1212.21740"
+      },
+      "want": "chatgpt-desktop",
+      "version": "26.1212.21740"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "chatgpt",
+        "path": "/usr/local/bin/chatgpt"
+      },
+      "want": "chatgpt-desktop",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "win_app",
+        "name": "Grok",
+        "publisher": "xAI"
+      },
+      "want": "grok-desktop",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "mac_app",
+        "name": "Grok.app"
+      },
+      "want": "grok-desktop",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "win_app",
+        "name": "Muse",
+        "publisher": "Meta Platforms, Inc."
+      },
+      "want": "muse-desktop",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "mac_app",
+        "name": "Muse.app"
+      },
+      "want": "muse-desktop",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "npm",
+        "name": "@modelcontextprotocol/server-brave-search",
+        "version": "0.6.2"
+      },
+      "want": "brave-search-mcp-server",
+      "version": "0.6.2"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "brave-search-mcp-server",
+        "path": "/usr/local/bin/brave-search-mcp-server"
+      },
+      "want": "brave-search-mcp-server",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "npm",
+        "name": "chrome-devtools-mcp",
+        "version": "1.16.0"
+      },
+      "want": "chrome-devtools-mcp",
+      "version": "1.16.0"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "chrome-devtools-mcp",
+        "path": "/usr/local/bin/chrome-devtools-mcp"
+      },
+      "want": "chrome-devtools-mcp",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "npm",
+        "name": "@upstash/context7-mcp",
+        "version": "4.9.9"
+      },
+      "want": "context7-mcp-server",
+      "version": "4.9.9"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "context7-mcp-server",
+        "path": "/usr/local/bin/context7-mcp-server"
+      },
+      "want": "context7-mcp-server",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "python",
+        "name": "mcp-server-fetch",
+        "version": "2026.12.11"
+      },
+      "want": "fetch-mcp-server",
+      "version": "2026.12.11"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "fetch-mcp-server",
+        "path": "/usr/local/bin/fetch-mcp-server"
+      },
+      "want": "fetch-mcp-server",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "npm",
+        "name": "@modelcontextprotocol/server-filesystem",
+        "version": "2.4.3"
+      },
+      "want": "filesystem-mcp-server",
+      "version": "2.4.3"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "filesystem-mcp-server",
+        "path": "/usr/local/bin/filesystem-mcp-server"
+      },
+      "want": "filesystem-mcp-server",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "python",
+        "name": "mcp-server-git",
+        "version": "2026.12.11"
+      },
+      "want": "git-mcp-server",
+      "version": "2026.12.11"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "git-mcp-server",
+        "path": "/usr/local/bin/git-mcp-server"
+      },
+      "want": "git-mcp-server",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "npm",
+        "name": "@modelcontextprotocol/server-github",
+        "version": "2025.4.8"
+      },
+      "want": "github-mcp-server",
+      "version": "2025.4.8"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "github-mcp-server",
+        "path": "/usr/local/bin/github-mcp-server"
+      },
+      "want": "github-mcp-server",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "npm",
+        "name": "mcp-remote",
+        "version": "0.18.3"
+      },
+      "want": "mcp-remote",
+      "version": "0.18.3"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "mcp-remote",
+        "path": "/usr/local/bin/mcp-remote"
+      },
+      "want": "mcp-remote",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "npm",
+        "name": "@modelcontextprotocol/server-memory",
+        "version": "2.2.3"
+      },
+      "want": "memory-mcp-server",
+      "version": "2.2.3"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "memory-mcp-server",
+        "path": "/usr/local/bin/memory-mcp-server"
+      },
+      "want": "memory-mcp-server",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "npm",
+        "name": "@notionhq/notion-mcp-server",
+        "version": "2.6.2"
+      },
+      "want": "notion-mcp-server",
+      "version": "2.6.2"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "notion-mcp-server",
+        "path": "/usr/local/bin/notion-mcp-server"
+      },
+      "want": "notion-mcp-server",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "npm",
+        "name": "@playwright/mcp",
+        "version": "0.0.87"
+      },
+      "want": "playwright-mcp-server",
+      "version": "0.0.87"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "playwright-mcp-server",
+        "path": "/usr/local/bin/playwright-mcp-server"
+      },
+      "want": "playwright-mcp-server",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "npm",
+        "name": "@modelcontextprotocol/server-postgres",
+        "version": "0.6.2"
+      },
+      "want": "postgres-mcp-server",
+      "version": "0.6.2"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "postgres-mcp-server",
+        "path": "/usr/local/bin/postgres-mcp-server"
+      },
+      "want": "postgres-mcp-server",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "npm",
+        "name": "@modelcontextprotocol/server-puppeteer",
+        "version": "2025.5.12"
+      },
+      "want": "puppeteer-mcp-server",
+      "version": "2025.5.12"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "puppeteer-mcp-server",
+        "path": "/usr/local/bin/puppeteer-mcp-server"
+      },
+      "want": "puppeteer-mcp-server",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "npm",
+        "name": "@sentry/mcp-server",
+        "version": "4.8.0"
+      },
+      "want": "sentry-mcp-server",
+      "version": "4.8.0"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "sentry-mcp-server",
+        "path": "/usr/local/bin/sentry-mcp-server"
+      },
+      "want": "sentry-mcp-server",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "npm",
+        "name": "@modelcontextprotocol/server-sequential-thinking",
+        "version": "2.2.1"
+      },
+      "want": "sequential-thinking-mcp-server",
+      "version": "2.2.1"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "sequential-thinking-mcp-server",
+        "path": "/usr/local/bin/sequential-thinking-mcp-server"
+      },
+      "want": "sequential-thinking-mcp-server",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "npm",
+        "name": "@modelcontextprotocol/server-slack",
+        "version": "2025.4.25"
+      },
+      "want": "slack-mcp-server",
+      "version": "2025.4.25"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "slack-mcp-server",
+        "path": "/usr/local/bin/slack-mcp-server"
+      },
+      "want": "slack-mcp-server",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "npm",
+        "name": "@github/copilot",
+        "version": "0.0.370"
+      },
+      "want": "github-copilot",
+      "version": "0.0.370"
+    },
+    {
+      "row": {
+        "kind": "brew",
+        "name": "copilot-cli",
+        "version": "0.0.370"
+      },
+      "want": "github-copilot",
+      "version": "0.0.370"
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "node",
+        "path": "~/.nvm/versions/node/v24.1.0/lib/node_modules/@github/copilot/index.js"
+      },
+      "want": "github-copilot",
+      "version": ""
+    },
+    {
+      "row": {
+        "kind": "process",
+        "name": "copilot",
+        "path": "/opt/homebrew/Cellar/copilot-cli/0.0.370/bin/copilot"
+      },
+      "want": "github-copilot",
+      "version": "0.0.370"
+    }
+  ],
+  "negative": [
+    {
+      "kind": "process",
+      "name": "claude",
+      "path": "/usr/local/bin/claude"
+    },
+    {
+      "kind": "process",
+      "name": "claude.exe",
+      "path": "C:/Tools/claude.exe"
+    },
+    {
+      "kind": "process",
+      "name": "grok",
+      "path": "/usr/local/bin/grok"
+    },
+    {
+      "kind": "process",
+      "name": "grok.exe",
+      "path": "C:/Tools/grok.exe"
+    },
+    {
+      "kind": "process",
+      "name": "muse",
+      "path": "/usr/local/bin/muse"
+    },
+    {
+      "kind": "process",
+      "name": "muse.exe",
+      "path": "C:/Tools/muse.exe"
+    },
+    {
+      "kind": "win_app",
+      "name": "Codex",
+      "publisher": "Other Corp"
+    },
+    {
+      "kind": "win_app",
+      "name": "Cursor (User)",
+      "publisher": "Other Corp"
+    },
+    {
+      "kind": "win_app",
+      "name": "Claude",
+      "publisher": "Other Corp"
+    },
+    {
+      "kind": "package",
+      "name": "grok"
+    },
+    {
+      "kind": "process",
+      "name": "node",
+      "path": "~/.nvm/versions/node/v24.1.0/lib/node_modules/@openai/codex-sdk/dist/index.js"
+    },
+    {
+      "kind": "process",
+      "name": "Copilot",
+      "path": "/Applications/Copilot.app/Contents/MacOS/Copilot"
+    }
+  ],
+  "grants": [
+    {
+      "grant": {
+        "provider": "entra",
+        "client_id": "08ad6f98-a4f8-4635-bb8d-f1a3044760f0",
+        "name": "Some App"
+      },
+      "want": "claude",
+      "by": "client_id"
+    },
+    {
+      "grant": {
+        "provider": "entra",
+        "client_id": "07C030F6-5743-41B7-BA00-0A6E85F37C17",
+        "name": ""
+      },
+      "want": "claude",
+      "by": "client_id"
+    },
+    {
+      "grant": {
+        "provider": "slack",
+        "client_id": "a08sf47r6p4",
+        "name": ""
+      },
+      "want": "claude",
+      "by": "client_id"
+    },
+    {
+      "grant": {
+        "provider": "entra",
+        "client_id": "",
+        "name": "Claude"
+      },
+      "want": "claude",
+      "by": "name"
+    },
+    {
+      "grant": {
+        "provider": "entra",
+        "client_id": "",
+        "name": "  m365   mcp client for claude "
+      },
+      "want": "claude",
+      "by": "name"
+    },
+    {
+      "grant": {
+        "provider": "entra",
+        "client_id": "",
+        "name": "M365 MCP Server for Claude"
+      },
+      "want": "claude",
+      "by": "name"
+    },
+    {
+      "grant": {
+        "provider": "google",
+        "client_id": "",
+        "name": "Claude for Google Drive"
+      },
+      "want": "claude",
+      "by": "name"
+    },
+    {
+      "grant": {
+        "provider": "entra",
+        "client_id": "",
+        "name": "Claude Connector"
+      },
+      "want": "claude",
+      "by": "word"
+    },
+    {
+      "grant": {
+        "provider": "entra",
+        "client_id": "",
+        "name": "Anthropic Connector"
+      },
+      "want": "claude",
+      "by": "word"
+    },
+    {
+      "grant": {
+        "provider": "entra",
+        "client_id": "",
+        "name": "ChatGPT"
+      },
+      "want": "chatgpt",
+      "by": "name"
+    },
+    {
+      "grant": {
+        "provider": "entra",
+        "client_id": "",
+        "name": "OpenAI"
+      },
+      "want": "chatgpt",
+      "by": "name"
+    },
+    {
+      "grant": {
+        "provider": "entra",
+        "client_id": "",
+        "name": "ChatGPT Enterprise"
+      },
+      "want": "chatgpt",
+      "by": "word"
+    },
+    {
+      "grant": {
+        "provider": "entra",
+        "client_id": "",
+        "name": "OpenAI Connector"
+      },
+      "want": "chatgpt",
+      "by": "word"
+    },
+    {
+      "grant": {
+        "provider": "google",
+        "client_id": "",
+        "name": "Grok"
+      },
+      "want": "grok",
+      "by": "name"
+    },
+    {
+      "grant": {
+        "provider": "google",
+        "client_id": "",
+        "name": "xAI Grok"
+      },
+      "want": "grok",
+      "by": "name"
+    },
+    {
+      "grant": {
+        "provider": "google",
+        "client_id": "",
+        "name": "Grok Bot"
+      },
+      "want": "grok",
+      "by": "word"
+    },
+    {
+      "grant": {
+        "provider": "google",
+        "client_id": "",
+        "name": "xAI Assistant"
+      },
+      "want": "grok",
+      "by": "word"
+    },
+    {
+      "grant": {
+        "provider": "entra",
+        "client_id": "",
+        "name": "Perplexity"
+      },
+      "want": "perplexity",
+      "by": "name"
+    },
+    {
+      "grant": {
+        "provider": "entra",
+        "client_id": "",
+        "name": "Perplexity Enterprise"
+      },
+      "want": "perplexity",
+      "by": "name"
+    },
+    {
+      "grant": {
+        "provider": "entra",
+        "client_id": "",
+        "name": "Perplexity Comet"
+      },
+      "want": "perplexity",
+      "by": "word"
+    }
+  ],
+  "framework_packages": [
+    {
+      "ecosystem": "npm",
+      "name": "@openai/agents",
+      "want": "openai-agents"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@openai/agents-core",
+      "want": "openai-agents"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "openai-agents",
+      "want": "openai-agents"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@anthropic-ai/claude-agent-sdk",
+      "want": "claude-agent-sdk"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "claude-agent-sdk",
+      "want": "claude-agent-sdk"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@google/adk",
+      "want": "google-adk"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@google/adk-devtools",
+      "want": "google-adk"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "google-adk",
+      "want": "google-adk"
+    },
+    {
+      "ecosystem": "go",
+      "name": "google.golang.org/adk",
+      "want": "google-adk"
+    },
+    {
+      "ecosystem": "go",
+      "name": "google.golang.org/adk/v2",
+      "want": "google-adk"
+    },
+    {
+      "ecosystem": "maven",
+      "name": "com.google.adk:google-adk",
+      "want": "google-adk"
+    },
+    {
+      "ecosystem": "maven",
+      "name": "com.google.adk:google-adk-dev",
+      "want": "google-adk"
+    },
+    {
+      "ecosystem": "maven",
+      "name": "com.google.adk:google-adk-kotlin-core",
+      "want": "google-adk"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@strands-agents/sdk",
+      "want": "strands-agents"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "strands-agents",
+      "want": "strands-agents"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "strands-harness",
+      "want": "strands-agents"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@langchain/langgraph",
+      "want": "langgraph"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "langgraph",
+      "want": "langgraph"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "langchain",
+      "want": "langchain"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@langchain/core",
+      "want": "langchain"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@langchain/openai",
+      "want": "langchain"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@langchain/anthropic",
+      "want": "langchain"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "langchain",
+      "want": "langchain"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "langchain-openai",
+      "want": "langchain"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "langchain-anthropic",
+      "want": "langchain"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "crewai",
+      "want": "crewai"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "autogen-core",
+      "want": "autogen"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "autogen-agentchat",
+      "want": "autogen"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "autogen-ext",
+      "want": "autogen"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "autogenstudio",
+      "want": "autogen"
+    },
+    {
+      "ecosystem": "nuget",
+      "name": "Microsoft.AutoGen.Contracts",
+      "want": "autogen"
+    },
+    {
+      "ecosystem": "nuget",
+      "name": "Microsoft.AutoGen.Core",
+      "want": "autogen"
+    },
+    {
+      "ecosystem": "nuget",
+      "name": "Microsoft.AutoGen.Core.Grpc",
+      "want": "autogen"
+    },
+    {
+      "ecosystem": "nuget",
+      "name": "Microsoft.AutoGen.RuntimeGateway.Grpc",
+      "want": "autogen"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "ag2",
+      "want": "ag2"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "ag2-classic",
+      "want": "ag2"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "agent-framework",
+      "want": "microsoft-agent-framework"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "agent-framework-core",
+      "want": "microsoft-agent-framework"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "agent-framework-foundry",
+      "want": "microsoft-agent-framework"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "agent-framework-lab",
+      "want": "microsoft-agent-framework"
+    },
+    {
+      "ecosystem": "go",
+      "name": "github.com/microsoft/agent-framework-go",
+      "want": "microsoft-agent-framework"
+    },
+    {
+      "ecosystem": "nuget",
+      "name": "Microsoft.Agents.AI",
+      "want": "microsoft-agent-framework"
+    },
+    {
+      "ecosystem": "nuget",
+      "name": "Microsoft.Agents.AI.Foundry",
+      "want": "microsoft-agent-framework"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "semantic-kernel",
+      "want": "semantic-kernel"
+    },
+    {
+      "ecosystem": "nuget",
+      "name": "Microsoft.SemanticKernel",
+      "want": "semantic-kernel"
+    },
+    {
+      "ecosystem": "nuget",
+      "name": "Microsoft.SemanticKernel.Agents.Core",
+      "want": "semantic-kernel"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "llamaindex",
+      "want": "llamaindex"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@llamaindex/openai",
+      "want": "llamaindex"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "llama-index",
+      "want": "llamaindex"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "llama-index-core",
+      "want": "llamaindex"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "llama-index-llms-openai",
+      "want": "llamaindex"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "pydantic-ai",
+      "want": "pydantic-ai"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "pydantic-ai-slim",
+      "want": "pydantic-ai"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "pydantic-ai-examples",
+      "want": "pydantic-ai"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "smolagents",
+      "want": "smolagents"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "agno",
+      "want": "agno"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "haystack-ai",
+      "want": "haystack"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@mastra/core",
+      "want": "mastra"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "mastra",
+      "want": "mastra"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "create-mastra",
+      "want": "mastra"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "ai",
+      "want": "vercel-ai-sdk"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@ai-sdk/openai",
+      "want": "vercel-ai-sdk"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@ai-sdk/gateway",
+      "want": "vercel-ai-sdk"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "bedrock-agentcore",
+      "want": "bedrock-agentcore"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "bedrock-agentcore",
+      "want": "bedrock-agentcore"
+    },
+    {
+      "ecosystem": "maven",
+      "name": "dev.langchain4j:langchain4j",
+      "want": "langchain4j"
+    },
+    {
+      "ecosystem": "maven",
+      "name": "dev.langchain4j:langchain4j-open-ai",
+      "want": "langchain4j"
+    },
+    {
+      "ecosystem": "maven",
+      "name": "dev.langchain4j:langchain4j-ollama",
+      "want": "langchain4j"
+    },
+    {
+      "ecosystem": "maven",
+      "name": "dev.langchain4j:langchain4j-bom",
+      "want": "langchain4j"
+    },
+    {
+      "ecosystem": "maven",
+      "name": "org.springframework.ai:spring-ai-bom",
+      "want": "spring-ai"
+    },
+    {
+      "ecosystem": "maven",
+      "name": "org.springframework.ai:spring-ai-starter-model-openai",
+      "want": "spring-ai"
+    },
+    {
+      "ecosystem": "maven",
+      "name": "org.springframework.ai:spring-ai-openai",
+      "want": "spring-ai"
+    },
+    {
+      "ecosystem": "go",
+      "name": "github.com/cloudwego/eino",
+      "want": "eino"
+    },
+    {
+      "ecosystem": "go",
+      "name": "github.com/tmc/langchaingo",
+      "want": "langchaingo"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "genkit",
+      "want": "genkit"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@genkit-ai/google-genai",
+      "want": "genkit"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "genkit-cli",
+      "want": "genkit"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "genkit-fastapi",
+      "want": "genkit"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "genkit-flask",
+      "want": "genkit"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "genkit-django",
+      "want": "genkit"
+    },
+    {
+      "ecosystem": "go",
+      "name": "github.com/firebase/genkit/go",
+      "want": "genkit"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@microsoft/agent-governance-sdk",
+      "want": "agent-governance-toolkit"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "agent-governance-toolkit",
+      "want": "agent-governance-toolkit"
+    },
+    {
+      "ecosystem": "go",
+      "name": "github.com/microsoft/agent-governance-toolkit/agent-governance-golang",
+      "want": "agent-governance-toolkit"
+    },
+    {
+      "ecosystem": "nuget",
+      "name": "Microsoft.AgentGovernance",
+      "want": "agent-governance-toolkit"
+    },
+    {
+      "ecosystem": "nuget",
+      "name": "Microsoft.AgentGovernance.Extensions.ModelContextProtocol",
+      "want": "agent-governance-toolkit"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "mcp",
+      "want": "mcp-python"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "fastmcp",
+      "want": "fastmcp"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@modelcontextprotocol/sdk",
+      "want": "mcp-typescript"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@modelcontextprotocol/server",
+      "want": "mcp-typescript"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@modelcontextprotocol/client",
+      "want": "mcp-typescript"
+    },
+    {
+      "ecosystem": "go",
+      "name": "github.com/modelcontextprotocol/go-sdk",
+      "want": "mcp-go-sdk"
+    },
+    {
+      "ecosystem": "go",
+      "name": "github.com/mark3labs/mcp-go",
+      "want": "mcp-go-mark3labs"
+    },
+    {
+      "ecosystem": "maven",
+      "name": "io.modelcontextprotocol.sdk:mcp",
+      "want": "mcp-java"
+    },
+    {
+      "ecosystem": "maven",
+      "name": "io.modelcontextprotocol.sdk:mcp-core",
+      "want": "mcp-java"
+    },
+    {
+      "ecosystem": "nuget",
+      "name": "ModelContextProtocol",
+      "want": "mcp-csharp"
+    },
+    {
+      "ecosystem": "nuget",
+      "name": "ModelContextProtocol.Core",
+      "want": "mcp-csharp"
+    },
+    {
+      "ecosystem": "nuget",
+      "name": "ModelContextProtocol.AspNetCore",
+      "want": "mcp-csharp"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "dspy",
+      "want": "dspy"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "camel-ai",
+      "want": "camel-ai"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "livekit-agents",
+      "want": "livekit-agents"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "beeai-framework",
+      "want": "beeai-framework"
+    },
+    {
+      "ecosystem": "pypi",
+      "name": "beeai-framework",
+      "want": "beeai-framework"
+    },
+    {
+      "ecosystem": "maven",
+      "name": "ai.koog:koog-agents-jvm",
+      "want": "koog"
+    },
+    {
+      "ecosystem": "maven",
+      "name": "ai.koog:koog-agents-additions-jvm",
+      "want": "koog"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@voltagent/core",
+      "want": "voltagent"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@voltagent/libsql",
+      "want": "voltagent"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@voltagent/logger",
+      "want": "voltagent"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@voltagent/server-hono",
+      "want": "voltagent"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "create-voltagent-app",
+      "want": "voltagent"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "agents",
+      "want": "cloudflare-agents"
+    }
+  ],
+  "framework_imports": [
+    {
+      "language": "python",
+      "line": "from agents import Agent, Runner",
+      "want": "openai-agents"
+    },
+    {
+      "language": "javascript",
+      "line": "import { Agent, run } from '@openai/agents';",
+      "want": "openai-agents"
+    },
+    {
+      "language": "python",
+      "line": "from claude_agent_sdk import query, ClaudeAgentOptions",
+      "want": "claude-agent-sdk"
+    },
+    {
+      "language": "javascript",
+      "line": "import { query } from \"@anthropic-ai/claude-agent-sdk\";",
+      "want": "claude-agent-sdk"
+    },
+    {
+      "language": "python",
+      "line": "from google.adk import Agent",
+      "want": "google-adk"
+    },
+    {
+      "language": "javascript",
+      "line": "import {LlmAgent, GOOGLE_SEARCH} from '@google/adk';",
+      "want": "google-adk"
+    },
+    {
+      "language": "go",
+      "line": "\t\"google.golang.org/adk/v2\"",
+      "want": "google-adk"
+    },
+    {
+      "language": "java",
+      "line": "import com.google.adk.agents.LlmAgent;",
+      "want": "google-adk"
+    },
+    {
+      "language": "python",
+      "line": "from strands import Agent",
+      "want": "strands-agents"
+    },
+    {
+      "language": "javascript",
+      "line": "import { Agent } from '@strands-agents/sdk'",
+      "want": "strands-agents"
+    },
+    {
+      "language": "python",
+      "line": "from langgraph.graph import StateGraph, START, END",
+      "want": "langgraph"
+    },
+    {
+      "language": "javascript",
+      "line": "import { StateGraph, START, END } from \"@langchain/langgraph\";",
+      "want": "langgraph"
+    },
+    {
+      "language": "python",
+      "line": "from langchain.chat_models import init_chat_model",
+      "want": "langchain"
+    },
+    {
+      "language": "javascript",
+      "line": "import { ChatAnthropic } from \"@langchain/anthropic\";",
+      "want": "langchain"
+    },
+    {
+      "language": "python",
+      "line": "from crewai import Crew, Agent, Task, Process",
+      "want": "crewai"
+    },
+    {
+      "language": "python",
+      "line": "from autogen_agentchat.agents import AssistantAgent",
+      "want": "autogen"
+    },
+    {
+      "language": "csharp",
+      "line": "using Microsoft.AutoGen.Core;",
+      "want": "autogen"
+    },
+    {
+      "language": "python",
+      "line": "from autogen import ConversableAgent, GroupChat",
+      "want": "ag2"
+    },
+    {
+      "language": "python",
+      "line": "from agent_framework import Agent",
+      "want": "microsoft-agent-framework"
+    },
+    {
+      "language": "go",
+      "line": "\t\"github.com/microsoft/agent-framework-go/agent\"",
+      "want": "microsoft-agent-framework"
+    },
+    {
+      "language": "csharp",
+      "line": "using Microsoft.Agents.AI;",
+      "want": "microsoft-agent-framework"
+    },
+    {
+      "language": "python",
+      "line": "from semantic_kernel.agents import ChatCompletionAgent",
+      "want": "semantic-kernel"
+    },
+    {
+      "language": "csharp",
+      "line": "using Microsoft.SemanticKernel;",
+      "want": "semantic-kernel"
+    },
+    {
+      "language": "python",
+      "line": "from llama_index.core.agent.workflow import FunctionAgent",
+      "want": "llamaindex"
+    },
+    {
+      "language": "javascript",
+      "line": "import { agent } from \"@llamaindex/openai\";",
+      "want": "llamaindex"
+    },
+    {
+      "language": "python",
+      "line": "from pydantic_ai import Agent",
+      "want": "pydantic-ai"
+    },
+    {
+      "language": "python",
+      "line": "from smolagents import CodeAgent, WebSearchTool, InferenceClientModel",
+      "want": "smolagents"
+    },
+    {
+      "language": "python",
+      "line": "from agno.agent import Agent",
+      "want": "agno"
+    },
+    {
+      "language": "python",
+      "line": "from haystack.components.agents import Agent",
+      "want": "haystack"
+    },
+    {
+      "language": "javascript",
+      "line": "import { Agent } from \"@mastra/core/agent\"",
+      "want": "mastra"
+    },
+    {
+      "language": "javascript",
+      "line": "import { ModelMessage, streamText } from 'ai';",
+      "want": "vercel-ai-sdk"
+    },
+    {
+      "language": "python",
+      "line": "from bedrock_agentcore import BedrockAgentCoreApp",
+      "want": "bedrock-agentcore"
+    },
+    {
+      "language": "javascript",
+      "line": "import { BedrockAgentCoreApp } from 'bedrock-agentcore/runtime'",
+      "want": "bedrock-agentcore"
+    },
+    {
+      "language": "java",
+      "line": "import dev.langchain4j.service.AiServices;",
+      "want": "langchain4j"
+    },
+    {
+      "language": "java",
+      "line": "import org.springframework.ai.chat.client.ChatClient;",
+      "want": "spring-ai"
+    },
+    {
+      "language": "go",
+      "line": "\t\"github.com/cloudwego/eino/adk\"",
+      "want": "eino"
+    },
+    {
+      "language": "go",
+      "line": "\t\"github.com/tmc/langchaingo/llms/openai\"",
+      "want": "langchaingo"
+    },
+    {
+      "language": "javascript",
+      "line": "import { genkit } from 'genkit';",
+      "want": "genkit"
+    },
+    {
+      "language": "go",
+      "line": "\t\"github.com/firebase/genkit/go/genkit\"",
+      "want": "genkit"
+    },
+    {
+      "language": "python",
+      "line": "from agentmesh.governance import govern",
+      "want": "agent-governance-toolkit"
+    },
+    {
+      "language": "javascript",
+      "line": "import { PolicyEngine } from \"@microsoft/agent-governance-sdk\";",
+      "want": "agent-governance-toolkit"
+    },
+    {
+      "language": "go",
+      "line": "\tagentmesh \"github.com/microsoft/agent-governance-toolkit/agent-governance-golang\"",
+      "want": "agent-governance-toolkit"
+    },
+    {
+      "language": "csharp",
+      "line": "using AgentGovernance;",
+      "want": "agent-governance-toolkit"
+    },
+    {
+      "language": "python",
+      "line": "from mcp.server import MCPServer",
+      "want": "mcp-python"
+    },
+    {
+      "language": "python",
+      "line": "from fastmcp import FastMCP",
+      "want": "fastmcp"
+    },
+    {
+      "language": "javascript",
+      "line": "import { McpServer } from '@modelcontextprotocol/server';",
+      "want": "mcp-typescript"
+    },
+    {
+      "language": "go",
+      "line": "\t\"github.com/modelcontextprotocol/go-sdk/mcp\"",
+      "want": "mcp-go-sdk"
+    },
+    {
+      "language": "go",
+      "line": "\t\"github.com/mark3labs/mcp-go/server\"",
+      "want": "mcp-go-mark3labs"
+    },
+    {
+      "language": "java",
+      "line": "import io.modelcontextprotocol.json.*;",
+      "want": "mcp-java"
+    },
+    {
+      "language": "csharp",
+      "line": "using ModelContextProtocol.Server;",
+      "want": "mcp-csharp"
+    },
+    {
+      "language": "python",
+      "line": "import dspy",
+      "want": "dspy"
+    },
+    {
+      "language": "python",
+      "line": "from camel.agents import ChatAgent",
+      "want": "camel-ai"
+    },
+    {
+      "language": "python",
+      "line": "from livekit.agents import Agent, AgentSession",
+      "want": "livekit-agents"
+    },
+    {
+      "language": "python",
+      "line": "from beeai_framework.agents.requirement import RequirementAgent",
+      "want": "beeai-framework"
+    },
+    {
+      "language": "javascript",
+      "line": "import { RequirementAgent } from \"beeai-framework/agents/requirement\";",
+      "want": "beeai-framework"
+    },
+    {
+      "language": "java",
+      "line": "import ai.koog.agents.core.agent.AIAgent",
+      "want": "koog"
+    },
+    {
+      "language": "javascript",
+      "line": "import { VoltAgent, Agent, Memory } from \"@voltagent/core\";",
+      "want": "voltagent"
+    },
+    {
+      "language": "javascript",
+      "line": "import { Agent, routeAgentRequest, callable } from \"agents\";",
+      "want": "cloudflare-agents"
+    },
+    {
+      "language": "python",
+      "line": "from agents.mcp import MCPServerStdio",
+      "want": "openai-agents"
+    },
+    {
+      "language": "python",
+      "line": "from livekit import agents",
+      "want": "livekit-agents"
+    }
+  ],
+  "ai_hosts": [
+    {
+      "host": "api.openai.com",
+      "want": "api.openai.com"
+    },
+    {
+      "host": "api.anthropic.com",
+      "want": "api.anthropic.com"
+    },
+    {
+      "host": "generativelanguage.googleapis.com",
+      "want": "generativelanguage.googleapis.com"
+    },
+    {
+      "host": "aiplatform.googleapis.com",
+      "want": "aiplatform.googleapis.com"
+    },
+    {
+      "host": "us-central1-aiplatform.googleapis.com",
+      "want": "*-aiplatform.googleapis.com"
+    },
+    {
+      "host": "claude.googleapis.com",
+      "want": "claude.googleapis.com"
+    },
+    {
+      "host": "myresource.openai.azure.com",
+      "want": "*.openai.azure.com"
+    },
+    {
+      "host": "myresource.services.ai.azure.com",
+      "want": "*.services.ai.azure.com"
+    },
+    {
+      "host": "bedrock-runtime.us-east-1.amazonaws.com",
+      "want": "bedrock-runtime.*.amazonaws.com"
+    },
+    {
+      "host": "bedrock-runtime-fips.us-east-1.amazonaws.com",
+      "want": "bedrock-runtime-fips.*.amazonaws.com"
+    },
+    {
+      "host": "bedrock.us-west-2.amazonaws.com",
+      "want": "bedrock.*.amazonaws.com"
+    },
+    {
+      "host": "bedrock-agent-runtime.eu-west-1.amazonaws.com",
+      "want": "bedrock-agent-runtime.*.amazonaws.com"
+    },
+    {
+      "host": "bedrock-agent-runtime-fips.us-east-1.amazonaws.com",
+      "want": "bedrock-agent-runtime-fips.*.amazonaws.com"
+    },
+    {
+      "host": "bedrock-agent.us-east-1.amazonaws.com",
+      "want": "bedrock-agent.*.amazonaws.com"
+    },
+    {
+      "host": "bedrock-mantle.us-east-1.api.aws",
+      "want": "bedrock-mantle.*.api.aws"
+    },
+    {
+      "host": "aws-external-anthropic.us-east-1.api.aws",
+      "want": "aws-external-anthropic.*.api.aws"
+    },
+    {
+      "host": "api.mistral.ai",
+      "want": "api.mistral.ai"
+    },
+    {
+      "host": "api.cohere.com",
+      "want": "api.cohere.com"
+    },
+    {
+      "host": "api.groq.com",
+      "want": "api.groq.com"
+    },
+    {
+      "host": "api.together.ai",
+      "want": "api.together.ai"
+    },
+    {
+      "host": "api-inference.together.ai",
+      "want": "api-inference.together.ai"
+    },
+    {
+      "host": "api.fireworks.ai",
+      "want": "api.fireworks.ai"
+    },
+    {
+      "host": "api.x.ai",
+      "want": "api.x.ai"
+    },
+    {
+      "host": "api.deepseek.com",
+      "want": "api.deepseek.com"
+    },
+    {
+      "host": "api.perplexity.ai",
+      "want": "api.perplexity.ai"
+    },
+    {
+      "host": "openrouter.ai",
+      "want": "openrouter.ai"
+    },
+    {
+      "host": "router.huggingface.co",
+      "want": "router.huggingface.co"
+    },
+    {
+      "host": "api.replicate.com",
+      "want": "api.replicate.com"
+    },
+    {
+      "host": "api.cerebras.ai",
+      "want": "api.cerebras.ai"
+    },
+    {
+      "host": "api.ai21.com",
+      "want": "api.ai21.com"
+    },
+    {
+      "host": "integrate.api.nvidia.com",
+      "want": "integrate.api.nvidia.com"
+    },
+    {
+      "host": "ollama.com",
+      "want": "ollama.com"
+    },
+    {
+      "host": "gateway.ai.cloudflare.com",
+      "want": "gateway.ai.cloudflare.com"
+    },
+    {
+      "host": "ai-gateway.vercel.sh",
+      "want": "ai-gateway.vercel.sh"
+    },
+    {
+      "host": "api.moonshot.ai",
+      "want": "api.moonshot.ai"
+    },
+    {
+      "host": "api.z.ai",
+      "want": "api.z.ai"
+    },
+    {
+      "host": "api.deepinfra.com",
+      "want": "api.deepinfra.com"
+    },
+    {
+      "host": "api.tokenfactory.nebius.com",
+      "want": "api.tokenfactory.nebius.com"
+    },
+    {
+      "host": "api.novita.ai",
+      "want": "api.novita.ai"
+    },
+    {
+      "host": "api.siliconflow.com",
+      "want": "api.siliconflow.com"
+    },
+    {
+      "host": "inference.baseten.co",
+      "want": "inference.baseten.co"
+    },
+    {
+      "host": "api.voyageai.com",
+      "want": "api.voyageai.com"
+    },
+    {
+      "host": "api.jina.ai",
+      "want": "api.jina.ai"
+    },
+    {
+      "host": "r.jina.ai",
+      "want": "r.jina.ai"
+    },
+    {
+      "host": "s.jina.ai",
+      "want": "s.jina.ai"
+    },
+    {
+      "host": "us-south.ml.cloud.ibm.com",
+      "want": "*.ml.cloud.ibm.com"
+    },
+    {
+      "host": "cn-beijing.maas.aliyuncs.com",
+      "want": "*.maas.aliyuncs.com"
+    }
+  ],
+  "hook_commands": [
+    {
+      "command": "cupcake eval --harness claude --policy-dir $CLAUDE_PROJECT_DIR/.cupcake",
+      "want": "cupcake"
+    },
+    {
+      "command": "dcg",
+      "want": "dcg"
+    },
+    {
+      "command": "ptuf hook claude",
+      "want": "ptuf"
+    },
+    {
+      "command": "claw-hooks hook --format cursor",
+      "want": "claw-hooks"
+    },
+    {
+      "command": "ggshield secret scan ai-hook",
+      "want": "ggshield"
+    },
+    {
+      "command": "sondera hook claude install",
+      "want": "sondera"
+    },
+    {
+      "command": "gryph",
+      "want": "gryph"
+    },
+    {
+      "command": "numbat hook install --agent codex --emit all --enforce",
+      "want": "numbat"
+    }
+  ],
+  "negative_imports": [
+    {
+      "language": "python",
+      "line": "from agents import helpers"
+    },
+    {
+      "language": "python",
+      "line": "import agents"
+    },
+    {
+      "language": "python",
+      "line": "from livekit import api"
+    },
+    {
+      "language": "python",
+      "line": "import livekit"
+    }
+  ]
+}

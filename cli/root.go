@@ -2,9 +2,11 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -18,11 +20,23 @@ const (
 
 // NewRootCommand builds a fresh command tree on every call.
 func NewRootCommand() *cobra.Command {
+	return newRootCommand(time.Now)
+}
+
+// newRootCommand builds the command tree with an injected clock, so the age of
+// the signatures does not depend on today's date in tests.
+func newRootCommand(now func() time.Time) *cobra.Command {
+	return newRootWith(now, defaultDeps())
+}
+
+// newRootWith builds the command tree with injected dependencies, so tests
+// replace the registry, machine, keychain, terminal and state folder.
+func newRootWith(now func() time.Time, d deps) *cobra.Command {
 	root := &cobra.Command{
 		Use:   "trustabl-discover",
 		Short: "Find the AI agents a company runs",
 		Long: "Trustabl Discover finds the AI agents a company runs.\n\n" +
-			"This build has one command, version. The discovery commands are not in it yet.",
+			"The discovery run itself is not in this build yet.",
 		// No Args validator here. Cobra's own check for a root command with
 		// subcommands rejects an unknown command and names the closest one.
 		SilenceUsage:  true,
@@ -33,8 +47,7 @@ func NewRootCommand() *cobra.Command {
 				return err
 			}
 			if showVersion {
-				_, err := fmt.Fprint(cmd.OutOrStdout(), currentBuildInfo().String())
-				return err
+				return printVersion(cmd, now())
 			}
 			return cmd.Help()
 		},
@@ -43,8 +56,15 @@ func NewRootCommand() *cobra.Command {
 	// stay: they only print suggestions and return success.
 	root.CompletionOptions.DisableDefaultCmd = true
 	root.Flags().Bool("version", false, "print the version and exit")
+	root.PersistentFlags().String("signatures", "", "use a newer signatures bundle from `FILE`, checked like a release")
+	root.PersistentFlags().String("state-dir", "", "keep state in `DIR` (default: trustabl-discover in your user config folder)")
 	root.SetHelpCommand(newHelpCommand(root))
-	root.AddCommand(newVersionCommand())
+	root.AddCommand(newVersionCommand(now))
+	root.AddCommand(newDoctorCommand(now, d))
+	root.AddCommand(newConnectCommand(d))
+	root.AddCommand(newDisconnectCommand(d))
+	root.AddCommand(newCodeCommand(now))
+	root.AddCommand(newEndpointCommand(now))
 	return root
 }
 
@@ -74,11 +94,27 @@ func newHelpCommand(root *cobra.Command) *cobra.Command {
 // trustabl-discover command clears it in its main function. A program that
 // calls Run decides this for itself.
 func Run(args []string, stdout, stderr io.Writer) int {
-	root := NewRootCommand()
+	return run(args, stdout, stderr, time.Now)
+}
+
+func run(args []string, stdout, stderr io.Writer, now func() time.Time) int {
+	return runWith(args, stdout, stderr, now, defaultDeps())
+}
+
+// runWith is run with injected dependencies.
+func runWith(args []string, stdout, stderr io.Writer, now func() time.Time, d deps) int {
+	root := newRootWith(now, d)
 	root.SetArgs(args)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
 	if err := root.Execute(); err != nil {
+		var ee *exitError
+		if errors.As(err, &ee) {
+			if ee.msg != "" {
+				fmt.Fprintf(stderr, "trustabl-discover: %s\n", ee.msg)
+			}
+			return ee.code
+		}
 		fmt.Fprintf(stderr, "trustabl-discover: %v\n", err)
 		fmt.Fprintln(stderr, `Run "trustabl-discover --help" for usage.`)
 		return ExitError
