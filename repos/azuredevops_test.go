@@ -235,7 +235,7 @@ func TestAzureDevOps_Detect(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !a.Detected || a.Credential["token"] != adoPAT() || len(a.Credential) != 1 || a.From != "AZURE_DEVOPS_EXT_PAT" || a.Validated {
+		if !a.Detected || a.Credential["token"] != adoPAT() || len(a.Credential) != 1 || a.From != "AZURE_DEVOPS_EXT_PAT" || a.Validated || len(a.Signals) != 0 {
 			t.Fatalf("availability = %+v", a)
 		}
 	})
@@ -259,8 +259,8 @@ func TestAzureDevOps_Detect(t *testing.T) {
 		if err != nil || a.Credential != nil || a.From != "" {
 			t.Fatalf("availability = %+v, %v", a, err)
 		}
-		if !a.Detected {
-			t.Fatal("az on PATH is a signal")
+		if a.Detected || len(a.Signals) != 0 {
+			t.Fatalf("availability = %+v: az on PATH with no token is a probe, which the caller checks", a)
 		}
 	})
 	t.Run("nothing", func(t *testing.T) {

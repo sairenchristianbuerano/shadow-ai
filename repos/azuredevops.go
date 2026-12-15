@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"path"
 	"regexp"
 	"strings"
 
@@ -218,26 +217,14 @@ func (h *adoHostState) forget() { h.auth = "" }
 // adoDetect borrows a credential from the personal access token variable or
 // from the az session. It sends no request.
 func adoDetect(ctx context.Context, env connector.Env) (connector.Availability, error) {
-	var a connector.Availability
-	if _, ok := env.Getenv("AZURE_DEVOPS_EXT_PAT"); ok {
-		a.Signals = append(a.Signals, connector.Probe{Kind: connector.ProbeEnv, Name: "AZURE_DEVOPS_EXT_PAT"})
-	}
-	if _, ok := env.LookPath("az"); ok {
-		a.Signals = append(a.Signals, connector.Probe{Kind: connector.ProbeCommand, Name: "az"})
-	}
-	if env.Home != "" {
-		if _, err := env.ReadFile(path.Join(env.Home, ".azure/azuredevops/config")); err == nil {
-			a.Signals = append(a.Signals, connector.Probe{Kind: connector.ProbeFile, Name: "~/.azure/azuredevops/config"})
-		}
-	}
-	a.Detected = len(a.Signals) > 0
+	// The probes (az, the variable, the config file) are checked by the
+	// caller, so only a credential marks the source found here.
 	if v, name := firstVar(env, "AZURE_DEVOPS_EXT_PAT"); v != "" {
-		a.Credential, a.From, a.Detected = map[string]string{"token": v}, name, true
-		return a, nil
+		return connector.Availability{Detected: true, Credential: map[string]string{"token": v}, From: name}, nil
 	}
 	if v, ok := commandToken(ctx, env, "az", "account", "get-access-token", "--resource", adoResource,
 		"--query", "accessToken", "--output", "tsv"); ok {
-		a.Credential, a.From, a.Detected = map[string]string{"access_token": v}, "az account get-access-token", true
+		return connector.Availability{Detected: true, Credential: map[string]string{"access_token": v}, From: "az account get-access-token"}, nil
 	}
-	return a, nil
+	return connector.Availability{}, nil
 }

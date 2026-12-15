@@ -276,7 +276,7 @@ func TestGitLab_Detect(t *testing.T) {
 		{name: "CLI output when no variable",
 			env: connectortest.FakeEnv{Path: map[string]string{"glab": "/bin/glab"},
 				Output: map[string][]byte{cliLine: []byte(tok + "\n")}},
-			wantCred: tok, wantFrom: "glab", wantVal: true},
+			wantCred: tok, wantFrom: "glab config get token", wantVal: true},
 		{name: "custom host from a bare name",
 			env:      connectortest.FakeEnv{Vars: map[string]string{"GITLAB_TOKEN": tok, "GITLAB_HOST": "gitlab.corp.test"}},
 			wantCred: tok, wantFrom: "GITLAB_TOKEN", wantSet: map[string]string{"url": "https://gitlab.corp.test"}, wantVal: true},
@@ -286,7 +286,7 @@ func TestGitLab_Detect(t *testing.T) {
 		{name: "CLI asked for the custom host",
 			env: connectortest.FakeEnv{Vars: map[string]string{"GITLAB_HOST": "gitlab.corp.test"}, Path: map[string]string{"glab": "/bin/glab"},
 				Output: map[string][]byte{"glab config get token --host gitlab.corp.test": []byte(tok)}},
-			wantCred: tok, wantFrom: "glab", wantSet: map[string]string{"url": "https://gitlab.corp.test"}, wantVal: true},
+			wantCred: tok, wantFrom: "glab config get token", wantSet: map[string]string{"url": "https://gitlab.corp.test"}, wantVal: true},
 		{name: "gitlab.com in GITLAB_HOST sets no url",
 			env:      connectortest.FakeEnv{Vars: map[string]string{"GITLAB_TOKEN": tok, "GITLAB_HOST": "gitlab.com"}},
 			wantCred: tok, wantFrom: "GITLAB_TOKEN", wantVal: true},
@@ -344,6 +344,9 @@ func TestGitLab_Detect(t *testing.T) {
 			if av.Validated != tc.wantVal {
 				t.Fatalf("Validated = %v, want %v", av.Validated, tc.wantVal)
 			}
+			if want := tc.wantCred != "" || tc.wantCode != ""; av.Detected != want || len(av.Signals) != 0 {
+				t.Fatalf("Detected = %v, want %v; Signals = %v", av.Detected, want, av.Signals)
+			}
 			if !mapsEqual(av.Settings, tc.wantSet) {
 				t.Fatalf("Settings = %v, want %v", av.Settings, tc.wantSet)
 			}
@@ -373,8 +376,8 @@ func TestGitLab_DetectCommandError(t *testing.T) {
 	if err != nil || av.Credential != nil || av.From != "" {
 		t.Fatalf("detect = %+v, %v", av, err)
 	}
-	if !av.Detected {
-		t.Fatal("glab on PATH should still be a signal")
+	if av.Detected || len(av.Signals) != 0 {
+		t.Fatalf("detect = %+v: glab on PATH with no token is a probe, which the caller checks", av)
 	}
 }
 

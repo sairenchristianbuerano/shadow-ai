@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -334,6 +335,7 @@ func TestGitHub_Detect(t *testing.T) {
 		wantValid    bool
 		wantCode     string
 		wantPrefix   bool
+		refused      bool
 	}{
 		{
 			name:         "GH_TOKEN wins over GITHUB_TOKEN",
@@ -387,6 +389,7 @@ func TestGitHub_Detect(t *testing.T) {
 			name:         "refused token",
 			env:          connectortest.FakeEnv{Vars: map[string]string{"GH_TOKEN": ghp}},
 			wantDetected: true, wantFrom: "GH_TOKEN", wantToken: ghp, wantCode: connector.CodeCredentialRefused,
+			refused: true,
 		},
 		{
 			name: "token with a space is ignored",
@@ -420,8 +423,8 @@ func TestGitHub_Detect(t *testing.T) {
 			} else if err != nil {
 				t.Fatal(err)
 			}
-			if av.Detected != tt.wantDetected {
-				t.Fatalf("Detected = %v", av.Detected)
+			if av.Detected != tt.wantDetected || len(av.Signals) != 0 {
+				t.Fatalf("Detected = %v, Signals = %v", av.Detected, av.Signals)
 			}
 			if !tt.wantDetected {
 				if av.Credential != nil || av.From != "" {
@@ -432,7 +435,11 @@ func TestGitHub_Detect(t *testing.T) {
 			if av.From != tt.wantFrom || strings.Contains(av.From, tt.wantToken) {
 				t.Fatalf("From = %q", av.From)
 			}
-			if av.Credential["token"] != tt.wantToken || len(av.Credential) != 1 {
+			if tt.refused {
+				if av.Credential != nil || strings.Contains(fmt.Sprintf("%+v", av), tt.wantToken) {
+					t.Fatal("a refused token stays in the result")
+				}
+			} else if av.Credential["token"] != tt.wantToken || len(av.Credential) != 1 {
 				t.Fatalf("credential = %v", av.Credential)
 			}
 			if av.Validated != tt.wantValid {

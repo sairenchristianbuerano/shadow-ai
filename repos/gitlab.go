@@ -247,28 +247,22 @@ func (h *gitlabHost) forget() { h.token = "" }
 // gitlabDetect borrows a token from GITLAB_TOKEN or the glab CLI and asks
 // GitLab who it is.
 func gitlabDetect(ctx context.Context, env connector.Env) (connector.Availability, error) {
-	var av connector.Availability
-	if _, ok := env.Getenv("GITLAB_TOKEN"); ok {
-		av.Signals = append(av.Signals, connector.Probe{Kind: connector.ProbeEnv, Name: "GITLAB_TOKEN"})
-	}
-	if _, ok := env.LookPath("glab"); ok {
-		av.Signals = append(av.Signals, connector.Probe{Kind: connector.ProbeCommand, Name: "glab"})
-	}
+	// The probes (glab, GITLAB_TOKEN) are checked by the caller, so only a
+	// token marks the source found here.
 	hostName, base := gitlabHostFromEnv(env)
-	if hostName != "gitlab.com" {
-		av.Settings = map[string]string{"url": base}
-	}
 	token, from := firstVar(env, "GITLAB_TOKEN")
 	if token == "" {
 		if t, ok := commandToken(ctx, env, "glab", "config", "get", "token", "--host", hostName); ok {
-			token, from = t, "glab"
+			token, from = t, "glab config get token"
 		}
 	}
-	av.Detected = len(av.Signals) > 0 || token != ""
 	if token == "" {
-		return av, nil
+		return connector.Availability{}, nil
 	}
-	av.From = from
+	av := connector.Availability{Detected: true, From: from}
+	if hostName != "gitlab.com" {
+		av.Settings = map[string]string{"url": base}
+	}
 	if env.Client == nil {
 		av.Credential = map[string]string{"token": token}
 		return av, nil

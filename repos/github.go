@@ -343,6 +343,8 @@ func githubDetect(ctx context.Context, env connector.Env) (connector.Availabilit
 	case err == nil:
 		av.Validated = true
 	case errors.As(err, &ae) && ae.Status == http.StatusUnauthorized:
+		// A refused token never leaves Detect.
+		av.Credential = nil
 		return av, connector.Problemf(connector.CodeCredentialRefused, "GitHub refused the token")
 	}
 	return av, nil
