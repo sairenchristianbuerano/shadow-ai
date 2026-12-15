@@ -24,6 +24,9 @@ type ReportMeta struct {
 	Collector, ToolVersion, Signatures, RunID string
 	Now                                       time.Time
 	Gaps                                      []string
+	// Tested is the sources entry's test status. Only "live" gives live;
+	// anything else, the empty value included, gives untested.
+	Tested string
 }
 
 const (
@@ -175,7 +178,7 @@ func assemble(res *Result, meta ReportMeta, at string, entries []*entry, setups 
 		ID:           ConnectorID,
 		Roles:        []string{schema.RoleAccess, schema.RoleFound, schema.RoleIdentity, schema.RoleRisk},
 		Status:       "used",
-		Tested:       "live",
+		Tested:       testedStatus(meta.Tested),
 		Observations: len(entries),
 	}
 	r := &schema.Report{
@@ -336,4 +339,13 @@ func fileStem(p string) string {
 		return ""
 	}
 	return strings.TrimSuffix(b, path.Ext(b))
+}
+
+// testedStatus keeps "live" and turns every other value into "untested", so
+// a source is never called tested by mistake.
+func testedStatus(s string) string {
+	if s == "live" {
+		return s
+	}
+	return "untested"
 }

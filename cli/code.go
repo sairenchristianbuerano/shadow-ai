@@ -36,6 +36,8 @@ func newCodeCommand(now func() time.Time) *cobra.Command {
 	}
 	cmd.Flags().StringArray("repo", []string{"."}, "local repo to scan (repeatable)")
 	cmd.Flags().Bool("no-analyze", false, "do not run the Analyzer; repos are then reported as candidates")
+	cmd.Flags().String("collector", "discover", "collector name to put in the report and push under")
+	cmd.Flags().String("push", "", "send the report to the Trustabl Console at `URL` (token in TRUSTABL_COLLECTOR_TOKEN)")
 	return cmd
 }
 
@@ -48,12 +50,24 @@ func runCode(cmd *cobra.Command, now func() time.Time) error {
 	if err != nil {
 		return err
 	}
+	collector, _ := cmd.Flags().GetString("collector")
+	if err := checkCollector(collector); err != nil {
+		return err
+	}
+	var target pushTarget
+	if cmd.Flags().Changed("push") {
+		pushTo, _ := cmd.Flags().GetString("push")
+		if target, err = checkPush("--push", pushTo); err != nil {
+			return err
+		}
+	}
 	bundle, err := loadSignatures(cmd)
 	if err != nil {
 		return err
 	}
 	t := now().UTC().Truncate(time.Second)
 	warnIfStale(cmd.ErrOrStderr(), bundle, t)
+	info := codeScanInfo()
 
 	repos := make([]code.RepoInput, 0, len(paths))
 	for _, p := range paths {
@@ -74,11 +88,12 @@ func runCode(cmd *cobra.Command, now func() time.Time) error {
 		return errors.New("could not make a run id")
 	}
 	meta := code.ReportMeta{
-		Collector:   "discover",
+		Collector:   collector,
 		ToolVersion: currentBuildInfo().Version,
 		Signatures:  bundle.Version,
 		RunID:       hex.EncodeToString(id[:]),
 		Now:         t,
+		Tested:      info.Tested.Status(),
 	}
 	if bundle.Stale(t) {
 		meta.Gaps = []string{schema.GapSignaturesStale}
@@ -95,8 +110,16 @@ func runCode(cmd *cobra.Command, now func() time.Time) error {
 		return err
 	}
 
+	untestedNotice(cmd.ErrOrStderr(), info)
 	for _, note := range stderrNotes(res, noAnalyze) {
 		fmt.Fprintln(cmd.ErrOrStderr(), note)
+	}
+	if cmd.Flags().Changed("push") {
+		line, err := sendReport(cmd, report, target, "", t)
+		if err != nil {
+			return &exitError{code: ExitPushFailed, msg: err.Error()}
+		}
+		fmt.Fprintln(cmd.ErrOrStderr(), line)
 	}
 	return nil
 }

@@ -611,6 +611,12 @@ func ValidAgentType(s string) bool {
 	return slices.Contains(agentTypes, s)
 }
 
+// ValidCollector reports whether the schema takes s as a report's collector,
+// so a command can refuse a collector name before it runs.
+func ValidCollector(s string) bool {
+	return collectorShape.MatchString(s) && !looksSecret(s)
+}
+
 var observationFields = []string{"schema_version", "kind", "collector", "source", "observed_at", "layer", "agent_type", "name", "fingerprint", "confidence", "evidence", "person"}
 
 // parseObservation reads one observation of report, returning the field at

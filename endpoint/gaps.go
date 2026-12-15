@@ -32,3 +32,23 @@ func WaveTwoGaps(os string) []string {
 	sort.Strings(out)
 	return out
 }
+
+// CollectorGaps returns the codes a pushed endpoint report names in
+// not_covered: the Wave 2 gaps of every OS, sorted. Every machine sends the
+// same list, so the one coverage row a Console keeps per collector does not
+// change from machine to machine. A machine's own gaps stay in its local
+// report and its summary line.
+func CollectorGaps() []string {
+	set := map[string]bool{}
+	for _, os := range []string{"darwin", "linux", "windows"} {
+		for _, g := range WaveTwoGaps(os) {
+			set[g] = true
+		}
+	}
+	out := make([]string, 0, len(set))
+	for g := range set {
+		out = append(out, g)
+	}
+	sort.Strings(out)
+	return out
+}

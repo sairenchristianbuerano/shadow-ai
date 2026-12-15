@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -60,7 +61,27 @@ func machine() detecttest.Machine {
 	return detecttest.Machine{GOOS: "linux", Home: "/home/dana", Path: map[string]string{"gh": "/usr/bin/gh"}, Apps: []string{"Okta Verify"}}
 }
 
-func TestDoctor_NoConnectors(t *testing.T) {
+const (
+	builtInLine      = "Built in: code (untested), endpoint (untested). They need no credential.\n"
+	untestedFootnote = "Untested, use at your own risk: an untested source has never run against a real account. " +
+		"Tell us how one went: trustabl-discover feedback ID\n"
+)
+
+// TestDoctor_BuiltInConnectors runs doctor over every built-in connector with
+// no credential anywhere: this process's TRUSTABL_ variables cleared, an empty
+// keychain and a machine that holds none. No source that takes a credential may
+// be connected, or reach a status that only a credential check gives, and each
+// source is marked untested. A source that takes none, such as a2a-cards, is
+// ready without one.
+func TestDoctor_BuiltInConnectors(t *testing.T) {
+	for _, kv := range os.Environ() {
+		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "TRUSTABL_") {
+			t.Setenv(k, "")
+			if err := os.Unsetenv(k); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	reg, err := all.Registry()
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +90,42 @@ func TestDoctor_NoConnectors(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut)
 	}
-	for _, want := range []string{"Trustabl Discover doctor\n", "signatures: ", "keychain: available\n", "CI: not detected\n", "No connectors are built into this version.\n"} {
+	columns := regexp.MustCompile(` {2,}`)
+	for _, c := range reg.All() {
+		info := c.Info()
+		id := info.ID
+		var row []string
+		for _, line := range strings.Split(out, "\n") {
+			if strings.HasPrefix(line, id+" ") {
+				row = columns.Split(strings.TrimSpace(line), -1)
+			}
+		}
+		if len(row) < 3 {
+			t.Errorf("doctor has no row for %s:\n%s", id, out)
+			continue
+		}
+		switch row[1] {
+		case detect.StatusReady, detect.StatusRefused, detect.StatusFailed:
+			if len(info.Spec.Credentials) > 0 {
+				t.Errorf("%s is %q with no credential set", id, row[1])
+			}
+		}
+		if row[len(row)-1] != "untested" {
+			t.Errorf("%s is not marked untested: %q", id, row)
+		}
+	}
+	if strings.Count(out, untestedFootnote) != 1 {
+		t.Errorf("the untested line is not printed once:\n%s", out)
+	}
+}
+
+func TestDoctor_NoConnectors(t *testing.T) {
+	code, out, errOut := runDeps(testDeps(t, registryOf(t), machine()), "doctor")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	for _, want := range []string{"Trustabl Discover doctor\n", "signatures: ", "keychain: available\n", "CI: not detected\n",
+		"No connectors are built into this version.\n", builtInLine, untestedFootnote} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
@@ -88,15 +144,15 @@ func TestDoctor_Table(t *testing.T) {
 	for _, want := range []string{
 		"SOURCE", "DETECTED BY", "missing", "connected", "not detected",
 		"gh auth token (borrowed)", "Okta Verify app", "gh on PATH",
-		"found, identity, access", "live 2026-11-01", "untested",
+		"found, identity, access", "live 2026-11-01, trial", "untested",
 		`okta: run "trustabl-discover connect okta" to add a credential`,
-		"Untested sources have never run against a real account. Use them at your own risk.\n",
+		builtInLine, untestedFootnote,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q", want)
 		}
 	}
-	if strings.Count(out, "Untested sources have never run") != 1 {
+	if strings.Count(out, untestedFootnote) != 1 {
 		t.Error("the untested line is not printed exactly once")
 	}
 	if strings.Contains(out, planted()) || strings.Contains(errOut, planted()) {

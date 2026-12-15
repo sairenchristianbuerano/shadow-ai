@@ -1,0 +1,76 @@
+# Microsoft Copilot Studio
+
+Source id `copilot-studio`. Fills: found, identity, access. Mode: snapshot.
+
+**Untested, use at your own risk.** This connector has never run against a real Microsoft Copilot Studio account. Its tests run against a fake server built from the vendor's documented API. If you run it, please [send feedback](#feedback).
+
+It lists the Copilot Studio agents of a tenant, with the tools, connectors and knowledge sources each is built with. It reads two Microsoft APIs, either or both. With both, the inventory says which agents exist and Dataverse fills in what they use. Each agent is one record per environment: the same agent in test and in production is two records. The `agent-365` connector runs after this one and reads the agent ids found here.
+
+## What it reads
+
+The Power Platform inventory API (needs a refresh token):
+
+- `POST /resourcequery/resources/query`: one query for `microsoft.copilotstudio/agents`, 1000 rows a page. It keeps the agent's name and id, its environment id, the ids of the connectors it uses with their enabled operations and what each is used as (tool or knowledge), and whether web search is on for knowledge.
+
+Dataverse, once per environment you list (needs a client secret):
+
+- `GET /api/data/v9.2/bots`: active agents. It keeps `botid`, `name` and `schemaname`.
+- `GET /api/data/v9.2/botcomponents`: the parts of each agent. The answer carries each part's content, but the connector keeps only a tool's name, the connector it uses, and a knowledge source's kind and site host (never the site's path). It keeps none of the content, and never reads topics.
+- `GET /api/data/v9.2/connectionreferences`: which connector each reference points to.
+
+Token requests go to `POST /{id}/oauth2/v2.0/token`. The inventory's API takes only a person's delegated token, once the agent is published and up to 20 minutes late. It lists V2 agents only. Dataverse also holds drafts and classic chatbots.
+
+## Set it up
+
+You need a Microsoft Entra tenant with Copilot Studio, and an Entra app registration. Give a refresh token for the inventory, a client secret plus at least one Dataverse environment for Dataverse, or both. With neither, the connector will not run.
+
+| Field | Variable | Needed | What it is |
+|---|---|---|---|
+| `tenant_id` | `TRUSTABL_COPILOT_STUDIO_TENANT_ID` | yes | The tenant's id or domain. |
+| `client_id` | `TRUSTABL_COPILOT_STUDIO_CLIENT_ID` | yes | The app registration's client id. |
+| `dataverse` | `TRUSTABL_COPILOT_STUDIO_DATAVERSE` | with the client secret | A comma-separated list, each item `<environment id>=<https URL>`, for example `env1=https://acme.crm.dynamics.test`. No user information, query or fragment. |
+| `client_secret` | `TRUSTABL_COPILOT_STUDIO_CLIENT_SECRET` | for Dataverse | The app registration's client secret. |
+| `refresh_token` | `TRUSTABL_COPILOT_STUDIO_REFRESH_TOKEN` | for the inventory | A refresh token of a person with an eligible role. |
+
+The inventory needs a person's token, because an app's own token is refused (403) by that API. Dataverse needs the app's own token. Use both when you can: the inventory finds agents in environments you did not list, and Dataverse names their tools. When a client secret is also given, it is sent with the refresh token. A new refresh token Entra returns is kept in memory for the run only and never written anywhere. The code does not say how to get a refresh token. How you get one is not verified.
+
+Detection reads only `TRUSTABL_ENTRA_TENANT_ID` and `TRUSTABL_ENTRA_CLIENT_ID` (both needed) and `TRUSTABL_ENTRA_CLIENT_SECRET`, shared with `agent-365`. It does not use an Azure CLI session, and it never calls Microsoft. You still give the `dataverse` list yourself. Run `trustabl-discover connect copilot-studio` to store a credential in the OS keychain.
+
+## Least permissions
+
+- Inventory: a person who holds one of Power Platform administrator, Dynamics 365 administrator, Global reader, AI administrator or AI reader (the setup lists AI reader or Global reader). The token scope is `https://api.powerplatform.com/.default` with `offline_access`.
+- Dataverse: add the app as an application user in each environment, with read access to the `bot`, `botcomponent` and `connectionreference` tables only. The token scope is the environment's URL with `/.default`.
+
+The connector only reads. The code does not warn about a broader credential, and it needs none.
+
+## Footprint
+
+| Call | How many per run | Notes |
+|---|---|---|
+| `POST /{id}/oauth2/v2.0/token` | 1 for the inventory, plus 1 for each Dataverse environment | One more when a token is within 2 minutes of expiring. Budget `entra-login`: default 10,000. |
+| `POST /resourcequery/resources/query` | `ceil(agents / 1000)`, at least 1, at most 250 | Budget `power-platform`: default 10,000. |
+| `GET /api/data/v9.2/bots` | `ceil(bots / 50)` for each environment | At most 2000 pages for each table. |
+| `GET /api/data/v9.2/botcomponents` | `ceil(components / 50)` for each environment | Pages are small because a part's content can be up to 1 MB. |
+| `GET /api/data/v9.2/connectionreferences` | `ceil(references / 50)` for each environment | |
+
+Total: `(1 + E) + max(1, ceil(A / 1000)) + the sum over E environments of the three table page counts`, where E is the number of Dataverse environments you list (0 without a client secret) and A the agents in the inventory (the inventory term is 0 without a refresh token). This connector declares no request budget, so each API gets the default of 10,000 requests per run, `dataverse` across all environments together. A large tenant is stopped by 250 inventory pages, 2000 pages a table, and those budgets. An environment that fails is left out whole.
+
+## Audit events
+
+Each run requests tokens from Microsoft Entra ID, then queries the inventory and reads Dataverse tables. It sends no write. Whether Microsoft records these reads in its own audit logs (Entra, Power Platform or Dataverse) is not verified. Check them after a first run.
+
+## What it cannot see
+
+- `classic-agents`: the inventory leaves out classic chatbots (Power Virtual Agents, V1), which only Dataverse holds.
+- `unpublished-agents`: the inventory shows an agent once it is published.
+- `environments-without-dataverse`: an environment the inventory lists agents in that this run cannot read through Dataverse. Its agents' tools are only their connector operations, by operation id, and their knowledge sources are not known. It also marks a Dataverse list given with no client secret.
+- `unlisted-environments`: with no refresh token given, so no inventory read, only the environments in the `dataverse` setting are read.
+- `dataverse-unreadable`: an environment you listed could not be read this run, for instance because its application user is missing. Its agents are left out of this run.
+- `components-unreadable`: a part of an agent could not be read, so a tool or knowledge source may be missing.
+- `inventory-unread`: the inventory could not be read, and Dataverse was read in its place, so agents Dataverse does not hold are missing.
+
+A value the report format refuses is left out, and the report says so (`values-left-out`).
+
+## Feedback
+
+Run `trustabl-discover feedback copilot-studio`. It writes `./trustabl-discover-feedback/copilot-studio-<date>.log` and prints a link to open an issue with the source, version and status filled in. The file lists what the connector's last recorded pass sent: methods, path templates, page counts, retries, statuses, error codes and durations, never a header, body, token, host or record id. No command in this version runs connectors yet, so for now the file says that no pass is recorded. Read the file before you share it. Nothing is uploaded.

@@ -1,0 +1,74 @@
+# Bitbucket Cloud workspace repos
+
+Source id `bitbucket`. Fills: found, identity, access, risk. Mode: snapshot.
+
+**Untested, use at your own risk.** This connector has never run against a real Bitbucket account. Its tests run against a fake server built from the vendor's documented API. If you run it, please [send feedback](#feedback).
+
+It lists the repos of a Bitbucket Cloud workspace, decides from file paths and manifests which ones may hold an agent, clones those, and runs the code scan on each clone. It finds agents in code and adds an owner, the things each agent touches and its risks. Setup, permissions and gaps for all four repo hosts are in [Scanning an organization's repos](../org-scan.md). This page adds the Bitbucket details. Bitbucket Data Center is not supported.
+
+**Status in this build.** No code scan is wired into the four repo connectors yet. A run of this connector ends at once with a problem saying no code scan is set up, before it sends any request to Bitbucket. Detecting a credential and `connect` still work. What follows describes what the connector does once a scan is set up.
+
+## What it reads
+
+- `GET /2.0/repositories/{workspace}` (100 per page): `full_name`, `mainbranch.name`, `size`. A repo with no main branch is skipped.
+- `GET /2.0/repositories/{workspace}/{repo}/src/{ref}/` (recursive to depth 10, 100 per page): the `path` of each entry. At most 10 pages for a repo.
+- `GET /2.0/repositories/{workspace}/{repo}/src/{ref}/{path}`: up to 10 manifest files per repo, such as `package.json` or `requirements.txt`. Each is read only to look for package names of known agent frameworks. A manifest is not kept.
+- `git clone --depth 1` of each candidate repo from `https://bitbucket.org/{workspace}/{repo}.git`, then the code scan reads the clone. See [Code scan](../code-scan.md).
+
+It sends no request to check a credential. A next-page link to another host is not followed. It is treated as an error.
+
+## Set it up
+
+You need a Bitbucket Cloud workspace and a credential that can read its repos.
+
+| Field | Variable | Needed | What it is |
+|---|---|---|---|
+| orgs | `TRUSTABL_BITBUCKET_ORGS` | yes | Workspace ids to scan. |
+| max_repos | `TRUSTABL_BITBUCKET_MAX_REPOS` | no | Most repos to clone in one run, 1 to 100000. Default 1000. |
+| email | `TRUSTABL_BITBUCKET_EMAIL` | with form api_token | The email address of the account that owns the API token. |
+| api_token | `TRUSTABL_BITBUCKET_API_TOKEN` | with form api_token | An API token, on one line, no spaces. |
+| access_token | `TRUSTABL_BITBUCKET_ACCESS_TOKEN` | with form access_token | A workspace, project or repository access token, on one line, no spaces. |
+
+Give either the email with an API token, or an access token. The code uses the API token form first when both are set. The code has no stated preference between the two forms.
+
+Detect borrows no credential. It only notices a remote on `bitbucket.org` in `.git/config` of the working folder. The connector also names `BITBUCKET_WORKSPACE` as a sign to look for, but it is not a credential. You still give a token. Run `trustabl-discover connect bitbucket` to store a credential in the OS keychain.
+
+## Least permissions
+
+- An API token with `read:repository:bitbucket`, or a workspace, project or repository access token that reads repositories.
+- A broader token would add nothing the connector uses. The code does not refuse or warn about one.
+
+## Footprint
+
+| Call | How many per run | Notes |
+|---|---|---|
+| `GET /2.0/repositories/{workspace}` | ceil(repo records / 100) per workspace | At most 1000 pages. More than that is a `repos-not-listed` gap. |
+| `GET /2.0/repositories/{workspace}/{repo}/src/{ref}/` | 1 to 10 per repo | A larger tree counts as cut short, and the repo is cloned. None when the main branch name has a `/`. |
+| `GET /2.0/repositories/{workspace}/{repo}/src/{ref}/{path}` | 0 to 10 per repo | None when a marker path is seen. More than 10 manifests means no reads and a clone. |
+| `git clone` (not an API call) | 1 per candidate repo | At most `max_repos` (default 1000), 5 minutes each. |
+
+API requests per run: list pages + T + M, where T is 1 to 10 for each listed repo and M is at most 10 per repo. The request budget for `bitbucket` is 200,000 per pass; a pass that runs out stops and the report names a gap. Repos over 1 GiB (by the size Bitbucket reports) are not cloned. A pass runs for 10 minutes by default. The code names 6 hours for a large workspace (`PassTimeout`), but nothing in this build sets it yet, so a large workspace would stop at 10 minutes and the report would carry a `pass-timeout` gap.
+
+## Audit events
+
+It signs in with an API token or an access token on every call, lists repos, reads trees and manifests, and clones over HTTPS with the same credential. It sends no write call. Whether Bitbucket records these reads or clones in its own audit log is not verified. Check your Bitbucket audit log after a first run.
+
+## What it cannot see
+
+The first three are always listed. The rest appear when a pass meets them.
+
+- `default-branch-only`: only the main branch was read.
+- `repos-prefiltered`: some repos were skipped on manifests and paths alone.
+- `committers-not-read`: clones are shallow, so who committed is not known.
+- `repos-not-listed`: the repo list was cut short, for example by an error on a later page.
+- `repos-not-scanned`: a clone or scan failed, a repo had no usable name, or time ran out. The reason is one of `missing_permission`, `unreachable`, `timeout`, `provider_error`, `credential_refused`, `rate_limited`, `budget_spent` or `limit_reached`, and `partial` for a repo with no usable name.
+- `repos-over-limit`: more candidates than `max_repos`.
+- `repos-too-large`: repos over 1 GiB were not cloned.
+
+This connector does not list `archived-repos`: the code does not look for archived repos on Bitbucket.
+
+Gaps from the code scan on a repo are added with the reason `partial`.
+
+## Feedback
+
+Run `trustabl-discover feedback bitbucket`. It writes `./trustabl-discover-feedback/bitbucket-<date>.log` and prints a link to open an issue with the source, version and status filled in. The file lists what the connector's last recorded pass sent: methods, path templates, page counts, retries, statuses, error codes and durations, never a header, body, token, host or record id. No command in this version runs connectors yet, so for now the file says that no pass is recorded. Read the file before you share it. Nothing is uploaded.

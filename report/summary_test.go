@@ -19,7 +19,7 @@ Sources used: code
 Sources partly read: endpoint
 Sources failed: okta (credential_refused)
 Sources not connected: entra
-Untested (not yet run against a real account): endpoint, okta
+Untested, use at your own risk: endpoint, okta (never run against a real account)
 Found is blank for 2 of 4 agents. Connect: fleet (free), github (free), google-workspace. Fix: endpoint (partly read).
 Owner is blank for 3 of 4 agents. Connect: entra, google-workspace. Fix: endpoint (partly read), okta (failed).
 Touches is blank for 2 of 4 agents. Connect: github (free), entra.
