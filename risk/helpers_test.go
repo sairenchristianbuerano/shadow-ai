@@ -28,3 +28,10 @@ func sumOf(fs []schema.Factor) int {
 	}
 	return n
 }
+
+// trustablHook is a managed hook that can block and runs Trustabl's own policy
+// program.
+var trustablHook = Hook{CanBlock: true, Program: ProgramTrustabl}
+
+// otherHook is a managed hook that can block and runs a third party's program.
+var otherHook = Hook{CanBlock: true, Program: ProgramThirdParty}

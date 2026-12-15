@@ -64,6 +64,9 @@ type Facts struct {
 	// Owner is how sure we are about the owner. The caller sets it from the
 	// owner sources.
 	Owner OwnerTier
+	// Controls is what the sources show about the agent's controls. The caller
+	// sets it. With no source, the stage is not checked.
+	Controls Controls
 	// TrustablContract is true when the agent has a contract in code, a live
 	// bind or an approval. The caller sets it. It zeroes the no_contract points.
 	TrustablContract bool
