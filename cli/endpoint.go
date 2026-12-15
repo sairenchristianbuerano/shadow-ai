@@ -103,6 +103,7 @@ func runEndpoint(cmd *cobra.Command, now func() time.Time) error {
 		return err
 	}
 	warnIfStale(stderr, b, now())
+	info := endpointScanInfo()
 
 	env, err := localEnv()
 	if err != nil {
@@ -135,6 +136,7 @@ func runEndpoint(cmd *cobra.Command, now func() time.Time) error {
 		Tool:      schema.Tool{Name: "trustabl-discover", Version: ver, Signatures: b.Version},
 		Stale:     b.Stale(now()),
 		Now:       now(),
+		Tested:    info.Tested.Status(),
 	})
 	if err != nil {
 		return err
@@ -161,6 +163,8 @@ func runEndpoint(cmd *cobra.Command, now func() time.Time) error {
 	if _, err := w.Write(append(canon, '\n')); err != nil {
 		return err
 	}
+	// The summary stays the last line.
+	untestedNotice(stderr, info)
 	fmt.Fprintln(stderr, out.Summary.Line())
 	if !out.Summary.Complete {
 		return &exitError{code: ExitPartial}

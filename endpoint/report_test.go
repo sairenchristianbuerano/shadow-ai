@@ -227,6 +227,22 @@ func TestReport_DeviceKeysEverywhere(t *testing.T) {
 	}
 }
 
+func TestReport_Tested(t *testing.T) {
+	res := baseResult()
+	res.Homes = []Home{{Account: "dana", Path: "/home/dana", Person: true}}
+	for opt, want := range map[string]string{"": "untested", "untested": "untested", "live": "live", "LIVE": "untested"} {
+		o := reportOpts()
+		o.Tested = opt
+		out, err := BuildReport(res, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := out.Report.Sources[0].Tested; got != want {
+			t.Errorf("option %q: tested %q, want %q", opt, got, want)
+		}
+	}
+}
+
 func TestReport_ValidAgainstSchema(t *testing.T) {
 	res := baseResult()
 	res.Homes = []Home{{Account: "dana", Path: "/home/dana", Person: true}}

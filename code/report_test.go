@@ -170,7 +170,7 @@ func TestBuildReport_AgentRows(t *testing.T) {
 	}
 	gaps := []string{GapAnalyzerFilesSkipped, GapAnalyzerRulesSkipped, GapAnalyzerRulesStale, GapSetupPartsNotRead}
 	wantSrc := schema.SourceEntry{ID: "code", Roles: []string{"access", "found", "identity", "risk"}, Status: "partial",
-		Tested: "live", Observations: 9, Gaps: gaps}
+		Tested: "untested", Observations: 9, Gaps: gaps}
 	if len(r.Sources) != 1 || !reflect.DeepEqual(r.Sources[0], wantSrc) {
 		t.Errorf("sources %+v", r.Sources)
 	}
@@ -300,6 +300,21 @@ func TestBuildReport_Status(t *testing.T) {
 	if r.Sources[0].Status != "partial" || !reflect.DeepEqual(r.Sources[0].Gaps, []string{"signatures_stale"}) ||
 		r.NotCovered == nil || !reflect.DeepEqual(*r.NotCovered, []string{"signatures_stale"}) {
 		t.Errorf("partial: %+v", r.Sources[0])
+	}
+}
+
+func TestBuildReport_Tested(t *testing.T) {
+	res := oneRepo(Agent{ID: "agt_00000003", SDK: "openai_agents", Path: "src/ok.py", Name: "fine", StartLine: 1})
+	for meta, want := range map[string]string{"": "untested", "untested": "untested", "live": "live", "Live": "untested", "tested": "untested"} {
+		m := reportMeta
+		m.Tested = meta
+		r, err := BuildReport(res, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := r.Sources[0].Tested; got != want {
+			t.Errorf("meta %q: tested %q, want %q", meta, got, want)
+		}
 	}
 }
 

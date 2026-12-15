@@ -31,3 +31,17 @@ func (t Tested) Status() string {
 	}
 	return "untested"
 }
+
+// UntestedLabel is what an untested connector says wherever it is listed and
+// whenever it runs.
+const UntestedLabel = "Untested, use at your own risk"
+
+// Describe words the status for a person: "untested", or the day of the live
+// run and the kind of account, such as "live 2026-12-20, developer". It never
+// names whose account it was.
+func (t Tested) Describe() string {
+	if !t.Live() {
+		return "untested"
+	}
+	return "live " + t.Date + ", " + t.Tenant
+}
