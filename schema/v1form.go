@@ -173,8 +173,8 @@ func v1Candidate(obs Observation) Observation {
 		if s, ok := c.Evidence[field].(string); ok && field != "" {
 			c.Evidence[field] = strings.ToLower(s)
 		}
-		if kind == "platform_record" {
-			c.Evidence["knowledge"] = lowerKnowledge(c.Evidence["knowledge"])
+		if k, ok := c.Evidence["knowledge"]; ok && kind == "platform_record" {
+			c.Evidence["knowledge"] = lowerKnowledge(k)
 		}
 	}
 	return c
