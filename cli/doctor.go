@@ -15,6 +15,10 @@ import (
 
 const unattendedRule = "No prompts; a borrowed credential is used only for a source named with --only."
 
+// untestedLine closes any list that holds an untested source.
+const untestedLine = connector.UntestedLabel + ": an untested source has never run against a real account. " +
+	"Tell us how one went: trustabl-discover feedback ID\n"
+
 func newDoctorCommand(now func() time.Time, d deps) *cobra.Command {
 	var f sourceFlags
 	cmd := &cobra.Command{
@@ -86,41 +90,48 @@ func printDoctor(cmd *cobra.Command, plan *detect.Plan, sigLine string) error {
 	if plan.Yes {
 		sb.WriteString("--yes: no prompts; a borrowed credential is used only for a source named with --only.\n")
 	}
+	scans := []connector.Info{codeScanInfo(), endpointScanInfo()}
+	untested := false
+	for _, info := range scans {
+		untested = untested || !info.Tested.Live()
+	}
 	if len(plan.Sources) == 0 {
 		sb.WriteString("\nNo connectors are built into this version.\n")
-		_, err := fmt.Fprint(w, sb.String())
-		return err
-	}
-	sb.WriteString("\n")
-	tw := tabwriter.NewWriter(&sb, 0, 8, 2, ' ', 0)
-	fmt.Fprintln(tw, "SOURCE\tSTATUS\tCREDENTIAL\tDETECTED BY\tFILLS\tTESTED")
-	var notes []string
-	untested := false
-	for _, s := range plan.Sources {
-		tested := s.Info.Tested.Status()
-		if s.Info.Tested.Live() {
-			tested += " " + s.Info.Tested.Date
-		} else {
-			untested = true
-		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", s.ID, s.Status, credentialCell(s),
-			signalsCell(s.Signals), rolesCell(s.Info.Roles), tested)
-		notes = append(notes, sourceNotes(s)...)
-	}
-	if err := tw.Flush(); err != nil {
-		return err
-	}
-	if len(notes) > 0 || untested {
+	} else {
 		sb.WriteString("\n")
+		tw := tabwriter.NewWriter(&sb, 0, 8, 2, ' ', 0)
+		fmt.Fprintln(tw, "SOURCE\tSTATUS\tCREDENTIAL\tDETECTED BY\tFILLS\tTESTED")
+		var notes []string
+		for _, s := range plan.Sources {
+			untested = untested || !s.Info.Tested.Live()
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", s.ID, s.Status, credentialCell(s),
+				signalsCell(s.Signals), rolesCell(s.Info.Roles), s.Info.Tested.Describe())
+			notes = append(notes, sourceNotes(s)...)
+		}
+		if err := tw.Flush(); err != nil {
+			return err
+		}
+		sb.WriteString("\n")
+		for _, n := range notes {
+			sb.WriteString(n + "\n")
+		}
 	}
-	for _, n := range notes {
-		sb.WriteString(n + "\n")
-	}
+	sb.WriteString(scansLine(scans))
 	if untested {
-		sb.WriteString("Untested sources have never run against a real account. Use them at your own risk.\n")
+		sb.WriteString(untestedLine)
 	}
 	_, err := fmt.Fprint(w, sb.String())
 	return err
+}
+
+// scansLine names the scans built into this program, which need no
+// credential, with their test status.
+func scansLine(scans []connector.Info) string {
+	parts := make([]string, len(scans))
+	for i, info := range scans {
+		parts[i] = info.ID + " (" + info.Tested.Describe() + ")"
+	}
+	return "Built in: " + strings.Join(parts, ", ") + ". They need no credential.\n"
 }
 
 func credentialCell(s detect.Source) string {

@@ -60,6 +60,12 @@ func machine() detecttest.Machine {
 	return detecttest.Machine{GOOS: "linux", Home: "/home/dana", Path: map[string]string{"gh": "/usr/bin/gh"}, Apps: []string{"Okta Verify"}}
 }
 
+const (
+	builtInLine      = "Built in: code (untested), endpoint (untested). They need no credential.\n"
+	untestedFootnote = "Untested, use at your own risk: an untested source has never run against a real account. " +
+		"Tell us how one went: trustabl-discover feedback ID\n"
+)
+
 func TestDoctor_BuiltInConnectors(t *testing.T) {
 	reg, err := all.Registry()
 	if err != nil {
@@ -81,7 +87,8 @@ func TestDoctor_NoConnectors(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut)
 	}
-	for _, want := range []string{"Trustabl Discover doctor\n", "signatures: ", "keychain: available\n", "CI: not detected\n", "No connectors are built into this version.\n"} {
+	for _, want := range []string{"Trustabl Discover doctor\n", "signatures: ", "keychain: available\n", "CI: not detected\n",
+		"No connectors are built into this version.\n", builtInLine, untestedFootnote} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
@@ -100,15 +107,15 @@ func TestDoctor_Table(t *testing.T) {
 	for _, want := range []string{
 		"SOURCE", "DETECTED BY", "missing", "connected", "not detected",
 		"gh auth token (borrowed)", "Okta Verify app", "gh on PATH",
-		"found, identity, access", "live 2026-11-01", "untested",
+		"found, identity, access", "live 2026-11-01, trial", "untested",
 		`okta: run "trustabl-discover connect okta" to add a credential`,
-		"Untested sources have never run against a real account. Use them at your own risk.\n",
+		builtInLine, untestedFootnote,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q", want)
 		}
 	}
-	if strings.Count(out, "Untested sources have never run") != 1 {
+	if strings.Count(out, untestedFootnote) != 1 {
 		t.Error("the untested line is not printed exactly once")
 	}
 	if strings.Contains(out, planted()) || strings.Contains(errOut, planted()) {
