@@ -300,8 +300,8 @@ func writeAtomic(root *os.Root, dir string, data []byte) error {
 	}
 	renamed = true
 
-	// Make the rename durable. Windows cannot sync a folder, so errors are
-	// ignored.
+	// Make the rename durable. Some systems, Windows among them, cannot sync
+	// a folder, so errors are ignored: the new file is already in place.
 	if d, err := root.Open("."); err == nil {
 		_ = d.Sync()
 		_ = d.Close()

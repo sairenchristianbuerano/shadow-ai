@@ -32,10 +32,10 @@ An agent gets its id from its best key the first time it is seen, and it keeps t
 
 - **Atomic writes.** A save writes a temp file and then puts it in place of `state.json`. A run that stops during a save leaves the old state.
 - **One run at a time.** A run holds a lock on `state.lock`. A second run on the same folder stops with exit code 2 and says the folder is in use. The system frees the lock when a run ends, even after a crash.
-- **Owner only.** A folder the tool makes can be read by you only: mode 0700 on Linux and macOS, an access list with only your user on Windows. Every file it writes is the same: mode 0600, or that access list.
+- **Owner only.** A folder the tool makes can be read by you only: mode 0700 on Linux and macOS, an access list with only your user on Windows. Every file it writes is the same: mode 0600, or that access list. On Windows that leaves out other accounts, administrators too, until they take ownership.
 - **No shared folders.** On Linux and macOS, a folder that other users can write to is refused. Make it private with `chmod 700`, or use another folder. On Windows, a folder that already exists keeps its access list, so pick one that only you can write to.
-- **Checked on load.** A `state.json` that is damaged, edited by hand or written by a newer version stops the run and names the file. Move it away to start fresh.
+- **Checked on load.** Every entry of `state.json` is checked when it is read. A file that is damaged, or written by a newer version, stops the run and names the file. Move it away to start fresh.
 
 ## In CI
 
-A CI job starts with an empty folder unless you keep one. To keep ids and first-seen dates, cache the `--state-dir` folder between runs. Without a cache, each run starts fresh: ids come from keys alone, and every agent is first seen on that run.
+A CI job starts with an empty folder unless you keep one. To keep ids and first-seen dates, cache the `--state-dir` folder between runs. Without a cache, each run starts fresh: ids come from keys alone, and every agent is first seen on that run. If your cache restores the folder so that other users can write to it, run `chmod 700` on it before the scan.
