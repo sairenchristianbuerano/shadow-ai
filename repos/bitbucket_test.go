@@ -53,6 +53,23 @@ func bitbucketRepos(n int) []fakeRepo {
 	return out
 }
 
+func TestBitbucket_ListingIsSortedByName(t *testing.T) {
+	f := bitbucketFake(t)
+	f.Workspaces["acme"] = []fakeRepo{{Name: "zeta"}, {Name: "alpha"}, {Name: "Mid"}}
+	l, err := bitbucketHost(t, f).repos(context.Background(), "acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range l.Repos {
+		got = append(got, r.Name)
+	}
+	want := []string{"bitbucket.org/acme/alpha", "bitbucket.org/acme/mid", "bitbucket.org/acme/zeta"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("names = %v, want %v", got, want)
+	}
+}
+
 func TestBitbucket_ListsAndPages(t *testing.T) {
 	f := bitbucketFake(t)
 	f.PageSize = 2

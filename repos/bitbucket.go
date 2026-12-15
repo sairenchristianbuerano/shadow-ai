@@ -170,6 +170,9 @@ func (h *bitbucketHostImpl) repos(ctx context.Context, org string) (listing, err
 	if err == nil && !whole {
 		err = connector.Problemf(connector.CodeProviderError, "the workspace has more repos than one pass lists")
 	}
+	var dropped int
+	out.Repos, dropped = sortRepos(out.Repos)
+	out.Unnamed += dropped
 	return out, err
 }
 

@@ -42,6 +42,13 @@ type gitHost struct {
 // requireGit skips the test when git or git-http-backend is missing.
 func requireGit(t *testing.T) {
 	t.Helper()
+	// Loopback clones must never go through a proxy from the machine.
+	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"} {
+		t.Setenv(name, "")
+	}
+	for _, name := range []string{"NO_PROXY", "no_proxy"} {
+		t.Setenv(name, "127.0.0.1,localhost")
+	}
 	gitPath, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("git is not on PATH")

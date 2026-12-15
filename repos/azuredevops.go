@@ -116,7 +116,7 @@ func (h *adoHostState) repos(ctx context.Context, org string) (listing, error) {
 	for _, rec := range out.Value {
 		l.Records++
 		branch := strings.TrimPrefix(rec.DefaultBranch, "refs/heads/")
-		if rec.IsDisabled || rec.Size == 0 || branch == "" {
+		if rec.IsDisabled || branch == "" {
 			continue
 		}
 		r, ok := adoRepo(org, rec.Project.ID, rec.Project.Name, rec.ID, rec.Name, branch, h.git)
@@ -127,6 +127,9 @@ func (h *adoHostState) repos(ctx context.Context, org string) (listing, error) {
 		r.Bytes = rec.Size
 		l.Repos = append(l.Repos, r)
 	}
+	var dropped int
+	l.Repos, dropped = sortRepos(l.Repos)
+	l.Unnamed += dropped
 	return l, nil
 }
 

@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"sort"
 	"strconv"
@@ -21,6 +22,7 @@ type githubSeen struct {
 	Call   string
 	Path   string
 	Header http.Header
+	Body   string
 }
 
 // fakeGitHub is a stand-in for the GitHub API. It answers on any host and
@@ -114,7 +116,12 @@ func (f *fakeGitHub) validLocked(token string) bool {
 func (f *fakeGitHub) record(call string, r *http.Request, path string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.seen = append(f.seen, githubSeen{Call: call, Path: path, Header: r.Header.Clone()})
+	var body string
+	if r.Body != nil {
+		b, _ := io.ReadAll(io.LimitReader(r.Body, 1<<16))
+		body = string(b)
+	}
+	f.seen = append(f.seen, githubSeen{Call: call, Path: path, Header: r.Header.Clone(), Body: body})
 }
 
 func (f *fakeGitHub) fail(w http.ResponseWriter, status int) {
@@ -310,7 +317,7 @@ func (f *fakeGitHub) listRepos(w http.ResponseWriter, r *http.Request, org strin
 	out := []rec{}
 	for _, rp := range repos[lo:hi] {
 		kib := max(rp.Size/1024, 1)
-		if rp.Empty {
+		if rp.Empty || rp.SizeZero {
 			kib = 0
 		}
 		out = append(out, rec{githubFullName(key, rp), githubBranch(rp), rp.Archived, rp.Disabled, kib})
@@ -334,6 +341,10 @@ func (f *fakeGitHub) tree(w http.ResponseWriter, r *http.Request, full, ref stri
 	rp, ok := f.find(full)
 	if !ok || ref != githubBranch(rp) {
 		f.fail(w, http.StatusNotFound)
+		return
+	}
+	if rp.Empty {
+		f.fail(w, http.StatusConflict)
 		return
 	}
 	seen := map[string]bool{}

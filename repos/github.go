@@ -150,8 +150,18 @@ func githubError(err error) error {
 	return err
 }
 
-// get sends one GET as org.
+// get sends one GET as org. A refusal becomes a Problem.
 func (h *githubHost) get(ctx context.Context, org, rawURL, template, accept string, maxBody int64) (*connector.Response, error) {
+	resp, err := h.getRaw(ctx, org, rawURL, template, accept, maxBody)
+	if err != nil {
+		return resp, githubError(err)
+	}
+	return resp, nil
+}
+
+// getRaw sends one GET as org and leaves a refusal as an *connector.APIError,
+// so a caller can look at its status.
+func (h *githubHost) getRaw(ctx context.Context, org, rawURL, template, accept string, maxBody int64) (*connector.Response, error) {
 	tok, err := h.bearerFor(ctx, org)
 	if err != nil {
 		return nil, err
@@ -168,10 +178,7 @@ func (h *githubHost) get(ctx context.Context, org, rawURL, template, accept stri
 			},
 		}, nil
 	})
-	if err != nil {
-		return resp, githubError(err)
-	}
-	return resp, nil
+	return resp, err
 }
 
 const githubJSON = "application/vnd.github+json"
@@ -199,7 +206,7 @@ func (h *githubHost) repos(ctx context.Context, org string) (listing, error) {
 		}
 		for _, rec := range recs {
 			l.Records++
-			if rec.Archived || rec.Disabled || rec.Size == 0 {
+			if rec.Archived || rec.Disabled {
 				continue
 			}
 			name, ok := h.nameOf(rec.FullName)
@@ -224,6 +231,9 @@ func (h *githubHost) repos(ctx context.Context, org string) (listing, error) {
 	var dropped int
 	l.Repos, dropped = sortRepos(kept)
 	l.Unnamed += dropped
+	if next != "" {
+		return l, connector.Problemf(connector.CodeProviderError, "the organization has more repos than one pass lists")
+	}
 	return l, nil
 }
 
@@ -246,9 +256,14 @@ func (h *githubHost) paths(ctx context.Context, r orgRepo) ([]string, bool, erro
 		return nil, false, nil
 	}
 	u := h.api + "/repos/" + escapePath(r.ref) + "/git/trees/" + url.PathEscape(r.Branch) + "?recursive=1"
-	resp, err := h.get(ctx, r.Org, u, "/repos/{owner}/{repo}/git/trees/{ref}", githubJSON, maxPathListBytes)
+	resp, err := h.getRaw(ctx, r.Org, u, "/repos/{owner}/{repo}/git/trees/{ref}", githubJSON, maxPathListBytes)
 	if err != nil {
-		return nil, false, err
+		var ae *connector.APIError
+		if errors.As(err, &ae) && ae.Status == http.StatusConflict {
+			// GitHub answers 409 for a repository with no commits.
+			return nil, true, nil
+		}
+		return nil, false, githubError(err)
 	}
 	var out struct {
 		Tree []struct {

@@ -116,6 +116,27 @@ func TestAzureDevOps_SkipsDisabledAndEmpty(t *testing.T) {
 	}
 }
 
+func TestAzureDevOps_SizeZeroRepoIsListed(t *testing.T) {
+	f := adoFake(t)
+	f.Orgs["acme"] = []fakeRepo{{Name: "fresh", Project: "P", SizeZero: true, Files: map[string]string{"a.py": "x"}}}
+	l := adoList(t, f)
+	if len(l.Repos) != 1 || l.Repos[0].Bytes != 0 {
+		t.Fatalf("listing = %+v", l)
+	}
+}
+
+func TestAzureDevOps_SameNameInTwoProjectsIsOneRepo(t *testing.T) {
+	f := adoFake(t)
+	f.Orgs["acme"] = []fakeRepo{
+		{Name: "bot", Project: "Agent Platform"},
+		{Name: "bot", Project: "agent-platform"},
+	}
+	l := adoList(t, f)
+	if l.Records != 2 || len(l.Repos) != 1 || l.Unnamed != 1 {
+		t.Fatalf("listing = %+v", l)
+	}
+}
+
 func TestAzureDevOps_SlashInNameIsUnnamed(t *testing.T) {
 	f := adoFake(t)
 	f.Orgs["acme"] = []fakeRepo{

@@ -65,17 +65,61 @@ func TestGitHub_ListsAndPages(t *testing.T) {
 	if got := githubCount(f, "GET /orgs/{org}/repos"); got != 3 {
 		t.Fatalf("listing calls = %d, want 3", got)
 	}
-	if l.Records != 5 || l.Unnamed != 0 || len(l.Repos) != 2 {
+	if l.Records != 5 || l.Unnamed != 0 || len(l.Repos) != 3 {
 		t.Fatalf("listing = %+v", l)
 	}
-	if l.Repos[0].Name != "github.com/acme/alpha" || l.Repos[1].Name != "github.com/acme/beta" {
-		t.Fatalf("names = %q, %q", l.Repos[0].Name, l.Repos[1].Name)
+	if l.Repos[0].Name != "github.com/acme/alpha" || l.Repos[1].Name != "github.com/acme/beta" || l.Repos[2].Name != "github.com/acme/blank" {
+		t.Fatalf("names = %q, %q, %q", l.Repos[0].Name, l.Repos[1].Name, l.Repos[2].Name)
 	}
 	if l.Repos[0].Bytes != 8192 || l.Repos[0].Branch != "main" || l.Repos[0].Org != "acme" {
 		t.Fatalf("repo = %+v", l.Repos[0])
 	}
 	if l.Repos[1].Clone != "https://github.com/acme/Beta.git" {
 		t.Fatalf("clone = %q", l.Repos[1].Clone)
+	}
+}
+
+func TestGitHub_SizeZeroRepoIsListed(t *testing.T) {
+	f, _, h := githubSetup(t)
+	f.Orgs["acme"] = []fakeRepo{{Name: "fresh", SizeZero: true, Files: map[string]string{"a.py": "x"}}}
+	l, err := h.repos(context.Background(), "acme")
+	if err != nil || len(l.Repos) != 1 || l.Repos[0].Bytes != 0 {
+		t.Fatalf("listing = %+v, %v", l, err)
+	}
+}
+
+func TestGitHub_EmptyRepoTreeIsComplete(t *testing.T) {
+	f, _, h := githubSetup(t)
+	f.Orgs["acme"] = []fakeRepo{{Name: "blank", Empty: true}}
+	l, err := h.repos(context.Background(), "acme")
+	if err != nil || len(l.Repos) != 1 {
+		t.Fatalf("listing = %+v, %v", l, err)
+	}
+	paths, complete, err := h.paths(context.Background(), l.Repos[0])
+	if err != nil || !complete || len(paths) != 0 {
+		t.Fatalf("paths = %v, %v, %v", paths, complete, err)
+	}
+	if n := githubCount(f, "GET /repos/{owner}/{repo}/git/trees/{ref}"); n != 1 {
+		t.Fatalf("%d tree requests, want 1", n)
+	}
+}
+
+func TestGitHub_ListingCapIsAnError(t *testing.T) {
+	old := maxListPages
+	maxListPages = 2
+	t.Cleanup(func() { maxListPages = old })
+	f, _, h := githubSetup(t)
+	f.PageSize = 1
+	f.Orgs["acme"] = []fakeRepo{{Name: "a"}, {Name: "b"}, {Name: "c"}}
+	l, err := h.repos(context.Background(), "acme")
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	if pr := connector.ProblemOf(err); pr == nil || pr.Code != connector.CodeProviderError {
+		t.Fatalf("err = %v", err)
+	}
+	if len(l.Repos) != 2 || l.Records != 2 {
+		t.Fatalf("listing = %+v", l)
 	}
 }
 

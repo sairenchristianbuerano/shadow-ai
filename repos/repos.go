@@ -73,9 +73,12 @@ const (
 	GapReposTooLarge = "repos-too-large"
 )
 
+// maxListPages is how many listing pages one organization may take. It is a
+// variable so a test can lower it.
+var maxListPages = 1000
+
 // Limits.
 const (
-	maxListPages     = 1000
 	maxTreePages     = 10
 	pageSize         = 100
 	maxManifests     = 10

@@ -220,3 +220,35 @@ func TestAppAuth_NotInstalled(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestAppAuth_AsksForReadOnly(t *testing.T) {
+	key, pemText := sesRSAKey(t)
+	clock := newFakeClock(sesStart())
+	f := newFakeGitHub(t, clock)
+	f.AppID, f.AppKey = "123", key
+	f.Orgs["acme"] = []fakeRepo{{Name: "a"}}
+	h := githubTestOpen(t, f, clock,
+		map[string]string{"orgs": "acme", "app_id": "123"}, map[string]string{"private_key": pemText})
+	if _, err := h.gitAuth(context.Background(), orgRepo{Org: "acme"}); err != nil {
+		t.Fatal(err)
+	}
+	var body string
+	for _, s := range f.Seen() {
+		if s.Call == "POST /app/installations/{id}/access_tokens" {
+			body = s.Body
+			if s.Header.Get("Content-Type") != "application/json" {
+				t.Errorf("content type = %q", s.Header.Get("Content-Type"))
+			}
+		}
+	}
+	var got struct {
+		Permissions map[string]string `json:"permissions"`
+	}
+	if err := json.Unmarshal([]byte(body), &got); err != nil {
+		t.Fatalf("body = %q: %v", body, err)
+	}
+	want := map[string]string{"contents": "read", "metadata": "read"}
+	if len(got.Permissions) != 2 || got.Permissions["contents"] != "read" || got.Permissions["metadata"] != "read" {
+		t.Fatalf("permissions = %v, want %v", got.Permissions, want)
+	}
+}

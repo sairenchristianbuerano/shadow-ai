@@ -23,7 +23,7 @@ func manifestKind(p string) string {
 	switch lower {
 	case "package.json":
 		return "npm"
-	case "pyproject.toml", "pipfile":
+	case "pyproject.toml", "pipfile", "setup.py", "setup.cfg":
 		return "pypi"
 	case "go.mod":
 		return "go"
@@ -32,7 +32,7 @@ func manifestKind(p string) string {
 	case "directory.packages.props", "packages.config":
 		return "nuget"
 	}
-	if strings.HasSuffix(lower, ".txt") {
+	if strings.HasSuffix(lower, ".txt") || strings.HasSuffix(lower, ".in") {
 		if strings.HasPrefix(lower, "requirements") || strings.ToLower(path.Base(path.Dir(p))) == "requirements" {
 			return "pypi"
 		}
@@ -95,7 +95,7 @@ func manifestNames(p string, data []byte) []string {
 			}
 		}
 	case "pypi":
-		if strings.EqualFold(path.Ext(p), ".txt") {
+		if ext := strings.ToLower(path.Ext(p)); ext == ".txt" || ext == ".in" {
 			for _, line := range strings.Split(text, "\n") {
 				if i := strings.Index(line, " #"); i >= 0 {
 					line = line[:i]
@@ -113,6 +113,14 @@ func manifestNames(p string, data []byte) []string {
 		}
 		for _, m := range pfLineKey.FindAllStringSubmatch(text, -1) {
 			add(m[1])
+		}
+		if strings.EqualFold(path.Base(p), "setup.cfg") {
+			// A list value runs over indented lines, one requirement each.
+			for _, line := range strings.Split(text, "\n") {
+				if strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") {
+					add(pfLeadName.FindString(strings.TrimSpace(line)))
+				}
+			}
 		}
 	case "go":
 		for _, m := range pfGoModule.FindAllStringSubmatch(text, -1) {

@@ -591,6 +591,61 @@ func TestSync_GitMissing(t *testing.T) {
 	}
 }
 
+func TestSync_OldGitFailsEarly(t *testing.T) {
+	var hits atomic.Int32
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		http.NotFound(w, r)
+	})
+	c := GitHub(func(context.Context, Target) (*Found, error) { return &Found{}, nil })
+	c.git = *versionCloner("git version 2.25.1\n", nil, nil)
+	in := passInput(t, map[string]string{"orgs": "acme"}, map[string]string{"token": githubToken()}, nil, routedClient(t, h))
+	_, err := c.Sync(context.Background(), in)
+	p := connector.ProblemOf(err)
+	if err == nil || p == nil || p.Code != connector.CodeProviderError || !strings.Contains(p.Message, "2.32") {
+		t.Fatalf("error = %v", err)
+	}
+	if hits.Load() != 0 {
+		t.Errorf("%d requests were sent", hits.Load())
+	}
+}
+
+func TestSync_GitHubSizeZeroRepoIsScanned(t *testing.T) {
+	r := syncNewRig(t, GitHubID)
+	r.add("acme", fakeRepo{Name: "fresh", SizeZero: true, Files: syncAgentFiles})
+	rec := &syncRecorder{}
+	out, err := r.sync(rec.scan(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := rec.names(); !slices.Equal(got, []string{"github.com/acme/fresh"}) {
+		t.Fatalf("scanned %v", got)
+	}
+	if reason, ok := syncGap(out, GapReposNotScanned); ok {
+		t.Errorf("gap %s: %s", GapReposNotScanned, reason)
+	}
+	r.requireWorkEmpty()
+}
+
+func TestSync_GitHubEmptyRepoIsNotCloned(t *testing.T) {
+	r := syncNewRig(t, GitHubID)
+	r.add("acme", fakeRepo{Name: "blank", Empty: true})
+	rec := &syncRecorder{}
+	out, err := r.sync(rec.scan(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.names()) != 0 || len(r.git.requests()) != 0 {
+		t.Fatalf("scanned %v, git requests %d", rec.names(), len(r.git.requests()))
+	}
+	for _, name := range []string{GapReposNotScanned, GapReposNotListed} {
+		if reason, ok := syncGap(out, name); ok {
+			t.Errorf("gap %s: %s", name, reason)
+		}
+	}
+	r.requireWorkEmpty()
+}
+
 func TestSync_RefusedCredentialFailsThePass(t *testing.T) {
 	r := syncNewRig(t, GitHubID)
 	r.k.cred = map[string]string{"token": "gh" + "p_" + strings.Repeat("Q7w8", 9)}

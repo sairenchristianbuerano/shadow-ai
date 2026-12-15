@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/trustabl/shadow-ai/connector"
 )
 
 func gitSecretToken() string { return "gh" + "p_" + strings.Repeat("A1b2", 9) }
@@ -86,7 +88,11 @@ func TestCloneEnv_AllowListOnly(t *testing.T) {
 	machine := map[string]string{
 		"PATH":                  "/usr/bin",
 		"HTTPS_PROXY":           "http://proxy.corp.test:3128",
+		"ALL_PROXY":             "socks5://proxy.corp.test:1080",
 		"SSL_CERT_FILE":         "/etc/ca.pem",
+		"GIT_SSL_CAINFO":        "/etc/corp-ca.pem",
+		"GIT_SSL_CAPATH":        "/etc/corp-ca",
+		"GIT_SSL_NO_VERIFY":     "1",
 		"GIT_CONFIG_GLOBAL":     "/home/dana/.gitconfig",
 		"GIT_CONFIG_PARAMETERS": "'core.hooksPath'='/x'",
 		"GIT_TRACE_CURL":        "/tmp/trace",
@@ -114,7 +120,10 @@ func TestCloneEnv_AllowListOnly(t *testing.T) {
 		"GIT_NO_REPLACE_OBJECTS=1",
 		"GIT_CEILING_DIRECTORIES=" + parent,
 		"HTTPS_PROXY=http://proxy.corp.test:3128",
+		"ALL_PROXY=socks5://proxy.corp.test:1080",
 		"SSL_CERT_FILE=/etc/ca.pem",
+		"GIT_SSL_CAINFO=/etc/corp-ca.pem",
+		"GIT_SSL_CAPATH=/etc/corp-ca",
 	}
 	same := func(got, want []string) {
 		t.Helper()
@@ -124,6 +133,9 @@ func TestCloneEnv_AllowListOnly(t *testing.T) {
 		if !slices.Equal(g, w) {
 			t.Fatalf("env =\n%q\nwant\n%q", g, w)
 		}
+	}
+	if slices.ContainsFunc(cloneEnv(d, "https", "", lookup), func(kv string) bool { return strings.HasPrefix(kv, "GIT_SSL_NO_VERIFY") }) {
+		t.Fatal("GIT_SSL_NO_VERIFY was passed on")
 	}
 	same(cloneEnv(d, "https", "", lookup), base)
 	withAuth := append(slices.Clone(base),
@@ -577,7 +589,8 @@ func TestCloneDir_RemoveDeletesEverything(t *testing.T) {
 func TestSweep(t *testing.T) {
 	work := t.TempDir()
 	now := time.Now()
-	old := now.Add(-2 * time.Hour)
+	old := now.Add(-7 * time.Hour)
+	recent := now.Add(-2 * time.Hour)
 	mk := func(name string, mtime time.Time) string {
 		p := filepath.Join(work, name)
 		if err := os.MkdirAll(filepath.Join(p, "inner"), 0o755); err != nil {
@@ -590,6 +603,7 @@ func TestSweep(t *testing.T) {
 	}
 	oldClone := mk(clonePrefix+"old", old)
 	freshClone := mk(clonePrefix+"fresh", now)
+	recentClone := mk(clonePrefix+"recent", recent)
 	otherOld := mk("unrelated", old)
 
 	sweep(work, now)
@@ -600,7 +614,86 @@ func TestSweep(t *testing.T) {
 	if _, err := os.Stat(freshClone); err != nil {
 		t.Error("the fresh clone folder was removed")
 	}
+	if _, err := os.Stat(recentClone); err != nil {
+		t.Error("a two hour old clone folder was removed")
+	}
 	if _, err := os.Stat(otherOld); err != nil {
 		t.Error("an unrelated folder was removed")
+	}
+}
+
+// versionCloner is a cloner whose version check prints out, or fails with
+// runErr.
+func versionCloner(out string, runErr error, seen *[]*exec.Cmd) *gitCloner {
+	return &gitCloner{git: os.Args[0], run: func(cmd *exec.Cmd) error {
+		if seen != nil {
+			*seen = append(*seen, cmd)
+		}
+		if runErr != nil {
+			return runErr
+		}
+		_, _ = cmd.Stdout.Write([]byte(out))
+		return nil
+	}}
+}
+
+func TestCheckVersion(t *testing.T) {
+	cases := []struct {
+		name, out string
+		runErr    error
+		wantErr   string
+	}{
+		{name: "old", out: "git version 2.25.1\n", wantErr: "git 2.32 or later is needed, and this git is 2.25"},
+		{name: "just below", out: "git version 2.31.8\n", wantErr: "git 2.32 or later is needed, and this git is 2.31"},
+		{name: "floor", out: "git version 2.32.0\n"},
+		{name: "windows", out: "git version 2.45.1.windows.1\n"},
+		{name: "apple", out: "git version 2.39.3 (Apple Git-145)\n"},
+		{name: "next major", out: "git version 3.0.0\n"},
+		{name: "empty", out: "", wantErr: "could not tell the git version"},
+		{name: "garbage", out: "hello", wantErr: "could not tell the git version"},
+		{name: "run error", runErr: errors.New("boom secret"), wantErr: "could not tell the git version"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := versionCloner(tc.out, tc.runErr, nil).checkVersion(context.Background())
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatalf("err = %v", err)
+				}
+				return
+			}
+			pr := connector.ProblemOf(err)
+			if pr == nil || pr.Code != connector.CodeProviderError || pr.Message != tc.wantErr {
+				t.Fatalf("err = %v, want %q", err, tc.wantErr)
+			}
+			if strings.Contains(err.Error(), "secret") || strings.Contains(err.Error(), "hello") {
+				t.Fatalf("the error holds output: %v", err)
+			}
+		})
+	}
+}
+
+func TestCheckVersion_CommandIsMinimal(t *testing.T) {
+	var seen []*exec.Cmd
+	if err := versionCloner("git version 2.45.0\n", nil, &seen).checkVersion(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 1 {
+		t.Fatalf("%d commands ran", len(seen))
+	}
+	cmd := seen[0]
+	if !slices.Equal(cmd.Args[1:], []string{"--version"}) {
+		t.Fatalf("args = %q", cmd.Args)
+	}
+	if cmd.Stderr != nil {
+		t.Error("stderr is not dropped")
+	}
+	for _, kv := range cmd.Env {
+		name, _, _ := strings.Cut(kv, "=")
+		switch name {
+		case "PATH", "LANG", "LC_ALL", "GIT_CONFIG_NOSYSTEM":
+		default:
+			t.Errorf("unexpected variable %q", name)
+		}
 	}
 }

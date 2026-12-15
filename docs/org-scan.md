@@ -44,7 +44,7 @@ When you set nothing, the tool looks for a credential you already have on the ma
 
 - GitHub: `GH_TOKEN`, then `GITHUB_TOKEN`, then the answer of `gh auth token`. It checks the token with GitHub before it uses it.
 - GitLab: `GITLAB_TOKEN`, then the answer of `glab config get token`. It checks the token with GitLab.
-- Azure DevOps: `AZURE_DEVOPS_EXT_PAT`, then a token from `az account get-access-token`. It does not check the token first, because a token limited to Code (Read) cannot read a profile.
+- Azure DevOps: `AZURE_DEVOPS_EXT_PAT`, then a token from `az account get-access-token`. It does not check the token first, because a token limited to Code (Read) cannot read a profile. A token from `az account get-access-token` lasts about an hour, so for a long run give a personal access token (`TRUSTABL_AZURE_DEVOPS_TOKEN`).
 - Bitbucket: nothing. It only notices a remote on bitbucket.org in the `.git/config` of the working folder. You still give a token.
 
 ### Give the least permission
@@ -60,7 +60,7 @@ GitHub Actions gives each job its own `GITHUB_TOKEN`. That token sees only the r
 
 ## What a run does
 
-1. It lists the organization's repos. It skips archived and disabled repos and empty ones. Forks are kept.
+1. It lists the organization's repos. It skips archived and disabled repos and empty ones. An empty repo holds no files. GitHub repos are never judged empty by their size, since GitHub fills the size in late. Forks are kept.
 2. For each repo it lists the file paths and reads up to 10 manifests (such as `requirements.txt`, `package.json` or `pom.xml`) through the host's API. It looks for the packages of known agent frameworks, and for files and folders that agent tools use, such as `.claude`, `.codex`, `.gemini` and `.mcp.json`.
 3. It clones only the repos that may hold an agent, one at a time, at depth 1 (only the default branch, no history).
 4. It scans the clone, then deletes it.
@@ -75,13 +75,13 @@ A run over a large organization can take a long time. Allow hours, not minutes. 
 
 A repo you scan is not trusted. The tool clones it with care.
 
-- git runs with a fixed environment. Nothing from your own git settings applies.
+- git runs with a fixed environment. Nothing from your own git settings applies. A company CA goes in `GIT_SSL_CAINFO` or `SSL_CERT_FILE`, since git's own config files are not read. With Git for Windows, git then checks certificates against the Windows certificate store, so a company CA installed in Windows is trusted. Proxy variables (`HTTPS_PROXY`, `ALL_PROXY`) are passed on.
 - Hooks, filters, submodules, symbolic links and redirects are all off.
 - The credential goes to git through its environment only. It is never in a command line, a URL or a file.
 - Each clone goes in a new private folder named `trustabl-discover-clone-` plus random letters, in the system temp folder. The folder is deleted after the scan, even when the scan fails or runs out of time.
-- When an earlier run died and left a folder behind, the next run deletes folders of that name that are over an hour old.
+- When an earlier run died and left a folder behind, the next run deletes folders of that name that are older than the run time limit (6 hours).
 - A repo over 1 GiB is not cloned.
-- If git is not installed, the run stops at once, before it sends a request.
+- The scan needs git 2.32 or later on PATH. If git is missing or older, the run stops at once, before it sends a request.
 
 Nothing from git, the host or your credential is written to the report or the log. A failure is shown as a short code, such as `missing_permission`.
 
@@ -109,4 +109,4 @@ An organization with no repos, or only archived and empty ones, is a good run. I
 - `credential_refused`: the credential is wrong, expired or revoked. Give a new one.
 - `missing_permission` on `repos-not-scanned`: the credential can list a repo but not clone it. Give it read access to the repo.
 - `rate_limited`: the host's limit would outlast the run. Run again later, or give the run more time.
-- `provider_error` with a message that git is not installed: install git and run again.
+- `provider_error` with a message that git is not installed, or is older than 2.32: install or update git and run again.

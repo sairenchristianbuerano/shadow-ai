@@ -18,6 +18,10 @@ const renewBefore = 10 * time.Minute
 // sesAppKeyMessage is the one thing said about a key that cannot be used.
 const sesAppKeyMessage = "the GitHub App key must be an RSA private key in PEM"
 
+// readOnlyPermissions is what an installation token is asked for, so a token
+// that leaks cannot write even when the app itself may.
+const readOnlyPermissions = `{"permissions":{"contents":"read","metadata":"read"}}`
+
 // appAuth turns a GitHub App's key into installation tokens, one for each
 // organization.
 type appAuth struct {
@@ -63,7 +67,7 @@ func (a *appAuth) token(ctx context.Context, org string) (string, error) {
 			ID int64 `json:"id"`
 		}
 		path := "/orgs/" + url.PathEscape(org) + "/installation"
-		if _, err := a.call(ctx, http.MethodGet, path, "/orgs/{org}/installation", &inst); err != nil {
+		if _, err := a.call(ctx, http.MethodGet, path, "/orgs/{org}/installation", nil, &inst); err != nil {
 			return "", err
 		}
 		if inst.ID <= 0 {
@@ -77,7 +81,7 @@ func (a *appAuth) token(ctx context.Context, org string) (string, error) {
 		ExpiresAt string `json:"expires_at"`
 	}
 	path := "/app/installations/" + strconv.FormatInt(id, 10) + "/access_tokens"
-	if _, err := a.call(ctx, http.MethodPost, path, "/app/installations/{id}/access_tokens", &out); err != nil {
+	if _, err := a.call(ctx, http.MethodPost, path, "/app/installations/{id}/access_tokens", []byte(readOnlyPermissions), &out); err != nil {
 		return "", err
 	}
 	if out.Token == "" {
@@ -93,7 +97,7 @@ func (a *appAuth) token(ctx context.Context, org string) (string, error) {
 
 // call sends one request signed with a fresh app token. A refusal becomes a
 // Problem, so nothing of the request reaches the error.
-func (a *appAuth) call(ctx context.Context, method, path, template string, out any) (*connector.Response, error) {
+func (a *appAuth) call(ctx context.Context, method, path, template string, body []byte, out any) (*connector.Response, error) {
 	resp, err := a.s.do(ctx, func() (*connector.Request, error) {
 		now := a.s.now()
 		jwt, err := a.key.SignJWT(nil, map[string]any{
@@ -108,6 +112,7 @@ func (a *appAuth) call(ctx context.Context, method, path, template string, out a
 			Method:   method,
 			URL:      a.api + path,
 			Template: template,
+			JSON:     body,
 			Header: http.Header{
 				"Authorization":        {bearer(jwt)},
 				"Accept":               {"application/vnd.github+json"},

@@ -84,6 +84,9 @@ type fakeRepo struct {
 	Files                           map[string]string
 	Size                            int64
 	Archived, Disabled, Empty       bool
+	// SizeZero lists a repo that holds files with a size of 0, as a new repo
+	// can read.
+	SizeZero bool
 }
 
 // passInput is the input of one pass: the given settings, credential,

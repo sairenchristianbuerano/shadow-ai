@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/trustabl/shadow-ai/connector"
 )
 
 const (
@@ -105,6 +107,59 @@ func (g *gitCloner) lookPath() (string, error) {
 	return exec.LookPath(name)
 }
 
+const (
+	// gitMinMajor and gitMinMinor are the oldest git that reads the
+	// credential and the config switches. GIT_CONFIG_COUNT needs 2.31 and
+	// GIT_CONFIG_GLOBAL and GIT_CONFIG_SYSTEM need 2.32.
+	gitMinMajor = 2
+	gitMinMinor = 32
+	// gitVersionTimeout bounds the version check.
+	gitVersionTimeout = 15 * time.Second
+	// gitVersionCap is how much of the version text is read.
+	gitVersionCap = 4 << 10
+)
+
+var gitVersionRe = regexp.MustCompile(`^git version (\d+)\.(\d+)`)
+
+// checkVersion refuses a git older than 2.32. On an older git the credential
+// switch is ignored and the machine's own config is read. Nothing git prints
+// reaches the error except the two version numbers.
+func (g *gitCloner) checkVersion(ctx context.Context) error {
+	gitPath, err := g.lookPath()
+	if err != nil {
+		return connector.Problemf(connector.CodeProviderError, "could not tell the git version")
+	}
+	cctx, cancel := context.WithTimeout(ctx, gitVersionTimeout)
+	defer cancel()
+	var out gitCapBuffer
+	out.max = gitVersionCap
+	cmd := exec.CommandContext(cctx, gitPath, "--version")
+	var env []string
+	if v, ok := os.LookupEnv("PATH"); ok {
+		env = append(env, "PATH="+v)
+	}
+	cmd.Env = append(env, "LANG=C", "LC_ALL=C", "GIT_CONFIG_NOSYSTEM=1")
+	cmd.Stdout = &out
+	cmd.WaitDelay = 5 * time.Second
+	run := g.run
+	if run == nil {
+		run = func(c *exec.Cmd) error { return c.Run() }
+	}
+	if err := run(cmd); err != nil {
+		return connector.Problemf(connector.CodeProviderError, "could not tell the git version")
+	}
+	m := gitVersionRe.FindStringSubmatch(strings.TrimSpace(out.String()))
+	if m == nil {
+		return connector.Problemf(connector.CodeProviderError, "could not tell the git version")
+	}
+	major, _ := strconv.Atoi(m[1])
+	minor, _ := strconv.Atoi(m[2])
+	if major < gitMinMajor || (major == gitMinMajor && minor < gitMinMinor) {
+		return connector.Problemf(connector.CodeProviderError, "git %d.%d or later is needed, and this git is %d.%d", gitMinMajor, gitMinMinor, major, minor)
+	}
+	return nil
+}
+
 // clone clones rawURL at depth one into d.repo. auth, when set, is a full
 // Authorization header value; it reaches git only through the environment.
 // Errors are a *cloneError or the caller's context error.
@@ -187,11 +242,13 @@ func cloneArgs(d *cloneDir, rawURL string) []string {
 }
 
 // gitPassEnv are the only names copied from the machine's environment, for
-// proxies and certificates.
+// proxies and certificates. GIT_SSL_NO_VERIFY is never passed.
 var gitPassEnv = []string{
 	"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
 	"https_proxy", "http_proxy", "no_proxy",
+	"ALL_PROXY", "all_proxy",
 	"SSL_CERT_FILE", "SSL_CERT_DIR",
+	"GIT_SSL_CAINFO", "GIT_SSL_CAPATH",
 }
 
 // cloneEnv builds git's whole environment from nothing: a short allow-list,
@@ -326,14 +383,15 @@ func tidy(dir string, max int64) (removed int, err error) {
 	return removed, walkErr
 }
 
-// sweep removes clone folders in workDir that are over an hour old, left by
-// an earlier pass that died. Errors are ignored.
+// sweep removes clone folders in workDir that are older than PassTimeout, left
+// by an earlier pass that died. No live pass runs longer, so a folder that old
+// is never in use. Errors are ignored.
 func sweep(workDir string, now time.Time) {
 	entries, err := os.ReadDir(workDir)
 	if err != nil {
 		return
 	}
-	cutoff := now.Add(-time.Hour)
+	cutoff := now.Add(-PassTimeout)
 	for _, e := range entries {
 		if !e.IsDir() || !strings.HasPrefix(e.Name(), clonePrefix) {
 			continue
@@ -348,10 +406,18 @@ func sweep(workDir string, now time.Time) {
 
 // gitCapBuffer keeps the first gitStderrCap bytes written to it and drops the
 // rest, without ever reporting a short write.
-type gitCapBuffer struct{ buf bytes.Buffer }
+type gitCapBuffer struct {
+	buf bytes.Buffer
+	// max is the cap. 0 means gitStderrCap.
+	max int
+}
 
 func (b *gitCapBuffer) Write(p []byte) (int, error) {
-	if room := gitStderrCap - b.buf.Len(); room > 0 {
+	limit := b.max
+	if limit == 0 {
+		limit = gitStderrCap
+	}
+	if room := limit - b.buf.Len(); room > 0 {
 		if len(p) < room {
 			room = len(p)
 		}

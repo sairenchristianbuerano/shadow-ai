@@ -128,10 +128,10 @@ func (f *fakeAzureDevOps) serveRepos(w http.ResponseWriter, org string) {
 	out := []rec{}
 	for _, r := range repos {
 		size := r.Size
-		if size == 0 && !r.Empty {
+		if size == 0 && !r.Empty && !r.SizeZero {
 			size = 1000
 		}
-		if r.Empty {
+		if r.Empty || r.SizeZero {
 			size = 0
 		}
 		rr := rec{
