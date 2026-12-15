@@ -291,6 +291,12 @@ const (
 	CodePartial       = "partial"
 )
 
+// GapValuesLeftOut is the gap a connector names when it left a value out of
+// an agent's evidence, because the schema refused it or a list held more
+// than the field takes, so an agent's lists never read as complete when they
+// are not. Pair it with CodeValuesLeftOut.
+const GapValuesLeftOut = "values-left-out"
+
 // CodeNotConnected is the code of a job whose settings or credential are
 // missing or refused.
 const CodeNotConnected = "not_connected"
