@@ -1,0 +1,115 @@
+{
+  "token": "fleet-test-token",
+  "exchanges": [
+    {
+      "method": "GET",
+      "path": "/api/v1/fleet/hosts",
+      "query": "disable_issues=true&order_direction=asc&order_key=id&page=0&per_page=25&populate_software=without_vulnerability_details",
+      "status": 200,
+      "body": {
+        "hosts": [
+          {
+            "id": 201,
+            "hostname": "mac-0501",
+            "display_name": "mac-0501",
+            "computer_name": "mac-0501",
+            "uuid": "",
+            "hardware_serial": "",
+            "platform": "darwin",
+            "os_version": "macOS 15.2.0",
+            "status": "online",
+            "team_id": null,
+            "seen_time": "2026-01-15T08:00:00Z",
+            "software_updated_at": "2026-01-15T07:00:00Z",
+            "software": [
+              {
+                "id": 201,
+                "name": "Cursor",
+                "version": "0.45.0",
+                "source": "apps",
+                "generated_cpe": "",
+                "vulnerabilities": [],
+                "installed_paths": [
+                  "/Applications/Cursor.app"
+                ]
+              }
+            ]
+          },
+          {
+            "id": 202,
+            "hostname": "mac-0502",
+            "display_name": "mac-0502",
+            "computer_name": "mac-0502",
+            "uuid": "",
+            "hardware_serial": "",
+            "platform": "darwin",
+            "os_version": "macOS 15.2.0",
+            "status": "online",
+            "team_id": null,
+            "seen_time": "2026-01-15T08:00:00Z",
+            "software_updated_at": "2026-01-15T07:00:00Z",
+            "software": [
+              {
+                "id": 202,
+                "name": "Cursor",
+                "version": "0.45.0",
+                "source": "apps",
+                "generated_cpe": "",
+                "vulnerabilities": [],
+                "installed_paths": [
+                  "/Applications/Cursor.app"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/fleet/hosts",
+      "query": "disable_issues=true&order_direction=asc&order_key=id&page=1&per_page=25&populate_software=without_vulnerability_details",
+      "status": 200,
+      "body": {
+        "hosts": [
+          {
+            "id": 203,
+            "hostname": "mac-0503",
+            "display_name": "mac-0503",
+            "computer_name": "mac-0503",
+            "uuid": "",
+            "hardware_serial": "",
+            "platform": "darwin",
+            "os_version": "macOS 15.2.0",
+            "status": "online",
+            "team_id": null,
+            "seen_time": "2026-01-15T08:00:00Z",
+            "software_updated_at": "2026-01-15T07:00:00Z",
+            "software": [
+              {
+                "id": 203,
+                "name": "Cursor",
+                "version": "0.45.0",
+                "source": "apps",
+                "generated_cpe": "",
+                "vulnerabilities": [],
+                "installed_paths": [
+                  "/Applications/Cursor.app"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/fleet/hosts",
+      "query": "disable_issues=true&order_direction=asc&order_key=id&page=2&per_page=25&populate_software=without_vulnerability_details",
+      "status": 200,
+      "body": {
+        "hosts": []
+      }
+    }
+  ]
+}
