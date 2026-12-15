@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/trustabl/shadow-ai/internal/owneronly/owneronlytest"
@@ -59,4 +60,29 @@ func TestPerm_ReplacedFileIsPrivate(t *testing.T) {
 		t.Fatal(err)
 	}
 	owneronlytest.File(t, old)
+}
+
+func TestPerm_FolderOthersCanWriteIsRefused(t *testing.T) {
+	for _, m := range []os.FileMode{0o777, 0o770, 0o707} {
+		dir := filepath.Join(t.TempDir(), "out")
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(dir, m); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Write(sampleReport(), Options{Dir: dir, Now: fixedNow})
+		if err == nil || !strings.HasPrefix(err.Error(), "report: ") ||
+			!strings.Contains(err.Error(), "other users can write to the folder") {
+			t.Errorf("mode %o: got %v", m, err)
+		}
+		checkMode(t, dir, m)
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != 0 {
+			t.Errorf("mode %o: %d files written", m, len(entries))
+		}
+	}
 }

@@ -94,11 +94,12 @@ type outFile struct {
 
 // Write puts the report files in opts.Dir. Every file is built before the
 // folder is touched, so a report that cannot be written leaves nothing behind.
-// A new folder is private to its owner; a folder that exists keeps its
-// permissions. When the path is new in more than one level, only the last
-// folder is made private: the ones above it are made with 0700 and the
-// system's defaults. Each file is private to its owner. A file of a format
-// not asked for this time is left as it is.
+// A new folder is private to its owner. A folder that exists keeps its
+// permissions, but on Unix one that group or others can write to is refused,
+// as for the state folder. When the path is new in more than one level, only
+// the last folder is made private: the ones above it are made with 0700 and
+// the system's defaults. Each file is private to its owner. A file of a
+// format not asked for this time is left as it is.
 func Write(r *schema.Report, opts Options) (Written, error) {
 	var w Written
 	formats := opts.Formats
@@ -176,14 +177,18 @@ func Write(r *schema.Report, opts Options) (Written, error) {
 	return w, nil
 }
 
-// prepareFolder makes the folder private when it is new and leaves one that
-// exists as it is.
+// prepareFolder makes the folder private when it is new. A folder that exists
+// keeps its permissions, but one that other users can write to is refused
+// where that can be checked.
 func prepareFolder(dir string) error {
 	info, err := os.Stat(dir)
 	switch {
 	case err == nil:
 		if !info.IsDir() {
 			return fmt.Errorf("report: %s exists and is not a folder", dir)
+		}
+		if err := owneronly.CheckFolder(dir, info); err != nil {
+			return fmt.Errorf("report: %w", err)
 		}
 		return nil
 	case !os.IsNotExist(err):
