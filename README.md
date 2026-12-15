@@ -53,7 +53,7 @@ Scan local repositories:
 ./trustabl-discover code --repo ./agents --repo ./tools > code-report.json
 ```
 
-For a list of the agents in each repo, install the [Trustabl Analyzer](https://github.com/trustabl/agent-reliability-analyzer), the free open-source `trustabl` scanner, so that `trustabl` is on your PATH. Then run `trustabl rules pull` once, and again when its rule cache gets old. Without the Analyzer, repos where something was seen are listed as candidates.
+For a list of the agents in each repo, install the [Trustabl Analyzer](https://github.com/trustabl/agent-reliability-analyzer), the free open-source `trustabl` scanner, so that `trustabl` is on your PATH. Then run `trustabl rules pull` once, and again when its rule cache gets old. Without the Analyzer, or with `--no-analyze`, repos where something was seen are listed as candidates.
 
 Check the build and the age of its detection data:
 
@@ -67,7 +67,7 @@ On Windows, the program is `trustabl-discover.exe`.
 
 `endpoint` and `code` each print one JSON report on stdout, and notes for you on stderr. The report follows version 2 of the schema in [docs/report-schema.md](docs/report-schema.md). `endpoint --schema 1` writes the older form.
 
-`endpoint` exits 0 when it read the machine in full, 5 when the report printed but part of the machine was not read in full, 3 when no account could be read, and 2 on an error such as bad usage. `code` exits 0 when the report is written and 2 when it is not. Neither uses 1.
+`endpoint` exits 0 when it read the machine in full, 5 when the report printed but part of the machine was not read in full, 3 when no account could be read, and 2 on an error such as bad usage. `code` exits 0 when the report is written and 2 when it is not. The other commands exit 0 when they work and 2 when they do not. No command uses 1.
 
 [docs/endpoint.md](docs/endpoint.md) and [docs/code-scan.md](docs/code-scan.md) describe the flags, fields and limits.
 
@@ -85,7 +85,7 @@ On Windows, the program is `trustabl-discover.exe`.
 Early development, with no release yet. Build from source as above.
 
 - The `endpoint` and `code` commands can be run today.
-- `connect`, `disconnect` and `doctor` manage source credentials. They have no sources to work with yet, since no connector is wired in.
+- `doctor` shows the age of the detection data, whether the OS keychain can be used, and which credential each source would use. `connect` stores a source's credential in the OS keychain and `disconnect` removes it. No connector is wired in yet, so these three have no sources to work with.
 - Built, and not yet shown by a command: grouping what was found into agents, a risk score from 0 to 100 for each agent, and report files in JSON and SARIF.
 - A command that reads every source in one pass is not built yet.
 
