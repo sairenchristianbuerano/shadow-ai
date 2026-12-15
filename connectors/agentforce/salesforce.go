@@ -59,8 +59,11 @@ type session struct {
 	token    string
 	instance *url.URL
 	orgID    string
-	// read counts the listings read in full and their records.
+	// read counts the listings read and their records.
 	read int
+	// incomplete is the reason a listing was cut short ("" when none was): the
+	// first one met stays.
+	incomplete string
 }
 
 type tokenResponse struct {
@@ -101,9 +104,9 @@ func (s *session) login(ctx context.Context) error {
 		return connector.Problemf(connector.CodeCredentialRefused, "Salesforce's token answer names an instance that is not one to read")
 	}
 	// The token goes to the instance, so the instance must be the org's own: on
-	// My Domain's host, or on a Salesforce domain.
-	if !strings.EqualFold(instance.Host, s.myDomain.Host) && !salesforceHost(instance.Hostname()) {
-		return connector.Problemf(connector.CodeCredentialRefused, "Salesforce's token answer names an instance that is not on My Domain's host or a Salesforce domain, so nothing was sent there")
+	// a Salesforce domain. A plain client (tests) may also use My Domain's host.
+	if !salesforceHost(instance.Hostname()) && !(s.plain && strings.EqualFold(instance.Host, s.myDomain.Host)) {
+		return connector.Problemf(connector.CodeCredentialRefused, "Salesforce's token answer names an instance that is not on a Salesforce domain, so nothing was sent there")
 	}
 	// The identity URL ends in /id/<org id>/<user id>.
 	org := ""
@@ -174,7 +177,9 @@ func notQueryable(err error) bool {
 
 // query runs SOQL, through the Tooling API when tooling, and decodes every row
 // of every page into the element type. A 401 on a signed-in session is met
-// with one new login, and then the same page is asked for again.
+// with one new login, and then the same page is asked for again. A listing that
+// cannot be read to its end (no next link, or more pages than the cap) returns
+// the rows read so far and sets s.incomplete.
 func query[T any](ctx context.Context, s *session, tooling bool, soql string) ([]T, error) {
 	var out []T
 	next := ""
@@ -227,13 +232,27 @@ func query[T any](ctx context.Context, s *session, tooling bool, soql string) ([
 			}
 			out = append(out, row)
 		}
-		if res.Done || res.NextRecordsURL == "" {
+		if res.Done {
+			s.read += 1 + len(out)
+			return out, nil
+		}
+		if res.NextRecordsURL == "" {
+			s.markIncomplete(connector.CodePartial)
 			s.read += 1 + len(out)
 			return out, nil
 		}
 		next = res.NextRecordsURL
 	}
-	return nil, connector.Problemf(connector.CodeProviderError, "more pages than one read takes")
+	s.markIncomplete(connector.CodeLimitReached)
+	s.read += 1 + len(out)
+	return out, nil
+}
+
+// markIncomplete keeps the first reason a listing was cut short.
+func (s *session) markIncomplete(reason string) {
+	if s.incomplete == "" {
+		s.incomplete = reason
+	}
 }
 
 // gapReasonFor is the reason a listing the pass can do without is a gap: the

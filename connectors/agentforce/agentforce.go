@@ -46,6 +46,10 @@ const (
 	// registrations be read, so an external service action's named credential
 	// is not known.
 	GapConnectedSystems = "connected-systems"
+	// GapQueriesIncomplete: a listing ended without its last page (the org gave
+	// no next link, or there were more pages than a read takes), so what the
+	// pass shows may miss agents or actions.
+	GapQueriesIncomplete = "queries-incomplete"
 )
 
 const (
@@ -175,12 +179,12 @@ func newSession(in connector.Input) (*session, error) {
 		return nil, connector.Problemf(connector.CodeNotConnected, "settings.api_version %s", why)
 	}
 	s := &session{client: in.Client, plain: platform.PlainAllowed(in.Client), myDomain: base, version: version}
+	// Both credentials go to My Domain, so it must be a Salesforce host. Plain
+	// http to a fake host is for tests alone.
+	if !s.plain && !salesforceHost(base.Hostname()) {
+		return nil, connector.Problemf(connector.CodeNotConnected, "settings.my_domain_url is not on a Salesforce domain, so the credential is not sent there")
+	}
 	if token := strings.TrimSpace(in.Credential["access_token"]); token != "" {
-		// The CLI session's token goes to My Domain, so it must be a Salesforce
-		// host. Plain http to a fake host is for tests alone.
-		if !s.plain && !salesforceHost(base.Hostname()) {
-			return nil, connector.Problemf(connector.CodeNotConnected, "settings.my_domain_url is not on a Salesforce domain, so the CLI session's token is not sent there")
-		}
 		s.sessionToken = token
 		return s, nil
 	}
@@ -313,6 +317,9 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 	}
 	if leftOut > 0 {
 		out.AddGap(connector.GapValuesLeftOut, connector.CodeValuesLeftOut)
+	}
+	if s.incomplete != "" {
+		out.AddGap(GapQueriesIncomplete, s.incomplete)
 	}
 	out.Read = s.read
 	log.Info("agentforce read", "agents", len(out.Observations), "read", out.Read, "gaps", len(out.Gaps))

@@ -274,7 +274,7 @@ func TestSync_TheTokenStaysWithTheOrg(t *testing.T) {
 	}))
 	defer elsewhere.Close()
 	_, err := sync(t, connectortest.Input(settings(elsewhere.URL), secret()))
-	if p := problemOf(t, err); p.Code != connector.CodeCredentialRefused || !strings.Contains(p.Message, "not on My Domain's host") {
+	if p := problemOf(t, err); p.Code != connector.CodeCredentialRefused || !strings.Contains(p.Message, "not on a Salesforce domain") {
 		t.Errorf("problem %+v", p)
 	}
 	if stranger != 0 {
@@ -699,5 +699,83 @@ func TestDetect_ReadsNoVariable(t *testing.T) {
 	}
 	if _, err := agentforce.New().Detect(context.Background(), env); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A strict client sends a client secret only to a Salesforce domain: a
+// my_domain_url elsewhere fails with not_connected, naming the setting, and no
+// request is sent.
+func TestSync_ClientSecretStaysOnSalesforce(t *testing.T) {
+	hits := 0
+	in := connectortest.Input(settings("https://acme.example.test"), secret())
+	opts := connector.ClientOptions{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		hits++
+		return nil, http.ErrHandlerTimeout
+	})}
+	in.Client = connector.NewClient(opts)
+	_, err := sync(t, in)
+	p := problemOf(t, err)
+	if p.Code != connector.CodeNotConnected || !strings.Contains(p.Message, "settings.my_domain_url") ||
+		strings.Contains(p.Message, "example.test") || strings.Contains(p.Message, aft.SampleClientSecret) {
+		t.Errorf("problem %+v", p)
+	}
+	if hits != 0 {
+		t.Errorf("%d requests were sent", hits)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// stubOrg serves a sign-in and then queries: the BotDefinition query is
+// answered by bots, every other query is an empty, complete listing.
+func stubOrg(t *testing.T, bots func(w http.ResponseWriter, n int)) (*httptest.Server, *int) {
+	t.Helper()
+	botRequests := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/services/oauth2/token" {
+			_, _ = w.Write([]byte(`{"access_token":"t","instance_url":"http://` + r.Host + `","id":"http://x/id/` + aft.SampleOrgID + `/` + aft.SampleUserID + `"}`))
+			return
+		}
+		if strings.Contains(r.URL.Query().Get("q"), "FROM BotDefinition") || strings.Contains(r.URL.Path, "/query/01gBOT") {
+			botRequests++
+			bots(w, botRequests)
+			return
+		}
+		_, _ = w.Write([]byte(`{"done":true,"records":[]}`))
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &botRequests
+}
+
+// A listing that ends without a next link, or runs past the page cap, is not
+// a failed pass: the rows read stay and the pass names a gap.
+func TestSync_AnIncompleteListingIsAGapNotAFailure(t *testing.T) {
+	cases := map[string]struct {
+		bots   func(w http.ResponseWriter, n int)
+		reason string
+	}{
+		"no next link": {func(w http.ResponseWriter, n int) {
+			_, _ = w.Write([]byte(`{"done":false,"records":[]}`))
+		}, connector.CodePartial},
+		"page cap": {func(w http.ResponseWriter, n int) {
+			_, _ = w.Write([]byte(`{"done":false,"records":[],"nextRecordsUrl":"/services/data/v65.0/query/01gBOT-1"}`))
+		}, connector.CodeLimitReached},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			srv, _ := stubOrg(t, c.bots)
+			out, err := sync(t, connectortest.Input(settings(srv.URL), secret()))
+			if err != nil {
+				t.Fatalf("Sync: %v", err)
+			}
+			if got := gapReason(out, agentforce.GapQueriesIncomplete); got != c.reason {
+				t.Errorf("gap reason %q, want %q", got, c.reason)
+			}
+			if out.Read == 0 {
+				t.Errorf("Read = 0, the listings read were not counted")
+			}
+		})
 	}
 }
