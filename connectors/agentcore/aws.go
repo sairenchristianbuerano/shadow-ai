@@ -11,9 +11,10 @@ import (
 	"github.com/trustabl/shadow-ai/connectors/internal/awsread"
 )
 
-// signingName is the name the AgentCore control plane is signed for. It is not
-// the host's prefix (bedrock-agentcore-control): AWS's service model names it.
-const signingName = "bedrock-agentcore"
+// SigningName is the name the AgentCore control plane is signed for. It is not
+// the host's prefix (bedrock-agentcore-control): AWS's service model names it,
+// and the connector's id is the same name.
+const SigningName = ID
 
 // errMorePages means a listing held more pages than one pass reads.
 var errMorePages = fmt.Errorf("more pages than one read takes")

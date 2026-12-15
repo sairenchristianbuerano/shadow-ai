@@ -77,6 +77,11 @@ func TestInfo_IsValid(t *testing.T) {
 	if info.ID != "bedrock-agentcore" || !reflect.DeepEqual(info.Gaps, []string{agentcore.GapRuntimeTools, agentcore.GapUnlistedRegions}) {
 		t.Errorf("info = %+v", info)
 	}
+	// The fake checks signatures against this constant, so the name AWS signs
+	// AgentCore for is pinned here.
+	if agentcore.SigningName != "bedrock-agentcore" {
+		t.Errorf("SigningName = %q", agentcore.SigningName)
+	}
 }
 
 // Each runtime and gateway is an observation with a platform fingerprint, its

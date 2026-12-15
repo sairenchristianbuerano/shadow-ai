@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/trustabl/shadow-ai/connectors/agentcore"
 	"github.com/trustabl/shadow-ai/connectors/internal/awsread/awsreadtest"
 )
 
@@ -178,11 +179,11 @@ func (s *Server) count(w http.ResponseWriter, op string) bool {
 }
 
 // verify checks the request's Signature Version 4 against the fake's key: the
-// service must be bedrock-agentcore and the key the fake's. It returns the region
+// service must be AgentCore's signing name and the key the fake's. It returns the region
 // signed for.
 func (s *Server) verify(r *http.Request) (string, bool) {
 	m := credentialScope.FindStringSubmatch(r.Header.Get("Authorization"))
-	if m == nil || m[1] != s.fixture.AccessKeyID || m[4] != "bedrock-agentcore" {
+	if m == nil || m[1] != s.fixture.AccessKeyID || m[4] != agentcore.SigningName {
 		return "", false
 	}
 	body, err := io.ReadAll(r.Body)
@@ -190,7 +191,7 @@ func (s *Server) verify(r *http.Request) (string, bool) {
 		return "", false
 	}
 	region := m[3]
-	if err := awsreadtest.CheckSignature(r, body, s.fixture.AccessKeyID, s.fixture.SecretAccessKey, "bedrock-agentcore", region); err != nil {
+	if err := awsreadtest.CheckSignature(r, body, s.fixture.AccessKeyID, s.fixture.SecretAccessKey, agentcore.SigningName, region); err != nil {
 		return "", false
 	}
 	return region, true

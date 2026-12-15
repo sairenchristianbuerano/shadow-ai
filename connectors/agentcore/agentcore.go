@@ -211,7 +211,7 @@ func (*Connector) Sync(ctx context.Context, in connector.Input) (*connector.Outp
 			return nil, connector.Problemf(connector.CodeNotConnected, "the AgentCore address for %s is not usable", name)
 		}
 		r := &region{name: name, aws: &awsread.Client{
-			HTTP: in.Client, Creds: creds, Service: signingName, Region: name, API: "agentcore", Base: base}}
+			HTTP: in.Client, Creds: creds, Service: SigningName, Region: name, API: "agentcore", Base: base}}
 		before := len(p.out.Observations)
 		if err := r.collect(ctx, p); err != nil {
 			if ctx.Err() != nil {
