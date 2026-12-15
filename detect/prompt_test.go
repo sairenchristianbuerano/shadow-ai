@@ -1,0 +1,242 @@
+package detect_test
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/trustabl/shadow-ai/connector"
+	"github.com/trustabl/shadow-ai/connector/connectortest"
+	"github.com/trustabl/shadow-ai/detect"
+	"github.com/trustabl/shadow-ai/detect/detecttest"
+)
+
+func oktaFake() *connectortest.Fake {
+	f := fake("okta")
+	f.Meta.Name = "Okta"
+	f.Meta.Roles = []connector.Role{connector.RoleFound, connector.RoleIdentity}
+	f.Meta.Probes = []connector.Probe{{Kind: connector.ProbeFile, Name: "~/.okta/cfg"}}
+	return f
+}
+
+func oktaMachine(vars map[string]string) detecttest.Machine {
+	return detecttest.Machine{
+		GOOS: "linux", Home: "/home/dana", Vars: vars,
+		Files: map[string][]byte{filepath.Join("/home/dana", ".okta", "cfg"): nil},
+	}
+}
+
+const announce = "New: Okta detected. Connecting it adds agents and owners.\n"
+const firstLine = "Okta detected. Paste a read-only credential to include it (Enter to skip).\n"
+
+func prep(t *testing.T, o detect.Options, term *detecttest.Terminal) *detect.Plan {
+	t.Helper()
+	o.Terminal = term
+	p, err := detect.Prepare(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestPrepare_AnnouncesOnceAndStores(t *testing.T) {
+	o := opts(t, registry(t, oktaFake()), oktaMachine(nil))
+	tok := planted()
+	term := detecttest.NewTerminal(t).Secret(tok).Line("acme.okta.com")
+	p := prep(t, o, term)
+	want := announce + firstLine + "  token (hidden): [hidden]\n  domain: acme.okta.com\nStored in the OS keychain.\n"
+	if got := term.Transcript(); got != want {
+		t.Fatalf("transcript:\n%s", got)
+	}
+	if !o.Store.Announced("okta") {
+		t.Error("not marked announced")
+	}
+	item, err := o.Keyring.Get("okta")
+	if err != nil || item.Settings["domain"] != "acme.okta.com" || item.Credential["token"] != tok {
+		t.Errorf("item: %v", err)
+	}
+	s := find(t, p, "okta")
+	if s.Status != detect.StatusReady || s.Origin != detect.OriginKeychain {
+		t.Errorf("source: %s %s", s.Status, s.Origin)
+	}
+	again := detecttest.NewTerminal(t)
+	p2 := prep(t, o, again)
+	if again.Transcript() != "" {
+		t.Errorf("second run said %q", again.Transcript())
+	}
+	if find(t, p2, "okta").Status != detect.StatusReady {
+		t.Error("second run not ready")
+	}
+}
+
+func TestPrepare_SkipIsRemembered(t *testing.T) {
+	o := opts(t, registry(t, oktaFake()), oktaMachine(nil))
+	term := detecttest.NewTerminal(t).Secret("")
+	prep(t, o, term)
+	want := announce + firstLine + "  token (hidden): [hidden]\nSkipped. To add it later: trustabl-discover connect okta\n"
+	if got := term.Transcript(); got != want {
+		t.Fatalf("transcript:\n%s", got)
+	}
+	if !o.Store.Skipped("okta") {
+		t.Error("skip not remembered")
+	}
+	again := detecttest.NewTerminal(t)
+	p := prep(t, o, again)
+	if again.Transcript() != "" || !find(t, p, "okta").Skipped {
+		t.Errorf("second run asked or lost the skip: %q", again.Transcript())
+	}
+}
+
+func TestPrepare_EOFIsNotASkip(t *testing.T) {
+	o := opts(t, registry(t, oktaFake()), oktaMachine(nil))
+	p := prep(t, o, detecttest.NewTerminal(t).EOF())
+	if o.Store.Skipped("okta") {
+		t.Error("end of input was remembered as a skip")
+	}
+	if _, err := o.Keyring.Get("okta"); !errors.Is(err, detect.ErrNotStored) {
+		t.Errorf("something was stored: %v", err)
+	}
+	if s := find(t, p, "okta"); s.Status != detect.StatusMissing || s.Skipped {
+		t.Errorf("source: %s", s.Status)
+	}
+}
+
+func TestPrepare_EOFEndsAllQuestions(t *testing.T) {
+	a, b := fake("alpha"), fake("beta")
+	for _, f := range []*connectortest.Fake{a, b} {
+		f.Meta.Name = strings.ToUpper(f.Meta.ID[:1]) + f.Meta.ID[1:]
+		f.Meta.Probes = []connector.Probe{{Kind: connector.ProbeFile, Name: "~/.okta/cfg"}}
+	}
+	o := opts(t, registry(t, a, b), oktaMachine(nil))
+	term := detecttest.NewTerminal(t).EOF()
+	prep(t, o, term)
+	want := "New: Alpha detected. Connecting it adds agents.\n" + "Alpha detected. Paste a read-only credential to include it (Enter to skip).\n" +
+		"  token (hidden): \nNew: Beta detected. Connecting it adds agents.\n"
+	if got := term.Transcript(); got != want {
+		t.Fatalf("transcript:\n%s", got)
+	}
+}
+
+func TestPrepare_BadInputIsNotStored(t *testing.T) {
+	f := oktaFake()
+	f.Meta.Spec.Credentials[0].Fields[0].Check = func(string) string { return "looks wrong" }
+	o := opts(t, registry(t, f), oktaMachine(nil))
+	term := detecttest.NewTerminal(t).Secret("bad").Line("acme.okta.com")
+	prep(t, o, term)
+	if !strings.HasSuffix(term.Transcript(), "Not stored: credential.token looks wrong.\n") {
+		t.Fatalf("transcript:\n%s", term.Transcript())
+	}
+	if _, err := o.Keyring.Get("okta"); !errors.Is(err, detect.ErrNotStored) {
+		t.Errorf("something was stored: %v", err)
+	}
+	if o.Store.Skipped("okta") {
+		t.Error("bad input was remembered as a skip")
+	}
+}
+
+func TestPrepare_NotInteractiveNeverAsks(t *testing.T) {
+	cases := map[string]func(*detect.Options, *detecttest.Terminal){
+		"off":      func(_ *detect.Options, term *detecttest.Terminal) { term.Off = true },
+		"yes":      func(o *detect.Options, _ *detecttest.Terminal) { o.Yes = true },
+		"ci":       func(o *detect.Options, _ *detecttest.Terminal) {},
+		"nil term": nil,
+	}
+	for name, set := range cases {
+		t.Run(name, func(t *testing.T) {
+			vars := map[string]string{}
+			if name == "ci" {
+				vars["CI"] = "true"
+			}
+			o := opts(t, registry(t, oktaFake()), oktaMachine(vars))
+			term := detecttest.NewTerminal(t)
+			if set != nil {
+				set(&o, term)
+				o.Terminal = term
+			}
+			p, err := detect.Prepare(context.Background(), o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if term.Transcript() != "" || o.Store.Announced("okta") || o.Store.Skipped("okta") {
+				t.Errorf("something was shown or remembered: %q", term.Transcript())
+			}
+			if find(t, p, "okta").Status != detect.StatusMissing {
+				t.Error("status changed")
+			}
+		})
+	}
+}
+
+func TestPrepare_NoKeychainUsesForThisRun(t *testing.T) {
+	o := opts(t, registry(t, oktaFake()), oktaMachine(nil))
+	o.Keyring = detecttest.BrokenKeyring(t, errors.New("down"))
+	tok := planted()
+	term := detecttest.NewTerminal(t).Secret(tok).Line("acme.okta.com")
+	p := prep(t, o, term)
+	line := "There is no OS keychain here, so it is used for this run only. Set TRUSTABL_OKTA_TOKEN to keep it.\n"
+	if !strings.HasSuffix(term.Transcript(), line) {
+		t.Fatalf("transcript:\n%s", term.Transcript())
+	}
+	s := find(t, p, "okta")
+	if s.Status != detect.StatusReady || s.Origin != detect.OriginPrompt || s.From != "prompt" {
+		t.Errorf("source: %s %s %s", s.Status, s.Origin, s.From)
+	}
+	jobs := p.Jobs()
+	if len(jobs) != 1 || jobs[0].Credential["token"] != tok || jobs[0].Settings["domain"] != "acme.okta.com" {
+		t.Errorf("jobs: %d", len(jobs))
+	}
+}
+
+func TestPrepare_ReadyIsAnnouncedNotAsked(t *testing.T) {
+	f := oktaFake()
+	f.DetectFunc = foundOkta
+	o := opts(t, registry(t, f), oktaMachine(nil))
+	term := detecttest.NewTerminal(t)
+	p := prep(t, o, term)
+	if term.Transcript() != announce {
+		t.Fatalf("transcript:\n%s", term.Transcript())
+	}
+	if find(t, p, "okta").Status != detect.StatusReady {
+		t.Error("not ready")
+	}
+}
+
+func TestPrepare_DefaultsShown(t *testing.T) {
+	f := oktaFake()
+	f.DetectFunc = func(context.Context, connector.Env) (connector.Availability, error) {
+		return connector.Availability{Detected: true, Settings: map[string]string{"domain": "acme.okta.com"}}, nil
+	}
+	o := opts(t, registry(t, f), oktaMachine(nil))
+	term := detecttest.NewTerminal(t).Secret(planted()).Line("")
+	p := prep(t, o, term)
+	if !strings.Contains(term.Transcript(), "  domain [acme.okta.com]: \n") {
+		t.Fatalf("transcript:\n%s", term.Transcript())
+	}
+	if s := find(t, p, "okta"); s.Status != detect.StatusReady || s.Settings["domain"] != "acme.okta.com" {
+		t.Errorf("source: %s", s.Status)
+	}
+}
+
+func TestPrepare_VariableSettingIsNotAsked(t *testing.T) {
+	o := opts(t, registry(t, oktaFake()), oktaMachine(map[string]string{"TRUSTABL_OKTA_DOMAIN": "acme.okta.com"}))
+	term := detecttest.NewTerminal(t).Secret(planted())
+	p := prep(t, o, term)
+	if strings.Contains(term.Transcript(), "domain") {
+		t.Fatalf("transcript:\n%s", term.Transcript())
+	}
+	if find(t, p, "okta").Status != detect.StatusReady {
+		t.Error("not ready")
+	}
+}
+
+func TestPrepare_NoSecretInTranscript(t *testing.T) {
+	o := opts(t, registry(t, oktaFake()), oktaMachine(nil))
+	tok := planted()
+	term := detecttest.NewTerminal(t).Secret(tok).Line("acme.okta.com")
+	prep(t, o, term)
+	if strings.Contains(term.Transcript(), tok) {
+		t.Error("the transcript holds the credential")
+	}
+}

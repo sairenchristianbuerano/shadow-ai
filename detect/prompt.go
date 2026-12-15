@@ -1,0 +1,204 @@
+package detect
+
+import (
+	"context"
+	"maps"
+	"strings"
+
+	"github.com/trustabl/shadow-ai/connector"
+)
+
+// Prepare runs Survey and then, when a person can be asked, announces each
+// detected source once and asks once for the credential of each source that
+// has none. Nothing is asked under --yes, in CI, or when stdin, stdout and
+// stderr are not all terminals.
+func Prepare(ctx context.Context, o Options) (*Plan, error) {
+	plan, err := Survey(ctx, o)
+	if err != nil {
+		return nil, err
+	}
+	if !plan.Interactive {
+		return plan, nil
+	}
+	p := &prompter{o: o, plan: plan, term: o.Terminal, getenv: o.Machine.Getenv}
+	if p.getenv == nil {
+		p.getenv = func(string) (string, bool) { return "", false }
+	}
+	p.run(ctx)
+	return plan, nil
+}
+
+type prompter struct {
+	o      Options
+	plan   *Plan
+	term   Terminal
+	getenv func(string) (string, bool)
+	// ended is true once input ended: nothing more is asked.
+	ended bool
+}
+
+var roleWords = map[connector.Role]string{
+	connector.RoleFound:    "agents",
+	connector.RoleIdentity: "owners",
+	connector.RoleAccess:   "access",
+	connector.RoleRisk:     "risks",
+	connector.RoleControl:  "controls",
+}
+
+func roleList(roles []connector.Role) string {
+	var words []string
+	for _, r := range roles {
+		if w, ok := roleWords[r]; ok {
+			words = append(words, w)
+		}
+	}
+	switch len(words) {
+	case 0:
+		return "nothing"
+	case 1:
+		return words[0]
+	}
+	return strings.Join(words[:len(words)-1], ", ") + " and " + words[len(words)-1]
+}
+
+func (p *prompter) run(ctx context.Context) {
+	for i := range p.plan.Sources {
+		if ctx.Err() != nil {
+			return
+		}
+		src := &p.plan.Sources[i]
+		if !src.Detected {
+			continue
+		}
+		if p.o.Store == nil || !p.o.Store.Announced(src.ID) {
+			p.term.Say("New: " + src.Info.Name + " detected. Connecting it adds " + roleList(src.Info.Roles) + ".")
+			if p.o.Store != nil {
+				_ = p.o.Store.MarkAnnounced(src.ID)
+			}
+		}
+		asked := src.Status == StatusMissing || src.Status == StatusRefused
+		if !asked || src.Skipped || p.ended || len(src.Info.Spec.Credentials) == 0 {
+			continue
+		}
+		p.ask(src)
+	}
+}
+
+// settingsToAsk lists, in Spec order, the required settings, the form's
+// settings and the address settings.
+func settingsToAsk(spec connector.Spec, form connector.CredentialForm) []connector.Field {
+	want := map[string]bool{}
+	for _, f := range spec.Settings {
+		if f.Required {
+			want[f.Name] = true
+		}
+	}
+	for _, n := range spec.FormSettings[form.Name] {
+		want[n] = true
+	}
+	for _, n := range spec.AddressSettings {
+		want[n] = true
+	}
+	var out []connector.Field
+	for _, f := range spec.Settings {
+		if want[f.Name] {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func (p *prompter) ask(src *Source) {
+	info := src.Info
+	spec := info.Spec
+	form := spec.Credentials[0]
+	if len(form.Fields) == 0 {
+		return
+	}
+	p.term.Say(info.Name + " detected. Paste a read-only credential to include it (Enter to skip).")
+
+	cred := map[string]string{}
+	first := form.Fields[0].Name
+	v, err := p.term.AskSecret("  " + first + " (hidden): ")
+	if err != nil {
+		p.ended = true
+		return
+	}
+	if blank(v) {
+		p.term.Say("Skipped. To add it later: trustabl-discover connect " + src.ID)
+		if p.o.Store != nil {
+			_ = p.o.Store.MarkSkipped(src.ID)
+		}
+		src.Skipped = true
+		return
+	}
+	cred[first] = strings.TrimSpace(v)
+
+	settings := maps.Clone(src.Settings)
+	if settings == nil {
+		settings = map[string]string{}
+	}
+	typed := map[string]string{}
+	for _, f := range settingsToAsk(spec, form) {
+		if ev, ok := p.getenv(VarName(src.ID, f.Name)); ok && !blank(ev) {
+			continue
+		}
+		def := src.Settings[f.Name]
+		prompt := "  " + f.Name + ": "
+		if def != "" {
+			prompt = "  " + f.Name + " [" + def + "]: "
+		}
+		a, err := p.term.Ask(prompt)
+		if err != nil {
+			p.ended = true
+			return
+		}
+		a = strings.TrimSpace(a)
+		if a == "" {
+			a = def
+		}
+		if a != "" {
+			typed[f.Name] = a
+			settings[f.Name] = a
+		}
+	}
+	for _, f := range form.Fields[1:] {
+		a, err := p.term.AskSecret("  " + f.Name + " (hidden): ")
+		if err != nil {
+			p.ended = true
+			return
+		}
+		if a = strings.TrimSpace(a); a != "" {
+			cred[f.Name] = a
+		}
+	}
+
+	one := spec
+	one.Credentials = []connector.CredentialForm{form}
+	if field, why := connector.CheckSettings(one, settings, cred); why != "" {
+		p.term.Say("Not stored: " + field + " " + why + ".")
+		return
+	}
+
+	item := Item{Form: form.Name, Settings: typed, Credential: Secret(cred)}
+	if p.plan.Keychain && p.o.Keyring != nil {
+		if err := p.o.Keyring.Set(src.ID, item); err == nil {
+			p.term.Say("Stored in the OS keychain.")
+			found := connector.Availability{Detected: src.Detected, Settings: src.Settings}
+			r := resolve(info, p.getenv, &item, nil, found)
+			src.Status, src.Why, src.Origin, src.From, src.Form = r.status, r.why, r.origin, r.from, r.form
+			src.Settings, src.Credential, src.Notes = r.settings, r.credential, r.notes
+			src.Validated, src.Scopes, src.Access = false, nil, ""
+			return
+		}
+		p.term.Say("Could not store it in the OS keychain, so it is used for this run only.")
+	} else {
+		p.term.Say("There is no OS keychain here, so it is used for this run only. Set " +
+			VarName(src.ID, first) + " to keep it.")
+	}
+	src.Status, src.Why = StatusReady, ""
+	src.Origin, src.From = OriginPrompt, string(OriginPrompt)
+	src.Form = connector.FormOf(spec, cred)
+	src.Settings, src.Credential = settings, Secret(cred)
+	src.Validated, src.Scopes, src.Access = false, nil, ""
+}
