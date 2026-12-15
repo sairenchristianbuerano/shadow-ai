@@ -12,6 +12,10 @@ Each page says:
 - what it cannot see, by gap name;
 - how to send feedback.
 
+## Status in this version
+
+`doctor` finds these sources on your machine, `connect` stores their credentials and `sources` lists them, but no command runs the connectors yet. The code scan and the endpoint scan do run, as `trustabl-discover code` and `trustabl-discover endpoint`. Each connector page says what the connector reads once it runs.
+
 ## Test status
 
 **Untested, use at your own risk.** No source has run against a real account yet. Their tests run against fake servers built from each vendor's documented API, or against fixture repos and folder trees. Once a source has had its live check, it shows `live`, the date and the kind of account it ran on (for example a developer org), never a company name.
@@ -20,7 +24,7 @@ A fact about a vendor that the code cannot show, such as what the vendor writes 
 
 ## Feedback
 
-After a run, `trustabl-discover feedback ID` writes what that source sent to `./trustabl-discover-feedback/ID-DATE.log`: methods, path templates, statuses, retries, page counts, error codes and times, never a header, body, token, host or record id. It prints a link to open an issue with the source, version and status filled in. Nothing is uploaded and no network call is made. Read the file before you share any of it. The issue form asks what kind of account you ran it on, never which company.
+`trustabl-discover feedback ID` writes `./trustabl-discover-feedback/ID-DATE.log` and prints a link to open an issue with the source, version and status filled in. For a connector, the file lists what its last recorded pass sent: methods, path templates, statuses, retries, page counts, error codes and times, never a header, body, token, host or record id. Until a command runs the connectors, the file says that no pass is recorded. The two scans make no network call, so their file lists no calls, only the source, version, system and status. Nothing is uploaded and no network call is made. Read the file before you share any of it. The issue form asks what kind of account you ran it on, never which company.
 
 ## Sources
 

@@ -22,7 +22,7 @@ Run the tool as the same user each time. A run with `sudo` can leave files in yo
 
 It keeps no observations and no credentials. Credentials stay in the OS keychain or in environment variables.
 
-The folder holds `state.json`, the state itself, and `state.lock`, the lock below. A `feedback` folder in it keeps one small record per connector: what its last pass sent (methods, path templates, statuses, retries, page counts, error codes and times), never a header, body, token, host or record id. `trustabl-discover feedback ID` reads that record to write its log file. Nothing in the folder expires yet.
+The folder holds `state.json`, the state itself, and `state.lock`, the lock below. A `feedback` folder in it keeps one small record per connector that has run: what its last pass sent (methods, path templates, statuses, retries, page counts, error codes and times), never a header, body, token, host or record id. `trustabl-discover feedback ID` reads that record to write its log file. No command in this version runs connectors yet, so the folder stays empty for now. Nothing in the folder expires yet.
 
 ## Ids
 

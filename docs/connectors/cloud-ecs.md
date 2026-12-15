@@ -77,4 +77,4 @@ The connector signs in (an STS call), then sends `POST` calls for list and descr
 
 ## Feedback
 
-Run `trustabl-discover feedback cloud-ecs` after a run. It writes what the connector sent (methods, path templates, page counts, retries, statuses, error codes and durations; never a header, body, token, host or record id) to `./trustabl-discover-feedback/cloud-ecs-<date>.log` and prints a link to open an issue. Read the file before you share it. Nothing is uploaded.
+Run `trustabl-discover feedback cloud-ecs`. It writes `./trustabl-discover-feedback/cloud-ecs-<date>.log` and prints a link to open an issue with the source, version and status filled in. The file lists what the connector's last recorded pass sent: methods, path templates, page counts, retries, statuses, error codes and durations, never a header, body, token, host or record id. No command in this version runs connectors yet, so for now the file says that no pass is recorded. Read the file before you share it. Nothing is uploaded.

@@ -40,4 +40,4 @@ None. It sends no request, so there is nothing for OpenAI to record.
 
 ## Feedback
 
-Run `trustabl-discover feedback openai-frontier` after a run. It writes what the connector sent (methods, path templates, page counts, retries, statuses, error codes and durations; never a header, body, token, host or record id) to `./trustabl-discover-feedback/openai-frontier-<date>.log` and prints a link to open an issue. Read the file before you share it. Nothing is uploaded. Because this connector sends nothing, the file will hold no requests.
+Run `trustabl-discover feedback openai-frontier`. It writes `./trustabl-discover-feedback/openai-frontier-<date>.log` and prints a link to open an issue with the source, version and status filled in. The file lists what the connector's last recorded pass sent: methods, path templates, page counts, retries, statuses, error codes and durations, never a header, body, token, host or record id. No command in this version runs connectors yet, so for now the file says that no pass is recorded. Read the file before you share it. Nothing is uploaded. Because this connector sends nothing, the file will hold no requests.
