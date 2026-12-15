@@ -24,6 +24,10 @@ const (
 	GapAnalyzerBadOutput = "analyzer_bad_output"
 	// GapAnalyzerFilesSkipped: the Analyzer skipped some files.
 	GapAnalyzerFilesSkipped = "analyzer_files_skipped"
+	// GapAnalyzerRulesStale: the Analyzer's cached rules are past their signed date.
+	GapAnalyzerRulesStale = "analyzer_rules_stale"
+	// GapAnalyzerRulesSkipped: the Analyzer skipped rules it cannot run.
+	GapAnalyzerRulesSkipped = "analyzer_rules_skipped"
 	// GapRepoNoRemote: the repo has no usable remote origin.
 	GapRepoNoRemote = "repo_no_remote"
 	// GapGitNotInstalled: git was not found.
