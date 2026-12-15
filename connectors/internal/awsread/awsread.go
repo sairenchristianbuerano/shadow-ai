@@ -27,8 +27,9 @@ import (
 type Client struct {
 	HTTP  *connector.Client
 	Creds aws.CredentialsProvider
-	// Signer signs every try. Nil is the standard SigV4 signer, so a connector
-	// never needs the SDK itself.
+	// Signer signs every try. Nil signs each request with a new SigV4 signer,
+	// so a connector never needs the SDK itself, and a signing key derived for
+	// one credential is never reused for another that shares its key id.
 	Signer *v4.Signer
 	// Service is the name AWS's service model signs it for.
 	Service string
@@ -77,7 +78,7 @@ func (c *Client) Do(ctx context.Context, method, path string, query url.Values, 
 		sum := sha256.Sum256(body)
 		signer := c.Signer
 		if signer == nil {
-			signer = defaultSigner
+			signer = v4.NewSigner()
 		}
 		if err := signer.SignHTTP(ctx, creds, req, hex.EncodeToString(sum[:]), c.Service, c.Region, time.Now().UTC()); err != nil {
 			return nil, connector.Problemf(connector.CodeProviderError, "the request could not be signed")
@@ -92,8 +93,6 @@ func (c *Client) Do(ctx context.Context, method, path string, query url.Values, 
 	}
 	return nil
 }
-
-var defaultSigner = v4.NewSigner()
 
 // The error types AWS answers with when the credential is refused, a
 // permission is missing, or it is throttling. A disabled opt-in region also
