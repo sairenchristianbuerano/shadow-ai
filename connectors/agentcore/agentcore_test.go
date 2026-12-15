@@ -1,0 +1,560 @@
+package agentcore_test
+
+import (
+	"bytes"
+	"context"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/trustabl/shadow-ai/connector"
+	"github.com/trustabl/shadow-ai/connector/connectortest"
+	"github.com/trustabl/shadow-ai/connectors/agentcore"
+	act "github.com/trustabl/shadow-ai/connectors/agentcore/agentcoretest"
+	"github.com/trustabl/shadow-ai/connectors/internal/awsread"
+	"github.com/trustabl/shadow-ai/connectors/internal/awsread/awsreadtest"
+	"github.com/trustabl/shadow-ai/schema"
+)
+
+const arnPrefix = "arn:aws:bedrock-agentcore:us-east-1:" + act.SampleAccount + ":"
+
+func keyCredential() map[string]string {
+	return map[string]string{awsread.FieldAccessKeyID: act.SampleAccessKeyID, awsread.FieldSecretAccessKey: act.SampleSecretAccessKey}
+}
+
+func input(s *act.Server, cred map[string]string, regions ...string) connector.Input {
+	if len(regions) == 0 {
+		regions = []string{act.SampleRegion}
+	}
+	in := connectortest.Input(map[string]string{awsread.SettingRegions: strings.Join(regions, ",")}, cred)
+	in.Endpoints = map[string]string{"agentcore": s.URL}
+	return in
+}
+
+func sync(t *testing.T, in connector.Input) *connector.Output {
+	t.Helper()
+	out, err := agentcore.New().Sync(context.Background(), in)
+	if err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+	connectortest.Check(t, agentcore.New().Info(), out)
+	return out
+}
+
+func byFingerprint(out *connector.Output) map[string]schema.Observation {
+	m := map[string]schema.Observation{}
+	for _, o := range out.Observations {
+		m[o.Fingerprint] = o
+	}
+	return m
+}
+
+func list(v any) []string {
+	l, _ := v.([]string)
+	return l
+}
+
+func gapNames(out *connector.Output) []string {
+	var names []string
+	for _, g := range out.Gaps {
+		names = append(names, g.Name)
+	}
+	return names
+}
+
+func hasGap(out *connector.Output, name string) bool { return slices.Contains(gapNames(out), name) }
+
+func TestInfo_IsValid(t *testing.T) {
+	info := agentcore.New().Info()
+	if err := connector.CheckInfo(info); err != nil {
+		t.Fatal(err)
+	}
+	if info.ID != "bedrock-agentcore" || !reflect.DeepEqual(info.Gaps, []string{agentcore.GapRuntimeTools, agentcore.GapUnlistedRegions}) {
+		t.Errorf("info = %+v", info)
+	}
+}
+
+// Each runtime and gateway is an observation with a platform fingerprint, its
+// ARN. A runtime is a workload, or an MCP server when it serves MCP; a gateway
+// is an MCP server whose targets are its tools, with what each reaches as a
+// host, a function or an API, never a path or a query. A runtime that failed to
+// come up is not reported, and a runtime's environment variables are never read.
+func TestSync_ReadsRuntimesAndGateways(t *testing.T) {
+	s := act.NewServer(act.Sample())
+	defer s.Close()
+	out := sync(t, input(s, keyCredential()))
+
+	all := byFingerprint(out)
+	if len(all) != 3 {
+		t.Fatalf("observations = %d, want 3", len(all))
+	}
+	supportARN := arnPrefix + "runtime/" + act.SampleSupportAgent
+	support := all["platform:bedrock-agentcore:"+supportARN]
+	if support.Name != "support_agent" || support.AgentType != "workload" || support.Layer != 3 ||
+		support.Evidence["agent_id"] != act.SampleSupportAgent || support.Evidence["environment"] != act.SampleAccount+":us-east-1" {
+		t.Errorf("support = %+v", support)
+	}
+	if support.Role != schema.RoleFound || support.Person != "" {
+		t.Errorf("role = %q, person = %q", support.Role, support.Person)
+	}
+	if got := all["platform:bedrock-agentcore:"+arnPrefix+"runtime/"+act.SampleTicketServer].AgentType; got != "mcp_server" {
+		t.Errorf("ticket server type = %q", got)
+	}
+
+	gateway := all["platform:bedrock-agentcore:"+arnPrefix+"gateway/"+act.SampleGateway]
+	if gateway.Name != "support-gateway" || gateway.AgentType != "mcp_server" {
+		t.Errorf("gateway = %+v", gateway)
+	}
+	if got := list(gateway.Evidence["tools"]); !reflect.DeepEqual(got, []string{"orders-api", "refunds", "ticket-runtime", "tickets"}) {
+		t.Errorf("tools = %v", got)
+	}
+	want := []string{"agentcore-runtime:" + act.SampleTicketServer, "lambda:refund-handler", "mcp:mcp.tickets.example.com", "openapi"}
+	if got := list(gateway.Evidence["connectors"]); !reflect.DeepEqual(got, want) {
+		t.Errorf("connectors = %v", got)
+	}
+
+	if s.Calls["GetAgentRuntime"] != 2 {
+		t.Errorf("GetAgentRuntime = %d: the failed runtime is not read", s.Calls["GetAgentRuntime"])
+	}
+	if s.Calls["ListGatewayTargets"] < 2 {
+		t.Errorf("ListGatewayTargets = %d: the targets came in pages", s.Calls["ListGatewayTargets"])
+	}
+	if len(out.Gaps) != 0 {
+		t.Errorf("gaps = %v: the always-named gaps are Info's", out.Gaps)
+	}
+	if out.Read == 0 {
+		t.Error("Read = 0")
+	}
+
+	raw := schemaJSON(t, out)
+	for _, leak := range []string{"never-read", "tenant=acme"} {
+		if strings.Contains(raw, leak) {
+			t.Errorf("the output holds %q", leak)
+		}
+	}
+}
+
+func schemaJSON(t *testing.T, out *connector.Output) string {
+	t.Helper()
+	var b strings.Builder
+	for _, o := range out.Observations {
+		c, err := o.Canonical()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.Write(c)
+	}
+	return b.String()
+}
+
+// The ARN is a key, with the platform key; an image named by digest is a key
+// too, and one named by a tag is not.
+func TestSync_KeysAreTheARNAndTheImageDigest(t *testing.T) {
+	digest := "sha256:" + strings.Repeat("ab", 32)
+	f := act.Sample()
+	region := f.Regions[act.SampleRegion]
+	runtimes := make([]map[string]any, len(region.Runtimes))
+	copy(runtimes, region.Runtimes)
+	byDigest := map[string]any{}
+	for k, v := range runtimes[0] {
+		byDigest[k] = v
+	}
+	byDigest["agentRuntimeArtifact"] = map[string]any{"containerConfiguration": map[string]any{
+		"containerUri": act.SampleAccount + ".dkr.ecr.us-east-1.amazonaws.com/support-agent@" + digest}}
+	runtimes[0] = byDigest
+	region.Runtimes = runtimes
+	f.Regions[act.SampleRegion] = region
+	s := act.NewServer(f)
+	defer s.Close()
+
+	out := sync(t, input(s, keyCredential()))
+	all := byFingerprint(out)
+
+	supportARN := arnPrefix + "runtime/" + act.SampleSupportAgent
+	support := all["platform:bedrock-agentcore:"+supportARN]
+	wantKeys := []string{"platform:bedrock-agentcore:" + supportARN, supportARN, "image:" + digest}
+	if !reflect.DeepEqual(support.Keys, wantKeys) {
+		t.Errorf("keys = %v, want %v", support.Keys, wantKeys)
+	}
+	ticket := all["platform:bedrock-agentcore:"+arnPrefix+"runtime/"+act.SampleTicketServer]
+	if len(ticket.Keys) != 2 || ticket.Keys[1] != arnPrefix+"runtime/"+act.SampleTicketServer {
+		t.Errorf("ticket keys = %v", ticket.Keys)
+	}
+	for _, o := range out.Observations {
+		for _, k := range o.Keys {
+			if _, ok := schema.ParseKey(k); !ok {
+				t.Errorf("key %q does not parse", k)
+			}
+		}
+	}
+}
+
+func TestSync_ObservationsCarryNoOwner(t *testing.T) {
+	s := act.NewServer(act.Sample())
+	defer s.Close()
+	out := sync(t, input(s, keyCredential()))
+	for _, o := range out.Observations {
+		if o.Person != "" || o.Role != schema.RoleFound {
+			t.Errorf("%s: person %q, role %q", o.Name, o.Person, o.Role)
+		}
+		if !slices.ContainsFunc(o.Keys, func(k string) bool { return strings.HasPrefix(k, "arn:aws:bedrock-agentcore:") }) {
+			t.Errorf("%s: no ARN key in %v", o.Name, o.Keys)
+		}
+	}
+}
+
+// Every request is signed for bedrock-agentcore in its region with the key
+// given: the fake signs each again and refuses a mismatch, as AWS does.
+func TestSync_SignsEveryRequest(t *testing.T) {
+	s := act.NewServer(act.Sample())
+	defer s.Close()
+	cred := keyCredential()
+	// A key the fake does not hold. (A wrong secret under the fake's own key id
+	// would not do: the shared signer caches derived keys by key id.)
+	const wrong = "AKIAWRONGKEY00000001"
+	cred[awsread.FieldAccessKeyID] = wrong
+	_, err := agentcore.New().Sync(context.Background(), input(s, cred))
+	if p := connector.ProblemOf(err); err == nil || p.Code != connector.CodeCredentialRefused {
+		t.Fatalf("err = %v, problem = %+v", err, p)
+	}
+	if strings.Contains(err.Error(), wrong) {
+		t.Error("the error holds the secret")
+	}
+}
+
+// Each region named is read, once. A region that cannot be read after another
+// has been is a gap; one that cannot be read when nothing has been fails the
+// pass.
+func TestSync_ReadsEveryRegionNamed(t *testing.T) {
+	f := act.Sample()
+	f.Regions["eu-west-1"] = act.Region{Gateways: []map[string]any{{
+		"gatewayArn": "arn:aws:bedrock-agentcore:eu-west-1:" + act.SampleAccount + ":gateway/eu-gateway-f6g7h8i9j0",
+		"gatewayId":  "eu-gateway-f6g7h8i9j0", "name": "eu-gateway", "status": "READY",
+	}}}
+	s := act.NewServer(f)
+	defer s.Close()
+	out := sync(t, input(s, keyCredential(), "us-east-1", "eu-west-1", "us-east-1"))
+	eu := byFingerprint(out)["platform:bedrock-agentcore:arn:aws:bedrock-agentcore:eu-west-1:"+act.SampleAccount+":gateway/eu-gateway-f6g7h8i9j0"]
+	if eu.Evidence["environment"] != act.SampleAccount+":eu-west-1" {
+		t.Errorf("eu = %+v", eu)
+	}
+	if len(out.Observations) != 4 {
+		t.Errorf("observations = %d, want 4: a region named twice is read once", len(out.Observations))
+	}
+
+	f.Refuse = map[string]bool{"eu-west-1": true}
+	s2 := act.NewServer(f)
+	defer s2.Close()
+	out = sync(t, input(s2, keyCredential(), "us-east-1", "eu-west-1"))
+	if len(out.Observations) != 3 || !hasGap(out, agentcore.GapRegionsUnreadable) {
+		t.Errorf("observations = %d, gaps = %v", len(out.Observations), out.Gaps)
+	}
+
+	_, err := agentcore.New().Sync(context.Background(), input(s2, keyCredential(), "eu-west-1", "us-east-1"))
+	if err == nil || connector.ProblemOf(err).Code != connector.CodeMissingPermission {
+		t.Errorf("nothing read: err = %v", err)
+	}
+}
+
+// A throttled call is tried again; a resource deleted between the list and its
+// read is skipped; a part of a region the identity may not read is a gap, with
+// the rest still reported; a region that refuses everything fails the pass.
+func TestSync_KeepsGoingWhereAWSLetsIt(t *testing.T) {
+	f := act.Sample()
+	f.Throttle = 1
+	f.Gone = map[string]bool{act.SampleTicketServer: true}
+	s := act.NewServer(f)
+	defer s.Close()
+	out := sync(t, input(s, keyCredential()))
+	if len(out.Observations) != 2 {
+		t.Errorf("observations = %d: the support runtime and the gateway; the MCP runtime went away", len(out.Observations))
+	}
+
+	f = act.Sample()
+	f.RefuseOps = map[string]bool{"ListGateways": true}
+	s2 := act.NewServer(f)
+	defer s2.Close()
+	out = sync(t, input(s2, keyCredential()))
+	if len(out.Observations) != 2 || !hasGap(out, agentcore.GapGatewaysUnreadable) {
+		t.Errorf("observations = %d, gaps = %v", len(out.Observations), out.Gaps)
+	}
+	for _, g := range out.Gaps {
+		if g.Name == agentcore.GapGatewaysUnreadable && g.Reason != connector.CodeMissingPermission {
+			t.Errorf("reason = %s", g.Reason)
+		}
+	}
+
+	f = act.Sample()
+	f.RefuseOps = map[string]bool{"GetGatewayTarget": true}
+	s3 := act.NewServer(f)
+	defer s3.Close()
+	out = sync(t, input(s3, keyCredential()))
+	gateway := byFingerprint(out)["platform:bedrock-agentcore:"+arnPrefix+"gateway/"+act.SampleGateway]
+	if len(list(gateway.Evidence["tools"])) != 4 || gateway.Evidence["connectors"] != nil || !hasGap(out, agentcore.GapTargetsUnreadable) {
+		t.Errorf("gateway = %+v, gaps = %v", gateway.Evidence, out.Gaps)
+	}
+
+	f = act.Sample()
+	f.RefuseOps = map[string]bool{"ListGateways": true, "ListAgentRuntimes": true}
+	s4 := act.NewServer(f)
+	defer s4.Close()
+	if _, err := agentcore.New().Sync(context.Background(), input(s4, keyCredential())); err == nil {
+		t.Error("a region that refuses everything did not fail the pass")
+	}
+}
+
+// A runtime id that is not of AWS's shape is left out rather than put in a URL.
+func TestSync_UnrecognisedIDsAreLeftOut(t *testing.T) {
+	f := act.Sample()
+	region := f.Regions[act.SampleRegion]
+	region.Runtimes = append(append([]map[string]any(nil), region.Runtimes...), map[string]any{
+		"agentRuntimeArn": arnPrefix + "runtime/odd", "agentRuntimeId": "../odd", "agentRuntimeName": "odd", "status": "READY"})
+	f.Regions[act.SampleRegion] = region
+	s := act.NewServer(f)
+	defer s.Close()
+	out := sync(t, input(s, keyCredential()))
+	if len(out.Observations) != 3 || !hasGap(out, agentcore.GapUnrecognisedResources) {
+		t.Errorf("observations = %d, gaps = %v", len(out.Observations), out.Gaps)
+	}
+}
+
+// The same account read twice is the same content.
+func TestSync_ARepeatIsTheSameContent(t *testing.T) {
+	s := act.NewServer(act.Sample())
+	defer s.Close()
+	first := sync(t, input(s, keyCredential()))
+	in := input(s, keyCredential())
+	in.Now = in.Now.Add(-time.Hour)
+	second := sync(t, in)
+	if len(first.Observations) != len(second.Observations) {
+		t.Fatalf("%d then %d observations", len(first.Observations), len(second.Observations))
+	}
+	for i := range first.Observations {
+		if first.Observations[i].ContentSHA256() != second.Observations[i].ContentSHA256() {
+			t.Errorf("observation %d changed", i)
+		}
+	}
+}
+
+// Settings that name no region, a region that is not one, or half a key are
+// refused naming no secret.
+func TestSync_RefusesBadSettings(t *testing.T) {
+	s := act.NewServer(act.Sample())
+	defer s.Close()
+	check := func(name string, in connector.Input) {
+		t.Helper()
+		_, err := agentcore.New().Sync(context.Background(), in)
+		if p := connector.ProblemOf(err); err == nil || p.Code != connector.CodeNotConnected {
+			t.Errorf("%s: err = %v", name, err)
+		} else if strings.Contains(p.Message, act.SampleSecretAccessKey) {
+			t.Errorf("%s: the message holds the secret", name)
+		}
+	}
+	bad := input(s, keyCredential())
+	bad.Settings[awsread.SettingRegions] = "us-east"
+	check("not a region", bad)
+	none := input(s, keyCredential())
+	none.Settings = map[string]string{}
+	check("no region", none)
+	check("half a key", input(s, map[string]string{awsread.FieldSecretAccessKey: act.SampleSecretAccessKey}))
+	check("half a key, the id", input(s, map[string]string{awsread.FieldAccessKeyID: act.SampleAccessKeyID}))
+}
+
+// With no credential the default chain is used: an environment key, checked
+// with STS first, signs the reads.
+func TestSync_DefaultChainReadsTheFake(t *testing.T) {
+	awsreadtest.Isolate(t)
+	t.Setenv("AWS_ACCESS_KEY_ID", act.SampleAccessKeyID)
+	t.Setenv("AWS_SECRET_ACCESS_KEY", act.SampleSecretAccessKey)
+	sts := awsreadtest.NewSTS(t)
+	s := act.NewServer(act.Sample())
+	defer s.Close()
+
+	r := connector.Runner{
+		Client:    connectortest.Options(),
+		Now:       func() time.Time { return connectortest.Now },
+		Endpoints: map[string]string{"sts": sts.URL, "agentcore": s.URL},
+	}
+	results, err := r.Run(context.Background(), []connector.Job{{
+		Connector:  agentcore.New(),
+		Settings:   map[string]string{awsread.SettingRegions: act.SampleRegion},
+		Credential: map[string]string{},
+	}})
+	if err != nil || len(results) != 1 {
+		t.Fatalf("run = %d results, %v", len(results), err)
+	}
+	res := results[0]
+	if res.Status != connector.StatusUsed || res.Output == nil || len(res.Output.Observations) != 3 {
+		t.Fatalf("status = %s, problem = %+v, output = %+v", res.Status, res.Problem, res.Output)
+	}
+	connectortest.Check(t, agentcore.New().Info(), res.Output)
+	if sts.CallerIdentityCalls() != 1 {
+		t.Errorf("GetCallerIdentity calls = %d, want 1", sts.CallerIdentityCalls())
+	}
+}
+
+// A role is assumed with the key, and the reads are signed with the role's
+// credentials, which the fake does not know: the assume call is what counts.
+func TestSync_AssumesTheRole(t *testing.T) {
+	awsreadtest.Isolate(t)
+	sts := awsreadtest.NewSTS(t)
+	sts.RoleKeyID, sts.RoleSecret = act.SampleAccessKeyID, act.SampleSecretAccessKey
+	s := act.NewServer(act.Sample())
+	defer s.Close()
+	in := input(s, keyCredential())
+	in.Endpoints["sts"] = sts.URL
+	in.Settings[awsread.SettingRoleARN] = "arn:aws:iam::" + act.SampleAccount + ":role/discover-read"
+	out := sync(t, in)
+	if len(out.Observations) != 3 {
+		t.Errorf("observations = %d", len(out.Observations))
+	}
+	calls := sts.AssumeCalls()
+	if len(calls) != 1 || calls[0].SessionName != "trustabl-discover" {
+		t.Errorf("assume calls = %+v", calls)
+	}
+}
+
+// No credential the default chain finds, and one STS refuses, are both a
+// missing credential.
+func TestSync_FailedCallerIdentityIsNotConnected(t *testing.T) {
+	awsreadtest.Isolate(t)
+	sts := awsreadtest.NewSTS(t)
+	s := act.NewServer(act.Sample())
+	defer s.Close()
+	in := input(s, map[string]string{})
+	in.Endpoints["sts"] = sts.URL
+
+	_, err := agentcore.New().Sync(context.Background(), in)
+	if p := connector.ProblemOf(err); err == nil || p.Code != connector.CodeNotConnected {
+		t.Errorf("no credential: err = %v", err)
+	}
+
+	t.Setenv("AWS_ACCESS_KEY_ID", "AKIAENVKEY0000000001")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "env-secret-value-0001")
+	sts.Refuse(http.StatusForbidden)
+	_, err = agentcore.New().Sync(context.Background(), in)
+	p := connector.ProblemOf(err)
+	if err == nil || p.Code != connector.CodeNotConnected {
+		t.Fatalf("STS refused: err = %v", err)
+	}
+	if strings.Contains(p.Message, "env-secret-value-0001") {
+		t.Error("the message holds the secret")
+	}
+	if s.Calls["ListAgentRuntimes"] != 0 {
+		t.Error("AgentCore was read with a credential STS refused")
+	}
+}
+
+func runner(s *act.Server, log *slog.Logger) connector.Runner {
+	return connector.Runner{
+		Client:    connectortest.Options(),
+		Now:       func() time.Time { return connectortest.Now },
+		Endpoints: map[string]string{"agentcore": s.URL},
+		Log:       log,
+	}
+}
+
+func job() connector.Job {
+	return connector.Job{
+		Connector:  agentcore.New(),
+		Settings:   map[string]string{awsread.SettingRegions: act.SampleRegion},
+		Credential: keyCredential(),
+	}
+}
+
+func TestRunner_ReadsTheAccount(t *testing.T) {
+	s := act.NewServer(act.Sample())
+	defer s.Close()
+	r := runner(s, nil)
+	results, err := r.Run(context.Background(), []connector.Job{job()})
+	if err != nil || len(results) != 1 {
+		t.Fatalf("run = %d results, %v", len(results), err)
+	}
+	res := results[0]
+	if res.Status != connector.StatusUsed || res.Output == nil || len(res.Output.Observations) != 3 {
+		t.Fatalf("status = %s, problem = %+v, output = %+v", res.Status, res.Problem, res.Output)
+	}
+	connectortest.Check(t, agentcore.New().Info(), res.Output)
+	names := make([]string, len(res.Gaps))
+	for i, g := range res.Gaps {
+		names[i] = g.Name
+	}
+	if !reflect.DeepEqual(names, []string{agentcore.GapRuntimeTools, agentcore.GapUnlistedRegions}) {
+		t.Errorf("gaps = %v", res.Gaps)
+	}
+	for _, g := range res.Gaps {
+		if g.Reason != connector.CodeNotVisible {
+			t.Errorf("gap %s reason = %s", g.Name, g.Reason)
+		}
+	}
+}
+
+// A healthy account with nothing in it is used, not failed.
+func TestRunner_AnEmptyAccountIsUsed(t *testing.T) {
+	f := act.Sample()
+	f.Regions[act.SampleRegion] = act.Region{}
+	s := act.NewServer(f)
+	defer s.Close()
+	r := runner(s, nil)
+	results, err := r.Run(context.Background(), []connector.Job{job()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := results[0]
+	if res.Status != connector.StatusUsed || res.Output == nil || len(res.Output.Observations) != 0 || res.Output.Read < 1 {
+		t.Fatalf("status = %s, problem = %+v, output = %+v", res.Status, res.Problem, res.Output)
+	}
+	connectortest.Check(t, agentcore.New().Info(), res.Output)
+}
+
+// A credential AWS answers 401 to fails the pass, and neither the problem nor
+// the log holds the key.
+func TestRunner_ARefusedKeyFailsWithoutEchoing(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Amzn-ErrorType", "UnrecognizedClientException")
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	s := &act.Server{Server: srv}
+	var logs bytes.Buffer
+	r := runner(s, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	j := job()
+	results, err := r.Run(context.Background(), []connector.Job{j})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := results[0]
+	if res.Status != connector.StatusFailed || res.Problem == nil || res.Problem.Code != connector.CodeCredentialRefused {
+		t.Fatalf("status = %s, problem = %+v", res.Status, res.Problem)
+	}
+	for _, secret := range []string{act.SampleSecretAccessKey, act.SampleAccessKeyID} {
+		if strings.Contains(res.Problem.Message, secret) || strings.Contains(logs.String(), secret) {
+			t.Errorf("%q reached the problem or the log", secret[:6])
+		}
+	}
+}
+
+func TestDetect_ReadsTheAWSVariables(t *testing.T) {
+	av, err := agentcore.New().Detect(context.Background(), connectortest.FakeEnv{Home: "/home/dana", Vars: map[string]string{
+		"AWS_ACCESS_KEY_ID": act.SampleAccessKeyID, "AWS_SECRET_ACCESS_KEY": act.SampleSecretAccessKey, "AWS_REGION": "eu-west-1",
+	}}.Env())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !av.Detected || av.From != "AWS_ACCESS_KEY_ID" || av.Settings[awsread.SettingRegions] != "eu-west-1" ||
+		av.Credential[awsread.FieldAccessKeyID] != act.SampleAccessKeyID {
+		t.Errorf("Detect = %+v", av)
+	}
+	if strings.Contains(av.From, act.SampleAccessKeyID) {
+		t.Error("From holds a value")
+	}
+	av, err = agentcore.New().Detect(context.Background(), connectortest.FakeEnv{}.Env())
+	if err != nil || av.Detected || av.Credential != nil {
+		t.Errorf("an empty machine: %+v, %v", av, err)
+	}
+}

@@ -1,0 +1,59 @@
+package agentcore
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+
+	"github.com/trustabl/shadow-ai/connector"
+	"github.com/trustabl/shadow-ai/connectors/internal/awsread"
+)
+
+// signingName is the name the AgentCore control plane is signed for. It is not
+// the host's prefix (bedrock-agentcore-control): AWS's service model names it.
+const signingName = "bedrock-agentcore"
+
+// errMorePages means a listing held more pages than one pass reads.
+var errMorePages = fmt.Errorf("more pages than one read takes")
+
+// region reads the control plane in one region.
+type region struct {
+	aws  *awsread.Client
+	name string
+}
+
+// do sends one request with no body and decodes the answer into out.
+func (r *region) do(ctx context.Context, method, path string, query url.Values, out any) error {
+	return r.aws.Do(ctx, method, path, query, nil, nil, out)
+}
+
+// pages calls a list operation until it has no next token, handing each page to
+// read, which returns the page's next token. It reports whether the listing was
+// read to its end.
+func (r *region) pages(ctx context.Context, method, path string, read func(page []byte) (string, error)) (bool, error) {
+	next := ""
+	for range maxPages {
+		q := url.Values{"maxResults": {fmt.Sprint(pageSize)}}
+		if next != "" {
+			q.Set("nextToken", next)
+		}
+		var raw json.RawMessage
+		if err := r.do(ctx, method, path, q, &raw); err != nil {
+			return false, err
+		}
+		token, err := read(raw)
+		if err != nil {
+			return false, connector.Problemf(connector.CodeProviderError, "the provider's answer was not the JSON its API documents")
+		}
+		if token == "" {
+			return true, nil
+		}
+		next = token
+	}
+	return false, errMorePages
+}
+
+func refused(err error) bool { return connector.IsStatus(err, http.StatusForbidden) }
+func gone(err error) bool    { return connector.IsStatus(err, http.StatusNotFound) }
