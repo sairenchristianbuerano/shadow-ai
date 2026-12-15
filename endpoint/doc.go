@@ -1,2 +1,2 @@
-// Package endpoint is reserved for the no-install endpoint scanner, with one reader per operating system.
+// Package endpoint scans one machine for AI agents without installing anything.
 package endpoint
