@@ -3,6 +3,7 @@ package report
 import (
 	"time"
 
+	"github.com/trustabl/shadow-ai/connector"
 	"github.com/trustabl/shadow-ai/schema"
 )
 
@@ -94,5 +95,27 @@ func sampleReport() *schema.Report {
 		},
 		Setups:     []schema.Setup{{Repo: "github.com/acme/agents", Client: "claude-code", Findings: schema.Findings{High: 1}}},
 		NotCovered: &notCovered,
+	}
+}
+
+// sampleCatalog returns the connectors the recommendation tests choose from.
+func sampleCatalog() []connector.Info {
+	const (
+		f = connector.RoleFound
+		i = connector.RoleIdentity
+		a = connector.RoleAccess
+		r = connector.RoleRisk
+		c = connector.RoleControl
+	)
+	return []connector.Info{
+		{ID: "code", Roles: []connector.Role{f, r}, Free: true},
+		{ID: "endpoint", Roles: []connector.Role{f, i, c}, Free: true},
+		{ID: "fleet", Roles: []connector.Role{f, c}, Free: true},
+		{ID: "okta", Roles: []connector.Role{i}},
+		{ID: "google-workspace", Roles: []connector.Role{i, f}},
+		{ID: "entra", Roles: []connector.Role{i, a}},
+		{ID: "github", Roles: []connector.Role{f, a}, Free: true},
+		{ID: "gitguardian", Roles: []connector.Role{r}},
+		{ID: "agt", Roles: []connector.Role{c}, Free: true},
 	}
 }
