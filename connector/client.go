@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -26,7 +27,20 @@ const (
 	// DefaultMaxBody bounds one response body. A page of a thousand log events
 	// is a few MiB.
 	DefaultMaxBody = 32 << 20
+	// MaxRetries is how many times a busy answer is tried again.
+	MaxRetries = 3
+	// MaxWait is the longest wait before a retry.
+	MaxWait = 60 * time.Second
+	// DefaultBudget is the requests per pass an API gets when its connector
+	// declares no budget for it.
+	DefaultBudget = 10000
+	// minWait is the shortest wait before a retry.
+	minWait = time.Second
 )
+
+// ErrBudgetSpent is returned, wrapped with the API's name, when a pass has used
+// all the requests its budget allows an API.
+var ErrBudgetSpent = errors.New("the pass's request budget is spent")
 
 // ClientOptions sets up a Client.
 type ClientOptions struct {
@@ -61,7 +75,7 @@ type Client struct {
 	timeout        time.Duration
 	maxBody        int64
 	allowPlainHTTP bool
-	budgets        []Budget
+	shared         *sharedState
 	log            *slog.Logger
 	sleep          func(ctx context.Context, d time.Duration) error
 	now            func() time.Time
@@ -71,6 +85,39 @@ var (
 	defaultTransportOnce sync.Once
 	defaultTransport     *http.Transport
 )
+
+// sharedState is what a client and its copies share: the request budgets and the
+// interaction log. It sits behind a pointer so a copy draws on the same budgets
+// and writes to the same log.
+type sharedState struct {
+	mu     sync.Mutex
+	limits map[string]int
+	used   map[string]int
+	log    *InteractionLog
+}
+
+// take counts one request against api's budget, and reports whether there was
+// one left.
+func (s *sharedState) take(api string, limit int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.used[api] >= limit {
+		return false
+	}
+	s.used[api]++
+	return true
+}
+
+// limitFor is the requests per pass an API may send.
+func (c *Client) limitFor(api string) int {
+	if n, ok := c.shared.limits[api]; ok {
+		return n
+	}
+	return DefaultBudget
+}
+
+// Interactions is the log of what this client, and its copies, sent.
+func (c *Client) Interactions() *InteractionLog { return c.shared.log }
 
 // sharedTransport is the transport every client without one of its own uses, so
 // connections are reused across passes.
@@ -99,10 +146,13 @@ func NewClient(o ClientOptions) *Client {
 		timeout:        o.Timeout,
 		maxBody:        o.MaxBody,
 		allowPlainHTTP: o.AllowPlainHTTP,
-		budgets:        append([]Budget(nil), o.Budgets...),
+		shared:         &sharedState{limits: map[string]int{}, used: map[string]int{}, log: &InteractionLog{}},
 		log:            o.Log,
 		sleep:          o.Sleep,
 		now:            o.Now,
+	}
+	for _, b := range o.Budgets {
+		c.shared.limits[b.API] = b.Requests
 	}
 	if c.timeout <= 0 {
 		c.timeout = DefaultRequestTimeout
@@ -195,14 +245,86 @@ func (r *Response) JSON(out any) error {
 	return nil
 }
 
-// Do builds a request and sends it. A 2xx answer is the Response. Any other
-// status is an *APIError, returned together with the Response.
+// Do builds a request and sends it, and tries again, up to MaxRetries times,
+// when the provider says it is busy. build runs before each try, so a signed
+// request is signed afresh. A 2xx answer is the Response. Any other status is an
+// *APIError, returned together with the Response.
 func (c *Client) Do(ctx context.Context, build func() (*Request, error)) (*Response, error) {
-	r, err := build()
-	if err != nil {
-		return nil, err
+	for try := 1; ; try++ {
+		r, err := build()
+		if err != nil {
+			return nil, err
+		}
+		if r == nil {
+			return nil, Problemf(CodeProviderError, "the connector built no request")
+		}
+		method := r.Method
+		if method == "" {
+			method = http.MethodGet
+		}
+		template := templateOf(r.Template, r.URL)
+		if err := c.checkURL(r.URL); err != nil {
+			return nil, err
+		}
+		if !c.shared.take(r.API, c.limitFor(r.API)) {
+			c.shared.log.recordCode(method, template, "budget_spent")
+			return nil, fmt.Errorf("api %q: %w", r.API, ErrBudgetSpent)
+		}
+		started := time.Now()
+		resp, code, err := c.send(ctx, r, method, template)
+		took := time.Since(started)
+		status := 0
+		if resp != nil {
+			status = resp.Status
+		}
+		c.shared.log.record(method, template, status, code, took, try > 1)
+		c.log.LogAttrs(ctx, slog.LevelDebug, "request",
+			slog.String("method", method), slog.String("path", template),
+			slog.Int("status", status), slog.Int("try", try),
+			slog.Int64("duration_ms", took.Milliseconds()), slog.String("code", code))
+		var ae *APIError
+		if err == nil || !errors.As(err, &ae) || !busy(ae) || try > MaxRetries {
+			return resp, err
+		}
+		wait := c.waitFor(resp.Header, try)
+		if dl, ok := ctx.Deadline(); ok && time.Now().Add(wait).After(dl) {
+			return resp, err
+		}
+		if serr := c.sleep(ctx, wait); serr != nil {
+			return resp, serr
+		}
 	}
-	return c.try(ctx, r)
+}
+
+// busy reports whether a refusal means slow down and try again.
+func busy(e *APIError) bool {
+	switch e.Status {
+	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	}
+	return busyCodes[e.Code]
+}
+
+// waitFor is how long to wait before try number try+1: Retry-After (seconds or
+// a date), else Okta's reset time plus a second, else 2s, 4s, 8s. It is kept
+// within one second and MaxWait.
+func (c *Client) waitFor(h http.Header, try int) time.Duration {
+	var wait time.Duration
+	if ra := strings.TrimSpace(h.Get("Retry-After")); ra != "" {
+		if secs, err := strconv.ParseInt(ra, 10, 64); err == nil {
+			wait = time.Duration(secs) * time.Second
+		} else if t, err := http.ParseTime(ra); err == nil {
+			wait = t.Sub(c.now())
+		}
+	} else if reset := strings.TrimSpace(h.Get("X-Rate-Limit-Reset")); reset != "" {
+		if secs, err := strconv.ParseInt(reset, 10, 64); err == nil {
+			wait = time.Unix(secs, 0).Sub(c.now()) + time.Second
+		}
+	}
+	if wait == 0 && h.Get("Retry-After") == "" && h.Get("X-Rate-Limit-Reset") == "" {
+		wait = time.Second << uint(try)
+	}
+	return min(max(wait, minWait), MaxWait)
 }
 
 // GetJSON sends r and decodes the JSON answer into out.
@@ -214,16 +336,9 @@ func (c *Client) GetJSON(ctx context.Context, r Request, out any) (*Response, er
 	return resp, resp.JSON(out)
 }
 
-// try sends r once.
-func (c *Client) try(ctx context.Context, r *Request) (*Response, error) {
-	method := r.Method
-	if method == "" {
-		method = http.MethodGet
-	}
-	template := templateOf(r.Template, r.URL)
-	if err := c.checkURL(r.URL); err != nil {
-		return nil, err
-	}
+// send sends r once. The string is the client's own code for what went wrong,
+// or the provider's, or "".
+func (c *Client) send(ctx context.Context, r *Request, method, template string) (*Response, string, error) {
 	var body io.Reader
 	switch {
 	case r.Form != nil:
@@ -233,7 +348,7 @@ func (c *Client) try(ctx context.Context, r *Request) (*Response, error) {
 	}
 	req, err := http.NewRequestWithContext(ctx, method, r.URL, body)
 	if err != nil {
-		return nil, Problemf(CodeUnreachable, "the request could not be made")
+		return nil, CodeUnreachable, Problemf(CodeUnreachable, "the request could not be made")
 	}
 	for k, vs := range r.Header {
 		for _, v := range vs {
@@ -252,11 +367,11 @@ func (c *Client) try(ctx context.Context, r *Request) (*Response, error) {
 	resp, err := c.http.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return nil, "", ctx.Err()
 		}
 		// The error names the URL, which can hold a cursor or a token. Only
 		// its kind goes further.
-		return nil, transportProblem(err)
+		return nil, CodeUnreachable, transportProblem(err)
 	}
 	defer resp.Body.Close()
 	limit := c.maxBody
@@ -266,25 +381,25 @@ func (c *Client) try(ctx context.Context, r *Request) (*Response, error) {
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return nil, "", ctx.Err()
 		}
-		return nil, transportProblem(err)
+		return nil, CodeUnreachable, transportProblem(err)
 	}
 	if int64(len(data)) > limit {
-		return nil, Problemf(CodeProviderError, "the provider's answer was larger than the limit")
+		return nil, "too_large", Problemf(CodeProviderError, "the provider's answer was larger than the limit")
 	}
 	out := &Response{Status: resp.StatusCode, Header: resp.Header, Body: data}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return out, nil
+		return out, "", nil
 	}
 	ae := &APIError{Method: method, Template: template, Status: resp.StatusCode}
 	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
 		ae.Code = "redirect_refused"
-		return out, ae
+		return out, ae.Code, ae
 	}
 	ae.Code = errorCode(data)
 	ae.Scope = missingScope(resp.Header.Get("WWW-Authenticate"))
-	return out, ae
+	return out, ae.Code, ae
 }
 
 // checkURL refuses a URL before anything is sent. The reason is named, the URL
@@ -451,7 +566,7 @@ var scopeInHeader = regexp.MustCompile(`scope="([^"]*)"`)
 
 // SafeCode is code if it looks like a provider's error code, and "" otherwise.
 func SafeCode(code string) string {
-	if errorCodeShape.MatchString(code) {
+	if errorCodeShape.MatchString(code) && !looksLikeCredential(code) {
 		return code
 	}
 	return ""
@@ -504,7 +619,7 @@ func errorCode(body []byte) string {
 		candidates = append(candidates, code)
 	}
 	for _, c := range candidates {
-		if errorCodeShape.MatchString(c) {
+		if SafeCode(c) != "" {
 			return c
 		}
 	}

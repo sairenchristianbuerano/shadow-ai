@@ -54,6 +54,7 @@ func TestProblemOf_Kinds(t *testing.T) {
 		{"deadline", context.DeadlineExceeded, CodeTimeout, "the pass ran out of time"},
 		{"wrapped deadline", fmt.Errorf("x: %w", context.DeadlineExceeded), CodeTimeout, "the pass ran out of time"},
 		{"canceled", context.Canceled, CodeTimeout, "the run was stopped"},
+		{"budget spent", fmt.Errorf("api %q: %w", "graph", ErrBudgetSpent), CodeRateLimited, "the pass's request budget is spent"},
 		{"unknown", errors.New("boom https://h.corp.test/?k=secret"), CodeProviderError, "the connector failed for a reason it did not name"},
 	}
 	for _, tc := range cases {

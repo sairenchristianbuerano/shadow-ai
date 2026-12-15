@@ -53,6 +53,8 @@ func ProblemOf(err error) *Problem {
 		return apiErr.Problem()
 	}
 	switch {
+	case errors.Is(err, ErrBudgetSpent):
+		return Problemf(CodeRateLimited, "the pass's request budget is spent")
 	case errors.Is(err, context.DeadlineExceeded):
 		return Problemf(CodeTimeout, "the pass ran out of time")
 	case errors.Is(err, context.Canceled):

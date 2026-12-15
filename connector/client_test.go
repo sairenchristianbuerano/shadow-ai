@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -326,6 +328,13 @@ func TestErrorCode(t *testing.T) {
 		`{"error":{"code":401}}`:                                               "",
 		`<html>nope</html>`:                                                    "",
 		``:                                                                     "",
+		`{"error":"` + planted() + `"}`:                                        "",
+		`{"error":{"code":"` + planted() + `"}}`:                               "",
+		`{"errorCode":"aB3dE9fG2hJ5kL8mN1pQ7rS4tU6"}`:                          "",
+		`{"errorCode":"E0000047"}`:                                             "E0000047",
+		`{"error":"invalid_token"}`:                                            "invalid_token",
+		`{"error":{"errors":[{"reason":"rateLimitExceeded"}]}}`:                "rateLimitExceeded",
+		`{"error":{"code":"AADSTS700016"}}`:                                    "AADSTS700016",
 	}
 	for body, want := range cases {
 		if got := errorCode([]byte(body)); got != want {
@@ -399,6 +408,9 @@ func TestStatusHelpers(t *testing.T) {
 	}
 	if CodeOf(err) != "E1" || CodeOf(errors.New("x")) != "" {
 		t.Error("CodeOf")
+	}
+	if SafeCode(planted()) != "" {
+		t.Error("SafeCode kept a token")
 	}
 	if SafeCode("E0000011") != "E0000011" || SafeCode("has a space") != "" || SafeCode("") != "" {
 		t.Error("SafeCode")
@@ -492,5 +504,335 @@ func TestTemplateOf(t *testing.T) {
 		if strings.Contains(got, "SECRET") {
 			t.Errorf("leak in %q", got)
 		}
+	}
+}
+
+// fixedNow is the clock the retry tests use.
+var fixedNow = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+
+// sleeper records the waits and returns at once.
+type sleeper struct {
+	mu    sync.Mutex
+	waits []time.Duration
+}
+
+func (s *sleeper) sleep(_ context.Context, d time.Duration) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.waits = append(s.waits, d)
+	return nil
+}
+
+func (s *sleeper) got() []time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]time.Duration(nil), s.waits...)
+}
+
+func retryClient(o ClientOptions) (*Client, *sleeper) {
+	s := &sleeper{}
+	o.Sleep = s.sleep
+	o.Now = func() time.Time { return fixedNow }
+	return plainClient(o), s
+}
+
+// script answers each request with the next step: a status and headers. The
+// last step repeats.
+type step struct {
+	status int
+	header map[string]string
+	body   string
+}
+
+func scripted(steps ...step) (*httptest.Server, *atomic.Int32) {
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		i := int(n.Add(1)) - 1
+		if i >= len(steps) {
+			i = len(steps) - 1
+		}
+		st := steps[i]
+		for k, v := range st.header {
+			w.Header().Set(k, v)
+		}
+		w.WriteHeader(st.status)
+		_, _ = io.WriteString(w, st.body)
+	}))
+	return srv, &n
+}
+
+func wantWaits(t *testing.T, s *sleeper, want ...time.Duration) {
+	t.Helper()
+	got := s.got()
+	if len(got) != len(want) {
+		t.Fatalf("waits %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("waits %v, want %v", got, want)
+		}
+	}
+}
+
+func TestClient_RetriesWhenBusy(t *testing.T) {
+	srv, n := scripted(step{429, map[string]string{"Retry-After": "7"}, ""}, step{200, nil, "{}"})
+	defer srv.Close()
+	c, s := retryClient(ClientOptions{})
+	resp, err := get(c, srv.URL+"/x")
+	if err != nil || resp.Status != 200 {
+		t.Fatalf("got %v", err)
+	}
+	wantWaits(t, s, 7*time.Second)
+	eps := c.Interactions().Endpoints()
+	if len(eps) != 1 || eps[0].Requests != 2 || eps[0].Retries != 1 || n.Load() != 2 {
+		t.Fatalf("log %+v", eps)
+	}
+	if eps[0].Statuses[429] != 1 || eps[0].Statuses[200] != 1 {
+		t.Fatalf("statuses %+v", eps[0].Statuses)
+	}
+}
+
+func TestClient_RetryAfterDate(t *testing.T) {
+	date := fixedNow.Add(30 * time.Second).UTC().Format(http.TimeFormat)
+	srv, _ := scripted(step{429, map[string]string{"Retry-After": date}, ""}, step{200, nil, "{}"})
+	defer srv.Close()
+	c, s := retryClient(ClientOptions{})
+	if _, err := get(c, srv.URL+"/x"); err != nil {
+		t.Fatal(err)
+	}
+	wantWaits(t, s, 30*time.Second)
+}
+
+func TestClient_OktaReset(t *testing.T) {
+	reset := strconv.FormatInt(fixedNow.Add(10*time.Second).Unix(), 10)
+	srv, _ := scripted(step{429, map[string]string{"X-Rate-Limit-Reset": reset}, ""}, step{200, nil, "{}"})
+	defer srv.Close()
+	c, s := retryClient(ClientOptions{})
+	if _, err := get(c, srv.URL+"/x"); err != nil {
+		t.Fatal(err)
+	}
+	wantWaits(t, s, 11*time.Second)
+}
+
+func TestClient_BackoffWithoutHeader(t *testing.T) {
+	srv, _ := scripted(step{503, nil, ""}, step{503, nil, ""}, step{503, nil, ""}, step{200, nil, "{}"})
+	defer srv.Close()
+	c, s := retryClient(ClientOptions{})
+	if _, err := get(c, srv.URL+"/x"); err != nil {
+		t.Fatal(err)
+	}
+	wantWaits(t, s, 2*time.Second, 4*time.Second, 8*time.Second)
+}
+
+func TestClient_WaitIsCapped(t *testing.T) {
+	srv, _ := scripted(step{429, map[string]string{"Retry-After": "3600"}, ""}, step{200, nil, "{}"})
+	defer srv.Close()
+	c, s := retryClient(ClientOptions{})
+	if _, err := get(c, srv.URL+"/x"); err != nil {
+		t.Fatal(err)
+	}
+	wantWaits(t, s, MaxWait)
+}
+
+func TestClient_WaitHasAFloor(t *testing.T) {
+	srv, _ := scripted(step{429, map[string]string{"Retry-After": "0"}, ""}, step{200, nil, "{}"})
+	defer srv.Close()
+	c, s := retryClient(ClientOptions{})
+	if _, err := get(c, srv.URL+"/x"); err != nil {
+		t.Fatal(err)
+	}
+	wantWaits(t, s, time.Second)
+}
+
+func TestClient_GivesUpAfterRetries(t *testing.T) {
+	srv, n := scripted(step{429, nil, ""})
+	defer srv.Close()
+	c, s := retryClient(ClientOptions{})
+	resp, err := get(c, srv.URL+"/x")
+	if n.Load() != int32(MaxRetries+1) {
+		t.Fatalf("server saw %d requests", n.Load())
+	}
+	if len(s.got()) != MaxRetries {
+		t.Fatalf("waits %v", s.got())
+	}
+	if resp == nil || resp.Status != 429 {
+		t.Fatal("the last response should come back")
+	}
+	var ae *APIError
+	if !errors.As(err, &ae) || ProblemOf(err).Code != CodeRateLimited {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestClient_NoWaitPastTheDeadline(t *testing.T) {
+	srv, n := scripted(step{429, map[string]string{"Retry-After": "30"}, ""}, step{200, nil, "{}"})
+	defer srv.Close()
+	c, s := retryClient(ClientOptions{})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_, err := c.Do(ctx, func() (*Request, error) { return &Request{URL: srv.URL + "/x", Template: "/x"}, nil })
+	if !IsStatus(err, 429) {
+		t.Fatalf("got %v", err)
+	}
+	if len(s.got()) != 0 || n.Load() != 1 {
+		t.Fatalf("waited %v, server saw %d", s.got(), n.Load())
+	}
+}
+
+func TestClient_SleepEndingEarlyReturnsItsError(t *testing.T) {
+	srv, n := scripted(step{429, nil, ""}, step{200, nil, "{}"})
+	defer srv.Close()
+	stop := errors.New("stopped")
+	c := plainClient(ClientOptions{
+		Now:   func() time.Time { return fixedNow },
+		Sleep: func(context.Context, time.Duration) error { return stop },
+	})
+	if _, err := get(c, srv.URL+"/x"); !errors.Is(err, stop) || n.Load() != 1 {
+		t.Fatalf("got %v after %d requests", err, n.Load())
+	}
+}
+
+func TestClient_BusyCodeRetries(t *testing.T) {
+	srv, n := scripted(step{403, nil, `{"error":{"errors":[{"reason":"rateLimitExceeded"}]}}`}, step{200, nil, "{}"})
+	defer srv.Close()
+	c, s := retryClient(ClientOptions{})
+	if _, err := get(c, srv.URL+"/x"); err != nil {
+		t.Fatal(err)
+	}
+	if n.Load() != 2 || len(s.got()) != 1 {
+		t.Fatalf("requests %d waits %v", n.Load(), s.got())
+	}
+}
+
+func TestClient_OtherRefusalsAreNotRetried(t *testing.T) {
+	for _, status := range []int{400, 401, 403, 404, 500, 302} {
+		srv, n := scripted(step{status, nil, ""}, step{200, nil, "{}"})
+		c, s := retryClient(ClientOptions{})
+		_, _ = get(c, srv.URL+"/x")
+		srv.Close()
+		if n.Load() != 1 || len(s.got()) != 0 {
+			t.Errorf("status %d: %d requests, waits %v", status, n.Load(), s.got())
+		}
+	}
+}
+
+func apiGet(c *Client, rawURL, api string) error {
+	_, err := c.Do(context.Background(), func() (*Request, error) {
+		return &Request{URL: rawURL, Template: "/x", API: api}, nil
+	})
+	return err
+}
+
+func TestClient_BudgetStopsRequests(t *testing.T) {
+	srv, n := scripted(step{200, nil, "{}"})
+	defer srv.Close()
+	c, _ := retryClient(ClientOptions{Budgets: []Budget{{API: "graph", Requests: 2}}})
+	for i := 0; i < 2; i++ {
+		if err := apiGet(c, srv.URL+"/x", "graph"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := apiGet(c, srv.URL+"/x", "graph")
+	if !errors.Is(err, ErrBudgetSpent) {
+		t.Fatalf("got %v", err)
+	}
+	if ProblemOf(err).Code != CodeRateLimited {
+		t.Fatalf("problem %+v", ProblemOf(err))
+	}
+	if n.Load() != 2 {
+		t.Fatalf("server saw %d requests", n.Load())
+	}
+	if err := apiGet(c, srv.URL+"/x", ""); err != nil {
+		t.Fatalf("another API should still go: %v", err)
+	}
+	eps := c.Interactions().Endpoints()
+	if len(eps) != 1 || eps[0].Requests != 3 || eps[0].Codes["budget_spent"] != 1 {
+		t.Fatalf("log %+v", eps)
+	}
+}
+
+func TestClient_DefaultBudget(t *testing.T) {
+	c, _ := retryClient(ClientOptions{})
+	if got := c.limitFor("anything"); got != DefaultBudget || DefaultBudget != 10000 {
+		t.Fatalf("limit %d", got)
+	}
+}
+
+func TestClient_RetriesCountAgainstTheBudget(t *testing.T) {
+	srv, n := scripted(step{429, nil, ""}, step{200, nil, "{}"})
+	defer srv.Close()
+	c, _ := retryClient(ClientOptions{Budgets: []Budget{{API: "graph", Requests: 1}}})
+	err := apiGet(c, srv.URL+"/x", "graph")
+	if !errors.Is(err, ErrBudgetSpent) {
+		t.Fatalf("got %v", err)
+	}
+	if n.Load() != 1 {
+		t.Fatalf("server saw %d requests", n.Load())
+	}
+}
+
+func TestClient_CopiesShareBudgetAndLog(t *testing.T) {
+	srv, n := scripted(step{200, nil, "{}"})
+	defer srv.Close()
+	c, _ := retryClient(ClientOptions{Budgets: []Budget{{API: "graph", Requests: 2}}})
+	d := c.WithDialer(func(ctx context.Context, network, addr string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	})
+	r := c.WithRoots(x509.NewCertPool())
+	for _, cl := range []*Client{c, d} {
+		if err := apiGet(cl, srv.URL+"/x", "graph"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := apiGet(r, srv.URL+"/x", "graph"); !errors.Is(err, ErrBudgetSpent) {
+		t.Fatalf("a copy should share the budget: %v", err)
+	}
+	if n.Load() != 2 || r.Interactions() != c.Interactions() || d.Interactions() != c.Interactions() {
+		t.Fatal("copies should share the log")
+	}
+	if eps := c.Interactions().Endpoints(); len(eps) != 1 || eps[0].Requests != 2 {
+		t.Fatalf("log %+v", eps)
+	}
+}
+
+func TestClient_NilRequestIsAnError(t *testing.T) {
+	c := plainClient(ClientOptions{})
+	_, err := c.Do(context.Background(), func() (*Request, error) { return nil, nil })
+	if err == nil {
+		t.Fatal("want an error")
+	}
+}
+
+func TestClient_BuildsAgainForEachTry(t *testing.T) {
+	srv, _ := scripted(step{429, nil, ""}, step{200, nil, "{}"})
+	defer srv.Close()
+	c, _ := retryClient(ClientOptions{})
+	builds := 0
+	_, err := c.Do(context.Background(), func() (*Request, error) {
+		builds++
+		return &Request{URL: srv.URL + "/x", Template: "/x"}, nil
+	})
+	if err != nil || builds != 2 {
+		t.Fatalf("builds %d, err %v", builds, err)
+	}
+}
+
+func TestClient_RecordsOwnCodes(t *testing.T) {
+	srv, _ := scripted(step{302, map[string]string{"Location": "/y"}, ""})
+	defer srv.Close()
+	c, _ := retryClient(ClientOptions{MaxBody: 4})
+	_, _ = get(c, srv.URL+"/x")
+	big, _ := scripted(step{200, nil, strings.Repeat("a", 50)})
+	defer big.Close()
+	_, _ = get(c, big.URL+"/x")
+	dead := httptest.NewServer(http.NotFoundHandler())
+	dead.Close()
+	_, _ = get(c, dead.URL+"/x")
+	e := c.Interactions().Endpoints()[0]
+	if e.Codes["redirect_refused"] != 1 || e.Codes["too_large"] != 1 || e.Codes["unreachable"] != 1 {
+		t.Fatalf("codes %+v", e.Codes)
+	}
+	if e.Statuses[302] != 1 || e.Statuses[0] != 2 {
+		t.Fatalf("statuses %+v", e.Statuses)
 	}
 }
