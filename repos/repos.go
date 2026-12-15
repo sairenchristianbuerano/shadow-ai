@@ -1,0 +1,86 @@
+package repos
+
+import (
+	"context"
+	"time"
+
+	"github.com/trustabl/shadow-ai/schema"
+	"github.com/trustabl/shadow-ai/signatures"
+)
+
+// Connector ids, as a person names them on the command line.
+const (
+	GitHubID      = "github"
+	GitLabID      = "gitlab"
+	AzureDevOpsID = "azure-devops"
+	BitbucketID   = "bitbucket"
+)
+
+// Setting names every repo connector takes.
+const (
+	// OrgsSetting lists the organizations (or groups, or workspaces) to scan.
+	OrgsSetting = "orgs"
+	// MaxReposSetting caps how many candidate repos one pass clones.
+	MaxReposSetting = "max_repos"
+)
+
+// PassTimeout is how long a pass over a large org may run. A runner's default
+// is too short for it, so the wiring should give these passes this.
+const PassTimeout = 6 * time.Hour
+
+// Target is one cloned repo handed to the code scan.
+type Target struct {
+	// Dir is the folder holding the clone.
+	Dir string
+	// Repo is the repo as host/path, spelled the way schema.RepoName spells it.
+	Repo string
+	// Signatures is the bundle the scan matches against.
+	Signatures *signatures.Bundle
+	// Now is the time the pass started.
+	Now time.Time
+}
+
+// Found is what the code scan saw in one repo.
+type Found struct {
+	// Observations are the scan's observations for the repo.
+	Observations []schema.Observation
+	// Gaps are the names of what the scan could not see.
+	Gaps []string
+}
+
+// ScanFunc scans one cloned repo. The caller supplies it, so this package
+// does not depend on the code scan.
+type ScanFunc func(ctx context.Context, t Target) (*Found, error)
+
+// Gap names a pass can report.
+const (
+	// GapDefaultBranchOnly says only the default branch was read.
+	GapDefaultBranchOnly = "default-branch-only"
+	// GapReposPrefiltered says repos were skipped on manifest and path
+	// evidence alone, without reading imports.
+	GapReposPrefiltered = "repos-prefiltered"
+	// GapCommittersNotRead says clones are shallow, so committers are unknown.
+	GapCommittersNotRead = "committers-not-read"
+	// GapArchivedRepos says archived or disabled repos were skipped.
+	GapArchivedRepos = "archived-repos"
+	// GapReposNotListed says the listing of repos was cut short.
+	GapReposNotListed = "repos-not-listed"
+	// GapReposNotScanned says some candidates were not scanned.
+	GapReposNotScanned = "repos-not-scanned"
+	// GapReposOverLimit says there were more candidates than the cap.
+	GapReposOverLimit = "repos-over-limit"
+	// GapReposTooLarge says repos over the size limit were skipped.
+	GapReposTooLarge = "repos-too-large"
+)
+
+// Limits.
+const (
+	maxListPages     = 1000
+	maxTreePages     = 10
+	pageSize         = 100
+	maxManifests     = 10
+	maxManifestBytes = 1 << 20
+	maxPathListBytes = 16 << 20
+	defaultMaxRepos  = 1000
+	maxRepoBytes     = 1 << 30
+)
