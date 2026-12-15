@@ -12,6 +12,12 @@
 // folded as YAML 1.2 says (one break becomes a space, an empty line a newline);
 // inside flow collections they must stay on one line.
 //
+// Escapes in double-quoted values: \\ \" \/ \n \t \r \u and a line
+// continuation are read. The other YAML escapes (\0 \a \b \e \f \v \N \_
+// \L \P \x \U) are refused with an error, never read as wrong data. A
+// trailing "..." document-end marker is accepted when only blank lines and
+// comments follow it. Input larger than MaxInput is refused.
+//
 // Errors name a line and a construct, never a value, so a credential in the
 // input cannot leak through an error.
 package yamlite
@@ -33,9 +39,15 @@ var errUnterminated = errors.New("unterminated quoted value")
 // depth 1.
 const MaxDepth = 64
 
+// MaxInput is the largest input Parse accepts, in bytes.
+const MaxInput = 8 << 20
+
 // Parse reads one document. Input that starts with { or [ (after spaces) is
 // read as JSON, with numbers and booleans kept as their text.
 func Parse(data []byte) (any, error) {
+	if len(data) > MaxInput {
+		return nil, fmt.Errorf("yamlite: input is larger than the %d byte limit", MaxInput)
+	}
 	if !utf8.Valid(data) {
 		return nil, errors.New("yamlite: input is not valid UTF-8")
 	}
@@ -161,8 +173,20 @@ func parseYAML(s string) (any, error) {
 			}
 			continue
 		}
-		if isDocStart(l) || isDocEnd(l) {
+		if isDocStart(l) {
 			return nil, fmt.Errorf("yamlite: line %d: more than one document is not supported", i+1)
+		}
+		if isDocEnd(l) {
+			if rest := strings.TrimSpace(l[3:]); rest != "" && rest[0] != '#' {
+				return nil, fmt.Errorf("yamlite: line %d: content after the document marker", i+1)
+			}
+			for j := i + 1; j < len(lines); j++ {
+				if t := strings.TrimSpace(lines[j]); t != "" && t[0] != '#' {
+					return nil, fmt.Errorf("yamlite: line %d: more than one document is not supported", j+1)
+				}
+			}
+			lines = lines[:i]
+			break
 		}
 	}
 	p := &parser{lines: lines}

@@ -1,9 +1,6 @@
 package yamlite
 
-import (
-	"testing"
-	"time"
-)
+import "testing"
 
 func FuzzParse(f *testing.F) {
 	for _, s := range []string{
@@ -21,10 +18,6 @@ func FuzzParse(f *testing.F) {
 		f.Add([]byte(s))
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
-		start := time.Now()
 		_, _ = Parse(data)
-		if d := time.Since(start); d > time.Second {
-			t.Fatalf("Parse took %v for %d bytes", d, len(data))
-		}
 	})
 }

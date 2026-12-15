@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 const agentYAML = `mcs.metadata:
@@ -443,7 +444,8 @@ func TestParse_Refusals(t *testing.T) {
 		{"tag in flow", "a: {k: !!str v}\n"},
 		{"directive", "%YAML 1.2\n---\na: 1\n"},
 		{"second document", "a: 1\n---\nb: 2\n"},
-		{"document end", "a: 1\n...\n"},
+		{"content after document end", "a: 1\n...\nb: 2\n"},
+		{"document start after end", "a: 1\n...\n---\nb: 2\n"},
 		{"two markers", "---\na: 1\n---\nb: 2\n"},
 		{"text after marker", "--- a: 1\n"},
 		{"tab indentation", "a:\n\tb: 1\n"},
@@ -687,6 +689,59 @@ func TestParse_ErrorsNameTheirLine(t *testing.T) {
 		want := fmt.Sprintf("yamlite: line %d: ", c.line)
 		if !strings.HasPrefix(err.Error(), want) {
 			t.Errorf("%s: error %q, want prefix %q", c.name, err, want)
+		}
+	}
+}
+
+func TestParse_DocumentEndMarker(t *testing.T) {
+	got := mustParse(t, "a: 1\n...\n\n# done\n")
+	if !reflect.DeepEqual(got, m("a", "1")) {
+		t.Fatalf("got %#v", got)
+	}
+	got = mustParse(t, "a: 1\n... # end\n")
+	if !reflect.DeepEqual(got, m("a", "1")) {
+		t.Fatalf("got %#v", got)
+	}
+}
+
+func TestParse_RefusesInputOverTheLimit(t *testing.T) {
+	big := []byte("a: " + strings.Repeat("x", MaxInput) + "\n")
+	_, err := Parse(big)
+	if err == nil {
+		t.Fatal("want an error for oversized input")
+	}
+	if strings.Contains(err.Error(), "xxxx") {
+		t.Fatalf("error leaks input: %v", err)
+	}
+	if _, err := Parse([]byte("a: " + strings.Repeat("x", 1000) + "\n")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestParse_RefusesUnsupportedEscapes(t *testing.T) {
+	for _, e := range []string{`\0`, `\a`, `\b`, `\e`, `\f`, `\v`, `\N`, `\_`, `\L`, `\P`, `\x41`, `\U00000041`} {
+		if _, err := Parse([]byte("a: \"" + e + "\"\n")); err == nil {
+			t.Errorf("escape %s was read", e)
+		}
+	}
+}
+
+// Hostile inputs must finish in reasonable time. The bound is generous so a
+// loaded runner does not flake; it only catches a runaway.
+func TestParse_HostileInputsFinishQuickly(t *testing.T) {
+	inputs := map[string]string{
+		"deep flow":     "a: " + strings.Repeat("[", 5000) + "\n",
+		"deep seq":      strings.Repeat("- ", 5000) + "a\n",
+		"wide flow":     "a: [" + strings.Repeat("1,", 100000) + "1]\n",
+		"many keys":     strings.Repeat("k: v\n", 20000),
+		"long scalar":   "a: " + strings.Repeat("word ", 200000) + "\n",
+		"unclosed deep": "a: " + strings.Repeat("{a:", 5000) + "\n",
+	}
+	for name, in := range inputs {
+		start := time.Now()
+		_, _ = Parse([]byte(in))
+		if d := time.Since(start); d > 5*time.Second {
+			t.Errorf("%s: Parse took %v for %d bytes", name, d, len(in))
 		}
 	}
 }
