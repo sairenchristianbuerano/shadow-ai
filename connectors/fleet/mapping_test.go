@@ -311,6 +311,8 @@ func TestEvidenceOf(t *testing.T) {
 		{"vscode", software{Name: "anthropic.claude-code", Version: "2.0.1", Source: "vscode_extensions", ExtensionFor: "vscode"}, cc,
 			schema.Evidence{"kind": "ide_extension", "extension": "anthropic.claude-code", "publisher": "anthropic",
 				"version": "2.0.1", "ide": "vscode"}, 0},
+		{"vscode id without a dot", software{Name: "claudecode", Version: "2.0.1", Source: "vscode_extensions", ExtensionFor: "vscode"}, cc,
+			schema.Evidence{"kind": "ide_extension", "extension": "claudecode", "version": "2.0.1", "ide": "vscode"}, 0},
 		{"chrome browser field", software{Name: "Claude", Version: "1.0.0", Source: "chrome_extensions",
 			ExtensionID: "fcoeoabgfenejglbffodgkkbkcdhcgfn", Browser: "chrome"}, cc,
 			schema.Evidence{"kind": "browser_extension", "extension": "fcoeoabgfenejglbffodgkkbkcdhcgfn",

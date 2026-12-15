@@ -39,6 +39,11 @@ func (fleetConnector) Detect(ctx context.Context, env connector.Env) (connector.
 		From:       "fleetctl",
 		Settings:   map[string]string{"url": joinBase(c.Address, c.URLPrefix)},
 	}
+	// A value the connector would refuse is named before anything is sent. The
+	// reason never repeats the value.
+	if field, reason := connector.CheckSettings(fleetConnector{}.Info().Spec, av.Settings, av.Credential); field != "" {
+		return av, connector.Problemf(connector.CodeNotConnected, "the fleetctl config's %s %s", field, reason)
+	}
 	if env.Client == nil {
 		return av, nil
 	}

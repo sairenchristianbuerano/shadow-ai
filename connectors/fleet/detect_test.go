@@ -118,6 +118,26 @@ func TestDetect_Refused(t *testing.T) {
 	}
 }
 
+func TestDetect_UnusableToken(t *testing.T) {
+	rec := load(t, "me.json")
+	srv := connectortest.NewServer(t, rec)
+	const bad = "two words"
+	env := detectEnv(map[string][]byte{configPath(): configFor(srv.URL, bad, "")})
+	got, err := fleetConnector{}.Detect(context.Background(), env)
+	if p := connector.ProblemOf(err); err == nil || p.Code != connector.CodeNotConnected {
+		t.Fatalf("error = %v, want not_connected", err)
+	}
+	if strings.Contains(err.Error(), bad) || strings.Contains(err.Error(), srv.URL) {
+		t.Errorf("error leaks a value: %q", err.Error())
+	}
+	if !got.Detected || got.Validated || got.Credential["token"] != bad {
+		t.Errorf("availability = %+v", got)
+	}
+	if n := len(srv.Requests()); n != 0 {
+		t.Errorf("requests = %d, want none before the token is usable", n)
+	}
+}
+
 func TestDetect_NoClient(t *testing.T) {
 	env := detectEnv(map[string][]byte{configPath(): configFor("https://fleet.corp.test", "abc", "")})
 	env.Client = nil

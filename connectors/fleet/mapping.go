@@ -451,8 +451,10 @@ func evidenceOf(s software, m signatures.Match) (schema.Evidence, int) {
 
 	switch kind {
 	case "ide_extension":
-		pub, _, _ := strings.Cut(s.Name, ".")
-		optional(kind, "publisher", pub)
+		// The id is publisher.name. An id with no dot names no publisher.
+		if pub, _, ok := strings.Cut(s.Name, "."); ok {
+			optional(kind, "publisher", pub)
+		}
 		optional(kind, "ide", s.ExtensionFor)
 	case "browser_extension":
 		browser := s.ExtensionFor
