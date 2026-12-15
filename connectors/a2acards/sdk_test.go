@@ -54,9 +54,10 @@ func TestRead_TheReferenceSDKsSignedCards(t *testing.T) {
 	origin := &url.URL{Scheme: "http", Host: "agent.sdk.test"}
 	for _, dir := range []string{"v1-only", "with-0.3"} {
 		t.Run(dir, func(t *testing.T) {
-			o, _, found, err := sdkRecording(t, dir, nil).read(context.Background(), origin, connectortest.Now)
-			if err != nil || !found {
-				t.Fatalf("found %v, err %v", found, err)
+			res := sdkRecording(t, dir, nil).read(context.Background(), origin, connectortest.Now)
+			o, found := res.observation, res.found
+			if res.err != nil || !found {
+				t.Fatalf("found %v, err %v", found, res.err)
 			}
 			if o.Name != "Trip booker" {
 				t.Errorf("name %q", o.Name)
@@ -75,10 +76,11 @@ func TestRead_TheReferenceSDKsSignedCards(t *testing.T) {
 			}
 
 			changed := func(b []byte) []byte { return []byte(strings.Replace(string(b), `"2.0.1"`, `"2.0.2"`, 1)) }
-			o, _, _, err = sdkRecording(t, dir, changed).read(context.Background(), origin, connectortest.Now)
-			if err != nil {
-				t.Fatal(err)
+			res = sdkRecording(t, dir, changed).read(context.Background(), origin, connectortest.Now)
+			if res.err != nil {
+				t.Fatal(res.err)
 			}
+			o = res.observation
 			if o.Evidence["signature"] != "failed" {
 				t.Errorf("a changed card read as %v", o.Evidence["signature"])
 			}

@@ -644,3 +644,59 @@ func TestSync_LeftOutValuesAreNamed(t *testing.T) {
 	}
 	connectortest.Check(t, New().Info(), out)
 }
+
+// A pass whose context ends keeps the cards it already read and returns them
+// (the Runner marks it partial); only a pass that read nothing fails. A host
+// cut off by the pass's end is neither unreachable nor answered.
+func TestSync_AnEndedPassKeepsTheCardsRead(t *testing.T) {
+	h := newHost(t)
+	h.card = sampleCard("http://a.test")
+	srvAddr := h.Listener.Addr().String()
+	c := &Connector{dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if addr == "a.test:80" {
+			return (&net.Dialer{}).DialContext(ctx, network, srvAddr)
+		}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}}
+	run := func(hosts string) (*connector.Output, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
+		defer cancel()
+		return c.Sync(ctx, connectortest.Input(map[string]string{"hosts": hosts}, nil))
+	}
+	out, err := run("http://a.test,http://b.test")
+	if err != nil {
+		t.Fatalf("a pass that read a card failed: %v", err)
+	}
+	if len(out.Observations) != 1 || out.Read == 0 {
+		t.Errorf("%d observations, read %d", len(out.Observations), out.Read)
+	}
+	if _, ok := gapReason(out, GapHostsUnreachable); ok {
+		t.Errorf("a host cut off by the pass's end is a gap: %+v", out.Gaps)
+	}
+	if _, err := run("http://b.test"); err == nil {
+		t.Error("a pass that read nothing did not fail")
+	}
+}
+
+// A listed host answering 2xx with something that is not a card is a gap; a
+// seen host doing the same is silent, since many sites answer 200 to any path.
+func TestSync_ANonCardAnswerIsAGapForListedHostsOnly(t *testing.T) {
+	for name, body := range map[string]string{"not json": `<html>hello</html>`, "no name": `{"url":"https://x"}`} {
+		t.Run(name, func(t *testing.T) {
+			h := newHost(t)
+			h.raw = []byte(body)
+			out := syncWith(t, []string{h.URL}, nil)
+			if reason, ok := gapReason(out, GapCardsUnreadable); !ok || reason != connector.CodePartial {
+				t.Errorf("listed: gaps %+v", out.Gaps)
+			}
+			if len(out.Observations) != 0 {
+				t.Errorf("%d observations", len(out.Observations))
+			}
+			out = syncWith(t, nil, []string{h.Listener.Addr().String()})
+			if _, ok := gapReason(out, GapCardsUnreadable); ok {
+				t.Errorf("seen: gaps %+v", out.Gaps)
+			}
+		})
+	}
+}

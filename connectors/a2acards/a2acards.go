@@ -13,6 +13,11 @@
 // Every read is bounded: https unless the client sends plain HTTP (tests), a
 // timeout, a size limit, no redirect, and no connection to a link-local or
 // cloud metadata address, checked on the address actually dialled.
+//
+// A host another connector saw may resolve to a private address, and it is
+// read: internal agents are the point. Link-local, metadata, unspecified,
+// multicast and loopback addresses are refused, loopback only when plain HTTP
+// is allowed (tests).
 package a2acards
 
 import (
@@ -59,6 +64,9 @@ const (
 	// GapHostsLeftOut: more hosts than one pass reads; those past the cap,
 	// listed hosts first, wait for a later pass.
 	GapHostsLeftOut = "hosts-left-out"
+	// GapCardsUnreadable: a host the user listed answered, but what it sent is
+	// not an Agent Card.
+	GapCardsUnreadable = "cards-unreadable"
 )
 
 const (
@@ -222,15 +230,19 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 		}
 	}
 	results := r.readAll(ctx, hosts, in.Now)
-	// A pass out of time read only part of what it should, so it fails rather
-	// than report the rest as quiet.
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	listedChosen, listedAnswered, cards, leftOut, failed := 0, 0, 0, 0, 0
+	// A pass out of time keeps the cards it read: the Runner marks it partial
+	// with its timeout gap. A host whose own read ended with the pass says
+	// nothing about that host, so it is skipped. The error is returned only
+	// when no host was read at all.
+	passErr := ctx.Err()
+	listedChosen, listedAnswered, cards, leftOut, failed, answered, unreadable := 0, 0, 0, 0, 0, 0, 0
 	unreachable := ""
 	for i, res := range results {
 		isListed := listed[hosts[i].Host] != nil
+		if passErr != nil && res.err != nil {
+			continue
+		}
+		answered++
 		if isListed {
 			listedChosen++
 		}
@@ -246,6 +258,9 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 		}
 		if isListed {
 			listedAnswered++
+			if res.notCard {
+				unreadable++
+			}
 		}
 		if res.found {
 			cards++
@@ -253,8 +268,14 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 			leftOut += res.dropped
 		}
 	}
+	if passErr != nil && answered == 0 {
+		return nil, passErr
+	}
 	if unreachable != "" {
 		out.AddGap(GapHostsUnreachable, unreachable)
+	}
+	if unreadable > 0 {
+		out.AddGap(GapCardsUnreadable, connector.CodePartial)
 	}
 	if leftOut > 0 {
 		out.AddGap(connector.GapValuesLeftOut, connector.CodeValuesLeftOut)
@@ -355,7 +376,9 @@ type readResult struct {
 	observation schema.Observation
 	dropped     int
 	found       bool
-	err         error
+	// notCard: the host answered 2xx with a body that is not a card.
+	notCard bool
+	err     error
 }
 
 // readAll reads the hosts, a few at once, and gives each one's result in its place.
@@ -370,7 +393,7 @@ func (r *reader) readAll(ctx context.Context, hosts []*url.URL, now time.Time) [
 			for i := range work {
 				hctx, cancel := context.WithTimeout(ctx, hostDeadline)
 				res := &results[i]
-				res.observation, res.dropped, res.found, res.err = r.read(hctx, hosts[i], now)
+				*res = r.read(hctx, hosts[i], now)
 				cancel()
 			}
 		}()
@@ -384,8 +407,9 @@ func (r *reader) readAll(ctx context.Context, hosts []*url.URL, now time.Time) [
 }
 
 // read fetches one host's card. No card, or a document that is not one, is not an
-// error: most hosts serve none. A card behind a login is the same.
-func (r *reader) read(ctx context.Context, origin *url.URL, now time.Time) (schema.Observation, int, bool, error) {
+// error: most hosts serve none. A card behind a login is the same. A 2xx answer
+// that is not a card is flagged, for the caller to count when the host was listed.
+func (r *reader) read(ctx context.Context, origin *url.URL, now time.Time) readResult {
 	cardURL := *origin
 	cardURL.Path = cardPath
 	var cd card
@@ -393,18 +417,18 @@ func (r *reader) read(ctx context.Context, origin *url.URL, now time.Time) (sche
 		return &connector.Request{URL: cardURL.String(), Template: cardPath, API: apiName, MaxBody: maxCard}, nil
 	})
 	if connector.IsStatus(err, http.StatusNotFound, http.StatusGone, http.StatusUnauthorized, http.StatusForbidden) {
-		return schema.Observation{}, 0, false, nil
+		return readResult{}
 	}
 	if err != nil {
-		return schema.Observation{}, 0, false, err
+		return readResult{err: err}
 	}
 	raw := resp.Body
 	if json.Unmarshal(raw, &cd) != nil || strings.TrimSpace(cd.Name) == "" || (len(cd.SupportedInterfaces) == 0 && cd.URL == "") {
-		return schema.Observation{}, 0, false, nil
+		return readResult{notCard: true}
 	}
 	signature := r.verify(ctx, &cardURL, raw, cd.Signatures)
 	o, dropped := observation(origin, cd, signature, now)
-	return o, dropped, true, nil
+	return readResult{observation: o, dropped: dropped, found: true}
 }
 
 // observation is a card as the schema's object, and how many values it left out.
