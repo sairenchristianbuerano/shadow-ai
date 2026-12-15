@@ -1,0 +1,60 @@
+{
+  "id": "P_38cd4yy2-71de-4f6b-9c05-284ef86b5zzt",
+  "displayName": "Northwind Traders Account Lookup",
+  "type": "external",
+  "shortDescription": "Look up customer account details in Outlook and add them to email",
+  "isBlocked": true,
+  "supportedHosts": [
+    "Outlook"
+  ],
+  "lastModifiedDateTime": "2026-08-11T18:22:04.5510000Z",
+  "publisher": "Northwind Traders",
+  "availableTo": "some",
+  "deployedTo": "some",
+  "elementTypes": [
+    "customEngineAgent"
+  ],
+  "version": "3.1.0",
+  "manifestVersion": "1.19",
+  "manifestId": "northwind-account-lookup",
+  "appId": "bbbbbbbb-1111-2222-3333-cccccccccccc",
+  "assetId": "asset-00055",
+  "requestType": "update",
+  "requestStatus": "pending",
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#copilot/admin/catalog/packages/$entity",
+  "longDescription": "PLANTED-LONG-DESCRIPTION with the full story of the agent",
+  "categories": [
+    "Productivity"
+  ],
+  "sensitivity": "general",
+  "activeUsers": 42,
+  "totalSessions": 310,
+  "allowedUsersAndGroups": [
+    {
+      "resourceId": "user-123",
+      "resourceType": "user"
+    },
+    {
+      "resourceId": "group-456",
+      "resourceType": "group"
+    }
+  ],
+  "acquireUsersAndGroups": [],
+  "sharedWithUsersAndGroups": [
+    {
+      "resourceId": "user-789",
+      "resourceType": "user"
+    }
+  ],
+  "elementDetails": [
+    {
+      "elementType": "customEngineAgent",
+      "elements": [
+        {
+          "id": "cea-001",
+          "definition": "{\"type\": \"bot\", \"id\": \"7d1f3c2a-9b8e-4c6d-a5f4-3e2d1c0b9a87\", \"commandLists\": [{\"commands\": [{\"title\": \"PLANTED-COMMAND\", \"description\": \"PLANTED-INSTRUCTIONS look up an account\"}]}]}"
+        }
+      ]
+    }
+  ]
+}

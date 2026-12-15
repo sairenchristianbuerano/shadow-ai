@@ -1,0 +1,81 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#copilot/admin/catalog/packages",
+  "@odata.nextLink": "https://graph.microsoft.com/v1.0/copilot/admin/catalog/packages?$skiptoken=page-2",
+  "value": [
+    {
+      "id": "P_4e7a1b2c-hr-helper-shared",
+      "displayName": "HR helper",
+      "type": "shared",
+      "shortDescription": "PLANTED-SHORT-DESCRIPTION answers questions about HR policy",
+      "isBlocked": false,
+      "supportedHosts": [
+        "Copilot"
+      ],
+      "lastModifiedDateTime": "2026-11-02T08:15:00Z",
+      "publisher": "Acme",
+      "availableTo": "some",
+      "deployedTo": "none",
+      "elementTypes": [
+        "bot"
+      ],
+      "platform": "Copilot Studio",
+      "version": "1.0.0",
+      "manifestVersion": "1.19",
+      "manifestId": "hr-helper-shared",
+      "appId": "aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb",
+      "assetId": "asset-00101"
+    },
+    {
+      "id": "P_5f8b2c3d-hr-helper",
+      "displayName": "HR helper",
+      "type": "custom",
+      "shortDescription": "PLANTED-SHORT-DESCRIPTION answers questions about HR policy",
+      "isBlocked": false,
+      "supportedHosts": [
+        "Copilot",
+        "Teams"
+      ],
+      "lastModifiedDateTime": "2026-11-05T10:02:41Z",
+      "publisher": "Acme",
+      "availableTo": "all",
+      "deployedTo": "some",
+      "elementTypes": [
+        "bot"
+      ],
+      "platform": "Copilot Studio",
+      "version": "1.2.0",
+      "manifestVersion": "1.19",
+      "manifestId": "hr-helper",
+      "appId": "aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb",
+      "assetId": "asset-00102",
+      "agentIdentityId": "1b7313c4-05d0-4a08-88e3-7b76c003a0a2"
+    },
+    {
+      "id": "P_19ae1zz1-56bc-505a-3d42-156df75a4xxy",
+      "displayName": "Acme Sales Agent",
+      "type": "custom",
+      "shortDescription": "PLANTED-SHORT-DESCRIPTION drafts quotes",
+      "isBlocked": false,
+      "supportedHosts": [
+        "teams",
+        "outlook",
+        "sharePoint"
+      ],
+      "lastModifiedDateTime": "2025-10-06T00:07:20.146Z",
+      "publisher": "Acme",
+      "availableTo": "all",
+      "deployedTo": "some",
+      "elementTypes": [
+        "declarativeAgent"
+      ],
+      "platform": "Microsoft 365 Copilot Agent Builder",
+      "version": "1.2.3",
+      "manifestVersion": "2.0",
+      "manifestId": "acme-sales-agent",
+      "appId": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+      "assetId": "asset-00042",
+      "agentIdentityId": "2c8424d5-16e1-4b19-99f4-8c87d114b1b3",
+      "governanceMetadata": "PromptAgent"
+    }
+  ]
+}

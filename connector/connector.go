@@ -240,8 +240,8 @@ type Output struct {
 	Gaps []Gap
 	// Cursor is where to start next time.
 	Cursor string
-	// Read counts the records the pass read, kept or not. Zero means nothing
-	// could be read.
+	// Read counts what the pass read: one for each listing read in full, plus
+	// one for each record, kept or not. Zero means nothing could be read.
 	Read int
 	// Lag is how far behind the source the data is, when the connector can tell.
 	Lag time.Duration
