@@ -604,6 +604,12 @@ func ValidPerson(s string) bool {
 	return len(s) <= 320 && addressShape.MatchString(s) && !credentialMark(s)
 }
 
+// ValidAgentType reports whether the schema knows s as a kind of agent, so a
+// bundle can be checked against the same list the observations are.
+func ValidAgentType(s string) bool {
+	return slices.Contains(agentTypes, s)
+}
+
 var observationFields = []string{"schema_version", "kind", "collector", "source", "observed_at", "layer", "agent_type", "name", "fingerprint", "confidence", "evidence", "person"}
 
 // parseObservation reads one observation of report, returning the field at
