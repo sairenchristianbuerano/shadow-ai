@@ -2,6 +2,8 @@
 
 This page is for people who run the tool. It explains how to scan every repo of a GitHub, GitLab, Azure DevOps or Bitbucket organization, what the tool reads, and what it cannot see.
 
+> The organization scan is built, and not yet shown by a command. The `--org` flag on this page comes with the full discovery run, which is not in this build yet.
+
 ## Choose the organizations
 
 Give one `--org` for each organization. The value is `PROVIDER:NAME`.
