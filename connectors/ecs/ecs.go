@@ -26,8 +26,10 @@ import (
 // ID names this connector.
 const ID = "cloud-ecs"
 
-// SettingRegistries lists the registries whose images' labels may be read.
-// ECR asks for AWS credentials of its own, which this does not use.
+// SettingRegistries lists the registries whose images' labels may be read. An
+// image's labels are read only from a registry named here: with none named, no
+// label is read and no gap is raised for it. ECR asks for AWS credentials of
+// its own, which this does not use.
 const SettingRegistries = "registries"
 
 // The gaps this connector names, besides the workloads package's.
@@ -36,6 +38,9 @@ const (
 	GapRegions = "regions"
 	// GapClusters: a cluster's tasks, or a task definition, could not be read.
 	GapClusters = "clusters"
+	// GapUnrecognisedResources: a cluster ARN is not one of the shape this
+	// reads, so the cluster was left out.
+	GapUnrecognisedResources = "unrecognised-resources"
 )
 
 const (
@@ -72,6 +77,7 @@ func (*Connector) Info() connector.Info {
 			Credentials: awsread.CredentialForms(),
 			Requirements: []string{
 				"An AWS account with ECS clusters, and the AWS default credential chain or an access key",
+				"Image labels are read only from the registries named in the registries setting; with none named, none are read",
 			},
 			Permissions: []string{
 				"ecs:ListClusters, ecs:ListTasks, ecs:DescribeTasks and ecs:DescribeTaskDefinition",
@@ -121,7 +127,7 @@ func call(ctx context.Context, c *awsread.Client, op string, in, out any) error 
 	h := http.Header{}
 	h.Set("Content-Type", "application/x-amz-json-1.1")
 	h.Set("X-Amz-Target", target+op)
-	return c.Do(ctx, http.MethodPost, "/", nil, body, h, out)
+	return c.Do(ctx, http.MethodPost, "/", "/ECS."+op, nil, body, h, out)
 }
 
 // pass is the state of one Sync.
@@ -137,6 +143,9 @@ type pass struct {
 	labelsUntil time.Time
 	// spent is set when the request budget ran out: nothing more is read.
 	spent bool
+	// labels is set when the registries setting names a registry: image labels
+	// are read from those only.
+	labels bool
 }
 
 // Sync reads every region once. It fails only when nothing could be read: a
@@ -167,7 +176,7 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 	}
 
 	p := &pass{in: in, out: &connector.Output{}, repos: map[string]bool{}, images: images,
-		seen: map[string]bool{}, gaps: map[string]bool{}, labelsUntil: time.Now().Add(labelsWithin)}
+		seen: map[string]bool{}, gaps: map[string]bool{}, labels: len(in.List(SettingRegistries)) > 0, labelsUntil: time.Now().Add(labelsWithin)}
 	if in.Run != nil {
 		for _, r := range in.Run.ReposWithAgents() {
 			p.repos[r] = true
@@ -250,6 +259,7 @@ func (p *pass) region(ctx context.Context, r *awsread.Client) error {
 	var clusters []string
 	next := ""
 	complete := false
+	tokens := map[string]bool{}
 	for range maxPages {
 		var page struct {
 			ClusterARNs []string `json:"clusterArns"`
@@ -270,6 +280,10 @@ func (p *pass) region(ctx context.Context, r *awsread.Client) error {
 			complete = true
 			break
 		}
+		if tokens[next] {
+			break // a token seen before: the listing would never end
+		}
+		tokens[next] = true
 	}
 	if complete {
 		p.out.Read++
@@ -283,6 +297,7 @@ func (p *pass) region(ctx context.Context, r *awsread.Client) error {
 		}
 		m := clusterARN.FindStringSubmatch(arn)
 		if m == nil {
+			p.out.AddGap(GapUnrecognisedResources, connector.CodePartial)
 			continue
 		}
 		account, cluster := m[2], m[3]
@@ -329,15 +344,20 @@ func (p *pass) task(ctx context.Context, r *awsread.Client, account, cluster str
 		for _, s := range def.Secrets {
 			signs.ProviderKey = signs.ProviderKey || workloads.ProviderKey(s.Name)
 		}
+		// Labels are read only from the registries the setting names. With
+		// none named nothing is read and nothing is unread: the gap is for an
+		// image outside the named registries, or a read that failed.
 		source := ""
-		if p.images.Allowed(ref) && time.Now().Before(p.labelsUntil) {
-			if s, err := p.images.SourceRepo(ctx, ref); err == nil {
-				source = s
+		if p.labels {
+			if p.images.Allowed(ref) && time.Now().Before(p.labelsUntil) {
+				if s, err := p.images.SourceRepo(ctx, ref); err == nil {
+					source = s
+				} else {
+					p.gaps[workloads.GapImageLabelsUnread] = true
+				}
 			} else {
 				p.gaps[workloads.GapImageLabelsUnread] = true
 			}
-		} else {
-			p.gaps[workloads.GapImageLabelsUnread] = true
 		}
 		signs.RepoWithAgents = source != "" && p.repos[source]
 		agent, confidence := signs.Agent()
@@ -362,6 +382,7 @@ func (p *pass) runningTasks(ctx context.Context, r *awsread.Client, cluster stri
 	var arns []string
 	next := ""
 	complete := false
+	tokens := map[string]bool{}
 	for range maxPages {
 		var page struct {
 			TaskARNs  []string `json:"taskArns"`
@@ -379,6 +400,10 @@ func (p *pass) runningTasks(ctx context.Context, r *awsread.Client, cluster stri
 			complete = true
 			break
 		}
+		if tokens[next] {
+			break // a token seen before: the listing would never end
+		}
+		tokens[next] = true
 	}
 	if complete {
 		p.out.Read++
@@ -410,7 +435,10 @@ func definition(ctx context.Context, r *awsread.Client, arn string, cache map[st
 		} `json:"taskDefinition"`
 	}
 	if err := call(ctx, r, "DescribeTaskDefinition", map[string]any{"taskDefinition": arn}, &out); err != nil {
-		if connector.IsStatus(err, http.StatusNotFound, http.StatusBadRequest) {
+		// Only a definition that is not there is gone. ECS answers a refused
+		// permission, throttling and an expired token with a 400 too: those
+		// are returned, and not cached, so the pass names the gap.
+		if connector.IsStatus(err, http.StatusNotFound) || connector.CodeOf(err) == "ClientException" {
 			cache[arn] = nil
 			return nil, nil
 		}

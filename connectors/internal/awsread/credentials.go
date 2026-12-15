@@ -3,11 +3,11 @@ package awsread
 import (
 	"context"
 	"errors"
-	"net/http"
 	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
@@ -162,7 +162,10 @@ func Credentials(ctx context.Context, a Auth) (aws.CredentialsProvider, error) {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, noCredential()
+		if stsFailureKind(err) == failRefused {
+			return nil, noCredential()
+		}
+		return nil, stsOutage(err, "check the credential")
 	}
 	return base.Credentials, nil
 }
@@ -175,12 +178,54 @@ func assumeFailure(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	var api smithy.APIError
-	var resp interface{ HTTPStatusCode() int }
-	if errors.As(err, &api) || errors.As(err, &resp) {
+	if stsFailureKind(err) == failRefused {
 		return connector.Problemf(connector.CodeCredentialRefused, "AWS refused to let the identity assume the role")
 	}
-	return connector.Problemf(connector.CodeUnreachable, "AWS could not be reached to assume the role")
+	return stsOutage(err, "assume the role")
+}
+
+// The ways an STS call fails.
+const (
+	// failRefused is an answer in the 4xx range: the credential, the role or
+	// the permission was refused.
+	failRefused = iota
+	// failProvider is an answer in the 5xx range.
+	failProvider
+	// failTransport is no answer: the network, a timeout or a bad certificate.
+	failTransport
+	// failThrottled is a 4xx answer whose AWS error code says it is throttling.
+	failThrottled
+)
+
+// stsFailureKind sorts an STS error by the status AWS answered with, and by
+// whether it answered at all.
+func stsFailureKind(err error) int {
+	var resp interface{ HTTPStatusCode() int }
+	if !errors.As(err, &resp) || resp.HTTPStatusCode() == 0 {
+		return failTransport
+	}
+	if resp.HTTPStatusCode() >= 500 {
+		return failProvider
+	}
+	var api smithy.APIError
+	if errors.As(err, &api) && throttled[api.ErrorCode()] {
+		return failThrottled
+	}
+	return failRefused
+}
+
+// stsOutage is the problem for an STS call that got no usable answer: nothing
+// answered (unreachable), AWS answered with a server error (provider_error), or
+// it is throttling (rate_limited).
+// It names neither the error nor its text.
+func stsOutage(err error, doing string) error {
+	if stsFailureKind(err) == failThrottled {
+		return connector.Problemf(connector.CodeRateLimited, "AWS is throttling the request to %s", doing)
+	}
+	if stsFailureKind(err) == failProvider {
+		return connector.Problemf(connector.CodeProviderError, "AWS answered with a server error when asked to %s", doing)
+	}
+	return connector.Problemf(connector.CodeUnreachable, "AWS could not be reached to %s", doing)
 }
 
 // usesCredentialProcess reports whether the chain would run a credential_process:
@@ -219,11 +264,13 @@ func usesCredentialProcess(cfg aws.Config, profileNamed bool) bool {
 	return false
 }
 
-// httpClient is the client the SDK sends with: it follows no redirect, since
-// every request is signed for the host it names, and it is bounded.
-func httpClient() *http.Client {
-	return &http.Client{
-		Timeout:       30 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
+// httpClient is the client the SDK sends with (STS and the default chain's
+// providers), bounded in time. It is the SDK's own buildable client, because
+// the SDK adds the AWS_CA_BUNDLE certificates to that type only, and refuses to
+// load its config when the variable is set and the client is another type. It
+// follows a 307 or 308 only (the method kept), and drops the session token
+// when the host changes, as Go drops the signature. The service calls go
+// through Client, which follows no redirect.
+func httpClient() *awshttp.BuildableClient {
+	return awshttp.NewBuildableClient().WithTimeout(30 * time.Second)
 }

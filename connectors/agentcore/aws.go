@@ -25,23 +25,26 @@ type region struct {
 	name string
 }
 
-// do sends one request with no body and decodes the answer into out.
-func (r *region) do(ctx context.Context, method, path string, query url.Values, out any) error {
-	return r.aws.Do(ctx, method, path, query, nil, nil, out)
+// do sends one request with no body and decodes the answer into out. template
+// is the path with its ids written {id}, for errors and the interaction log.
+func (r *region) do(ctx context.Context, method, path, template string, query url.Values, out any) error {
+	return r.aws.Do(ctx, method, path, template, query, nil, nil, out)
 }
 
 // pages calls a list operation until it has no next token, handing each page to
 // read, which returns the page's next token. It reports whether the listing was
-// read to its end.
-func (r *region) pages(ctx context.Context, method, path string, read func(page []byte) (string, error)) (bool, error) {
+// read to its end. A listing that gives a token it gave before would never end:
+// it is cut as the page cap cuts one (errMorePages).
+func (r *region) pages(ctx context.Context, method, path, template string, read func(page []byte) (string, error)) (bool, error) {
 	next := ""
+	tokens := map[string]bool{}
 	for range maxPages {
 		q := url.Values{"maxResults": {fmt.Sprint(pageSize)}}
 		if next != "" {
 			q.Set("nextToken", next)
 		}
 		var raw json.RawMessage
-		if err := r.do(ctx, method, path, q, &raw); err != nil {
+		if err := r.do(ctx, method, path, template, q, &raw); err != nil {
 			return false, err
 		}
 		token, err := read(raw)
@@ -51,6 +54,10 @@ func (r *region) pages(ctx context.Context, method, path string, read func(page 
 		if token == "" {
 			return true, nil
 		}
+		if tokens[token] {
+			return false, errMorePages
+		}
+		tokens[token] = true
 		next = token
 	}
 	return false, errMorePages

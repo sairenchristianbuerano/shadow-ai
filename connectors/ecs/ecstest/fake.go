@@ -42,6 +42,12 @@ type Fixture struct {
 	Regions                      map[string]Region
 	// PageSize is the items per list page; 0 means 1, so tests page.
 	PageSize int
+	// RefuseDefinitions makes DescribeTaskDefinition answer 400
+	// AccessDeniedException, as ECS does for a role without the permission.
+	RefuseDefinitions bool
+	// RepeatToken makes every list operation answer with the same nextToken
+	// forever.
+	RepeatToken bool
 }
 
 // Server is the fake.
@@ -149,6 +155,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"tasks": out, "failures": []any{}})
 	case "DescribeTaskDefinition":
+		if s.fixture.RefuseDefinitions {
+			awsError(w, http.StatusBadRequest, "AccessDeniedException", "not authorized")
+			return
+		}
 		def, ok := data.Definitions[in.TaskDefinition]
 		if !ok {
 			awsError(w, http.StatusBadRequest, "ClientException", "Unable to describe task definition.")
@@ -172,7 +182,9 @@ func (s *Server) page(w http.ResponseWriter, key string, items []string, token *
 	}
 	end := min(offset+s.fixture.PageSize, len(items))
 	out := map[string]any{key: items[offset:end]}
-	if end < len(items) {
+	if s.fixture.RepeatToken {
+		out["nextToken"] = "page-0"
+	} else if end < len(items) {
 		out["nextToken"] = "page-" + strconv.Itoa(end)
 	}
 	writeJSON(w, http.StatusOK, out)

@@ -57,6 +57,8 @@ type Fixture struct {
 	// Gone answers a Get of these ids with ResourceNotFoundException, as for a
 	// resource deleted between the list and the read.
 	Gone map[string]bool
+	// RepeatToken makes every list answer with the same nextToken forever.
+	RepeatToken bool
 }
 
 // Server is the fake.
@@ -214,7 +216,9 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request, key string, items 
 	}
 	end := min(offset+size, len(items))
 	body := map[string]any{key: items[offset:end]}
-	if end < len(items) {
+	if s.fixture.RepeatToken {
+		body["nextToken"] = "page-0"
+	} else if end < len(items) {
 		body["nextToken"] = "page-" + strconv.Itoa(end)
 	}
 	writeJSON(w, http.StatusOK, body)

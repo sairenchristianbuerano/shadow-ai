@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -46,13 +47,24 @@ type Client struct {
 // AWS named. A refused credential, a missing permission and throttling also
 // carry the matching *connector.Problem, so the pass reads as what AWS said
 // and not as its status alone (AWS answers a bad key with a 400 or a 403).
-func (c *Client) Do(ctx context.Context, method, path string, query url.Values, body []byte, header http.Header, out any) error {
+//
+// template names the operation in errors and in the interaction log: the path
+// with its ids written {id} (/runtimes/{id}/), or for a JSON 1.1 service its
+// target behind a slash (/ECS.ListClusters). It must be a plain path, which
+// the framework requires, or the log falls back to {} per segment.
+//
+// AWS throttles some services (ECS among them) with a 400 the framework does
+// not retry. Do retries such a refusal, up to maxThrottleRetries times, with a
+// backoff that doubles from throttleBackoff (or Retry-After, when AWS sends
+// it), kept within maxThrottleWait, and stops when ctx ends. After the last
+// try the refusal is returned, as rate_limited.
+func (c *Client) Do(ctx context.Context, method, path, template string, query url.Values, body []byte, header http.Header, out any) error {
 	u := *c.Base
 	u.Path = c.Base.Path + path
 	u.RawPath = ""
 	u.RawQuery = query.Encode()
 	target := u.String()
-	resp, err := c.HTTP.Do(ctx, func() (*connector.Request, error) {
+	build := func() (*connector.Request, error) {
 		creds, err := c.Creds.Retrieve(ctx)
 		if err != nil {
 			return nil, connector.Problemf(connector.CodeCredentialRefused, "AWS gave no credential to sign the request with")
@@ -83,10 +95,21 @@ func (c *Client) Do(ctx context.Context, method, path string, query url.Values, 
 		if err := signer.SignHTTP(ctx, creds, req, hex.EncodeToString(sum[:]), c.Service, c.Region, time.Now().UTC()); err != nil {
 			return nil, connector.Problemf(connector.CodeProviderError, "the request could not be signed")
 		}
-		return &connector.Request{Method: method, URL: target, API: c.API, Header: req.Header, JSON: body}, nil
-	})
-	if err != nil {
-		return refusal(resp, err)
+		return &connector.Request{Method: method, URL: target, Template: template, API: c.API, Header: req.Header, JSON: body}, nil
+	}
+	var resp *connector.Response
+	var err error
+	for retry := 0; ; retry++ {
+		resp, err = c.HTTP.Do(ctx, build)
+		if err == nil {
+			break
+		}
+		if retry >= maxThrottleRetries || !throttledRefusal(resp, err) {
+			return refusal(resp, err)
+		}
+		if sleepCtx(ctx, throttleWait(resp, retry)) != nil {
+			return refusal(resp, err)
+		}
 	}
 	if out != nil && len(resp.Body) > 0 {
 		return resp.JSON(out)
@@ -114,6 +137,54 @@ var (
 		"RequestLimitExceeded": true,
 	}
 )
+
+// maxThrottleRetries is how many times a throttled request is sent again.
+const maxThrottleRetries = 3
+
+// maxThrottleWait is the longest wait between two tries.
+const maxThrottleWait = 10 * time.Second
+
+// throttleBackoff is the first wait before a throttled request is sent again;
+// each later wait doubles it. A variable so a test can shorten it.
+var throttleBackoff = 500 * time.Millisecond
+
+// throttledRefusal reports whether err is a refusal AWS made because it is
+// throttling, which the framework has not already retried (it retries 429,
+// 502, 503 and 504 itself).
+func throttledRefusal(resp *connector.Response, err error) bool {
+	var ae *connector.APIError
+	if resp == nil || !errors.As(err, &ae) {
+		return false
+	}
+	switch ae.Status {
+	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return false
+	}
+	return throttled[errorType(resp)]
+}
+
+// throttleWait is how long to wait before retry number retry+1 (from 0).
+func throttleWait(resp *connector.Response, retry int) time.Duration {
+	wait := throttleBackoff << uint(retry)
+	if ra := strings.TrimSpace(resp.Header.Get("Retry-After")); ra != "" {
+		if secs, err := strconv.ParseInt(ra, 10, 64); err == nil && secs >= 0 {
+			wait = time.Duration(min(secs, int64(maxThrottleWait/time.Second))) * time.Second
+		}
+	}
+	return min(wait, maxThrottleWait)
+}
+
+// sleepCtx waits for d or until ctx ends, whichever is first.
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
 
 // refusal names AWS's error type on the refusal, and adds the problem it
 // means when it is one of the types above.

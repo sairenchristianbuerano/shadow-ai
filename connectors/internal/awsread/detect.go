@@ -67,7 +67,8 @@ func Probes() []connector.Probe {
 	}
 }
 
-// Detect reads local signals only and never calls AWS. A credential comes only
+// Detect reads local signals only and never calls AWS. It reads no credential
+// file: the files of Probes are the detection layer's. A credential comes only
 // from AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY (and AWS_SESSION_TOKEN).
 // The profile setting is AWS_PROFILE. The region is AWS_REGION,
 // AWS_DEFAULT_REGION, or the profile's region in the shared config file.
@@ -79,15 +80,9 @@ func Detect(env connector.Env) connector.Availability {
 		return strings.TrimSpace(v)
 	}
 	for _, p := range Probes() {
-		matched := false
-		switch p.Kind {
-		case connector.ProbeEnv:
-			matched = get(p.Name) != ""
-		case connector.ProbeFile:
-			_, err := env.ReadFile(expand(env, p.Name))
-			matched = err == nil
-		}
-		if matched {
+		// The file probes are the detection layer's: it checks them itself,
+		// so no credential file is read here only to learn that it exists.
+		if p.Kind == connector.ProbeEnv && get(p.Name) != "" {
 			av.Signals = append(av.Signals, p)
 		}
 	}

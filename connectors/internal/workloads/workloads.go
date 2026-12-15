@@ -41,8 +41,10 @@ const (
 	// GapUnsignedAgents: a workload that runs an agent but carries none of the
 	// signs is not seen. Always named.
 	GapUnsignedAgents = "agents-without-signs"
-	// GapImageLabelsUnread: an image's registry is not one the pass was told to
-	// read, so whether a repo built it is not known.
+	// GapImageLabelsUnread: the registries setting names registries, and an
+	// image's registry is not one of them (or its labels could not be read), so
+	// whether a repo built it is not known. Labels are read only from named
+	// registries: with none named, none are read and this gap is not raised.
 	GapImageLabelsUnread = "image-labels-unread"
 	// GapImagesWithoutDigest: a container runs an image with no digest to name it.
 	GapImagesWithoutDigest = "images-without-digest"

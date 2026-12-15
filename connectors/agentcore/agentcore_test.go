@@ -232,9 +232,8 @@ func TestSync_SignsEveryRequest(t *testing.T) {
 	}
 }
 
-// Each region named is read, once. A region that cannot be read after another
-// has been is a gap; one that cannot be read when nothing has been fails the
-// pass.
+// Each region named is read, once. A region that cannot be read is a gap, in
+// either order; when none can be read the pass fails.
 func TestSync_ReadsEveryRegionNamed(t *testing.T) {
 	f := act.Sample()
 	f.Regions["eu-west-1"] = act.Region{Gateways: []map[string]any{{
@@ -260,9 +259,37 @@ func TestSync_ReadsEveryRegionNamed(t *testing.T) {
 		t.Errorf("observations = %d, gaps = %v", len(out.Observations), out.Gaps)
 	}
 
-	_, err := agentcore.New().Sync(context.Background(), input(s2, keyCredential(), "eu-west-1", "us-east-1"))
+	// The region order does not matter: a refused first region still lets the
+	// next be read.
+	out = sync(t, input(s2, keyCredential(), "eu-west-1", "us-east-1"))
+	if len(out.Observations) != 3 || !hasGap(out, agentcore.GapRegionsUnreadable) {
+		t.Errorf("eu first: observations = %d, gaps = %v", len(out.Observations), out.Gaps)
+	}
+
+	// With nothing readable anywhere, the pass fails with the first error.
+	f.Refuse = map[string]bool{"eu-west-1": true, "us-east-1": true}
+	s3 := act.NewServer(f)
+	defer s3.Close()
+	_, err := agentcore.New().Sync(context.Background(), input(s3, keyCredential(), "eu-west-1", "us-east-1"))
 	if err == nil || connector.ProblemOf(err).Code != connector.CodeMissingPermission {
 		t.Errorf("nothing read: err = %v", err)
+	}
+}
+
+// A listing that keeps giving the same token ends as the page cap ends one: the
+// gap is named with limit_reached, and the pass goes on.
+func TestSync_ARepeatedTokenEndsTheListing(t *testing.T) {
+	f := act.Sample()
+	f.RepeatToken = true
+	s := act.NewServer(f)
+	defer s.Close()
+	out := sync(t, input(s, keyCredential()))
+	found := false
+	for _, g := range out.Gaps {
+		found = found || g.Name == agentcore.GapRuntimesUnreadable && g.Reason == connector.CodeLimitReached
+	}
+	if !found {
+		t.Errorf("gaps = %+v, want %s with %s", out.Gaps, agentcore.GapRuntimesUnreadable, connector.CodeLimitReached)
 	}
 }
 

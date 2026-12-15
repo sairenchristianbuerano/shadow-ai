@@ -141,7 +141,8 @@ func TestSync_ReportsTheRunningAgents(t *testing.T) {
 	if _, ok := all["service/web"]; ok {
 		t.Error("a task with no sign was reported")
 	}
-	if g := gapNames(got); !slices.Equal(g, []string{workloads.GapImageLabelsUnread, workloads.GapImagesWithoutDigest}) {
+	// No registry is named, so no label is read and none is unread.
+	if g := gapNames(got); !slices.Equal(g, []string{workloads.GapImagesWithoutDigest}) {
 		t.Errorf("gaps = %v", g)
 	}
 	if s.Calls["DescribeTaskDefinition"] != 3 {
@@ -416,4 +417,80 @@ func addWeb(f ecstest.Fixture, reg *registry) {
 		"containers": []map[string]any{{"name": "shop", "image": reg.host() + "/team/web:2", "imageDigest": reg.digest}},
 	})
 	region.Definitions[def] = map[string]any{"family": "shop", "containerDefinitions": []any{map[string]any{"name": "shop"}}}
+}
+
+// With a registry named, an image outside it is met: its labels are unread.
+func TestSync_AnImageOutsideTheNamedRegistriesIsAGap(t *testing.T) {
+	reg := newRegistry(t, map[string]string{})
+	defer reg.Close()
+	s := ecstest.NewServer(ecstest.Sample())
+	defer s.Close()
+	set := settings()
+	set["registries"] = "http://" + reg.host()
+	got := syncWith(t, s, set, nil)
+	if g := gapNames(got); !slices.Equal(g, []string{workloads.GapImageLabelsUnread, workloads.GapImagesWithoutDigest}) {
+		t.Errorf("gaps = %v", g)
+	}
+}
+
+// A role that may not describe task definitions loses the signs a definition
+// holds. The pass says so, and is not clean.
+func TestSync_RefusedDefinitionsAreAGap(t *testing.T) {
+	f := ecstest.Sample()
+	f.RefuseDefinitions = true
+	s := ecstest.NewServer(f)
+	defer s.Close()
+	got := syncWith(t, s, settings(), nil)
+	var reason string
+	for _, g := range got.Gaps {
+		if g.Name == ecs.GapClusters {
+			reason = g.Reason
+		}
+	}
+	if reason != connector.CodeMissingPermission {
+		t.Errorf("gaps = %+v, want %s with %s", got.Gaps, ecs.GapClusters, connector.CodeMissingPermission)
+	}
+	if len(got.Observations) != 0 {
+		t.Errorf("observations = %d, want none without definitions", len(got.Observations))
+	}
+	// The refusal is not cached as an empty definition: each task asks again.
+	if s.Calls["DescribeTaskDefinition"] < 3 {
+		t.Errorf("definitions asked = %d, want every one asked", s.Calls["DescribeTaskDefinition"])
+	}
+}
+
+func TestSync_AnUnrecognisedClusterIsAGap(t *testing.T) {
+	f := ecstest.Sample()
+	r := f.Regions[ecstest.SampleRegion]
+	r.Clusters["arn:aws:ecs:us-east-1:12:cluster/odd"] = nil
+	s := ecstest.NewServer(f)
+	defer s.Close()
+	got := syncWith(t, s, settings(), nil)
+	found := false
+	for _, g := range got.Gaps {
+		found = found || g.Name == ecs.GapUnrecognisedResources && g.Reason == connector.CodePartial
+	}
+	if !found || len(got.Observations) != 2 {
+		t.Errorf("gaps = %+v, observations = %d", got.Gaps, len(got.Observations))
+	}
+}
+
+// A server that returns the same nextToken forever ends the listing as the page
+// cap does: incomplete, with the limit_reached reason.
+func TestSync_ARepeatedTokenEndsTheListing(t *testing.T) {
+	f := ecstest.Sample()
+	f.RepeatToken = true
+	s := ecstest.NewServer(f)
+	defer s.Close()
+	got := syncWith(t, s, settings(), nil)
+	found := false
+	for _, g := range got.Gaps {
+		found = found || g.Name == ecs.GapRegions && g.Reason == connector.CodeLimitReached
+	}
+	if !found {
+		t.Errorf("gaps = %+v, want %s with %s", got.Gaps, ecs.GapRegions, connector.CodeLimitReached)
+	}
+	if n := s.Calls["ListClusters"]; n > 3 {
+		t.Errorf("ListClusters calls = %d, the repeat was not noticed", n)
+	}
 }

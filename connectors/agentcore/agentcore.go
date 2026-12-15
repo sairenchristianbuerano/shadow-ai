@@ -181,8 +181,9 @@ func (p *pass) add(o schema.Observation, dropped int) {
 	p.leftOut += dropped
 }
 
-// Sync reads every region once. A region that cannot be read once something has
-// been read is a gap; when nothing could be read the pass fails.
+// Sync reads every region once, whatever order they are named in. A region
+// that cannot be read is a gap; when nothing could be read in any region the
+// pass fails with the first error.
 func (*Connector) Sync(ctx context.Context, in connector.Input) (*connector.Output, error) {
 	regions, err := regionsOf(in)
 	if err != nil {
@@ -198,6 +199,7 @@ func (*Connector) Sync(ctx context.Context, in connector.Input) (*connector.Outp
 	}
 	override := in.Endpoint("agentcore", "")
 	p := &pass{out: &connector.Output{}, now: in.Now, gaps: map[string]string{}}
+	var firstErr error
 	for _, name := range regions {
 		endpoint := override
 		if endpoint == "" {
@@ -217,8 +219,8 @@ func (*Connector) Sync(ctx context.Context, in connector.Input) (*connector.Outp
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			if p.out.Read == 0 {
-				return nil, err
+			if firstErr == nil {
+				firstErr = err
 			}
 			p.gap(GapRegionsUnreadable, platform.GapReason(err))
 			if in.Log != nil {
@@ -229,6 +231,9 @@ func (*Connector) Sync(ctx context.Context, in connector.Input) (*connector.Outp
 		if in.Log != nil {
 			in.Log.Debug("read a region", "connector", ID, "observations", len(p.out.Observations)-before)
 		}
+	}
+	if firstErr != nil && p.out.Read == 0 {
+		return nil, firstErr
 	}
 	names := make([]string, 0, len(p.gaps))
 	for name := range p.gaps {
@@ -297,7 +302,7 @@ func (p *pass) complete(ok bool, err error, gapName string) error {
 // list them.
 func (r *region) runtimes(ctx context.Context, p *pass) (error, error) {
 	var runtimes []runtimeSummary
-	ok, err := r.pages(ctx, http.MethodPost, "/runtimes/", func(raw []byte) (string, error) {
+	ok, err := r.pages(ctx, http.MethodPost, "/runtimes/", "/runtimes/", func(raw []byte) (string, error) {
 		var page struct {
 			Items []runtimeSummary `json:"agentRuntimes"`
 			Next  string           `json:"nextToken"`
@@ -324,7 +329,7 @@ func (r *region) runtimes(ctx context.Context, p *pass) (error, error) {
 			continue
 		}
 		var d runtimeDetail
-		err := r.do(ctx, http.MethodGet, "/runtimes/"+rt.ID+"/", nil, &d)
+		err := r.do(ctx, http.MethodGet, "/runtimes/"+rt.ID+"/", "/runtimes/{id}/", nil, &d)
 		if gone(err) {
 			continue // deleted since the list
 		}
@@ -348,7 +353,7 @@ func (r *region) runtimes(ctx context.Context, p *pass) (error, error) {
 // list them.
 func (r *region) gateways(ctx context.Context, p *pass) (error, error) {
 	var gateways []gatewaySummary
-	ok, err := r.pages(ctx, http.MethodGet, "/gateways/", func(raw []byte) (string, error) {
+	ok, err := r.pages(ctx, http.MethodGet, "/gateways/", "/gateways/", func(raw []byte) (string, error) {
 		var page struct {
 			Items []gatewaySummary `json:"items"`
 			Next  string           `json:"nextToken"`
@@ -374,7 +379,7 @@ func (r *region) gateways(ctx context.Context, p *pass) (error, error) {
 			continue
 		}
 		var d gatewayDetail
-		err := r.do(ctx, http.MethodGet, "/gateways/"+gw.ID+"/", nil, &d)
+		err := r.do(ctx, http.MethodGet, "/gateways/"+gw.ID+"/", "/gateways/{id}/", nil, &d)
 		if gone(err) {
 			continue // deleted since the list
 		}
@@ -400,7 +405,7 @@ func (r *region) gateways(ctx context.Context, p *pass) (error, error) {
 // and a gap.
 func (r *region) targets(ctx context.Context, gatewayID string, p *pass) ([]string, []string, error) {
 	var summaries []targetSummary
-	ok, err := r.pages(ctx, http.MethodGet, "/gateways/"+gatewayID+"/targets/", func(raw []byte) (string, error) {
+	ok, err := r.pages(ctx, http.MethodGet, "/gateways/"+gatewayID+"/targets/", "/gateways/{id}/targets/", func(raw []byte) (string, error) {
 		var page struct {
 			Items []targetSummary `json:"items"`
 			Next  string          `json:"nextToken"`
@@ -424,7 +429,7 @@ func (r *region) targets(ctx context.Context, gatewayID string, p *pass) ([]stri
 			continue
 		}
 		var d targetDetail
-		err := r.do(ctx, http.MethodGet, "/gateways/"+gatewayID+"/targets/"+t.ID+"/", nil, &d)
+		err := r.do(ctx, http.MethodGet, "/gateways/"+gatewayID+"/targets/"+t.ID+"/", "/gateways/{id}/targets/{id}/", nil, &d)
 		switch {
 		case gone(err):
 			continue // deleted since the list

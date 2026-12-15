@@ -2,15 +2,24 @@ package awsread_test
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"io"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/credentials"
 
@@ -82,19 +91,34 @@ func TestCredentials_NoCredentialAnywhereIsNotConnected(t *testing.T) {
 func TestCredentials_CredentialProcessIsRefused(t *testing.T) {
 	paths := awsreadtest.Isolate(t)
 	marker := filepath.Join(t.TempDir(), "ran")
-	script := "touch " + filepath.ToSlash(marker)
+	t.Setenv("ACME_AWS_MARKER", marker)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The command is the test binary, re-run as a helper that leaves a marker
+	// file, so "it never ran" holds on every OS.
+	script := `"` + filepath.ToSlash(exe) + `" -test.run=^TestProcessMarkerHelper$`
 	cfg := "[default]\ncredential_process = " + script + "\nregion = us-east-1\n"
 	if err := os.WriteFile(paths.Config, []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	sts := awsreadtest.NewSTS(t)
-	_, err := awsread.Credentials(context.Background(), awsread.Auth{Region: "us-east-1", STSEndpoint: sts.URL})
+	_, err = awsread.Credentials(context.Background(), awsread.Auth{Region: "us-east-1", STSEndpoint: sts.URL})
 	wantCode(t, err, connector.CodeNotConnected)
 	if !strings.Contains(err.Error(), "aws configure export-credentials --format env") {
 		t.Errorf("the problem gives no hint: %v", err)
 	}
 	if _, statErr := os.Stat(marker); statErr == nil {
 		t.Fatal("the credential process ran")
+	}
+}
+
+// TestProcessMarkerHelper is what the credential process would run, if
+// anything ran it: it leaves a marker file. Outside that test it does nothing.
+func TestProcessMarkerHelper(t *testing.T) {
+	if marker := os.Getenv("ACME_AWS_MARKER"); marker != "" {
+		_ = os.WriteFile(marker, []byte("ran"), 0o600)
 	}
 }
 
@@ -201,11 +225,14 @@ func verifySigV4(t *testing.T, r *http.Request, body []byte, key, secret, servic
 
 func TestClient_SignsEveryTry(t *testing.T) {
 	var tries atomic.Int32
+	var mu sync.Mutex
 	var signatures []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		verifySigV4(t, r, body, envKey, envSecret, "bedrock-agentcore", "us-east-1")
+		mu.Lock()
 		signatures = append(signatures, r.Header.Get("Authorization"))
+		mu.Unlock()
 		if r.URL.Path != "/runtimes/list" || r.URL.Query().Get("maxResults") != "5" || string(body) != `{"a":1}` || r.Header.Get("Content-Type") != "application/json" {
 			t.Errorf("request = %s %s %q", r.Method, r.URL.String(), body)
 		}
@@ -223,13 +250,15 @@ func TestClient_SignsEveryTry(t *testing.T) {
 		Service: "bedrock-agentcore", Region: "us-east-1", API: "agentcore", Base: base,
 	}
 	var out struct{ OK bool }
-	err := c.Do(context.Background(), http.MethodPost, "/runtimes/list", url.Values{"maxResults": {"5"}}, []byte(`{"a":1}`), nil, &out)
+	err := c.Do(context.Background(), http.MethodPost, "/runtimes/list", "/runtimes/list", url.Values{"maxResults": {"5"}}, []byte(`{"a":1}`), nil, &out)
 	if err != nil || !out.OK {
 		t.Fatalf("Do = %v, %+v", err, out)
 	}
 	if tries.Load() != 2 {
 		t.Errorf("requests = %d, want 2", tries.Load())
 	}
+	mu.Lock()
+	defer mu.Unlock()
 	if len(signatures) == 2 && signatures[0] == "" {
 		t.Error("the first try was not signed")
 	}
@@ -253,7 +282,7 @@ func awsRefusal(t *testing.T, status int, kind string, header bool) error {
 	base, _ := url.Parse(srv.URL)
 	c := &awsread.Client{HTTP: connectortest.Client(), Creds: credentials.NewStaticCredentialsProvider(envKey, envSecret, ""),
 		Service: "ecs", Region: "us-east-1", API: "ecs", Base: base}
-	return c.Do(context.Background(), http.MethodPost, "/", nil, []byte(`{}`), nil, nil)
+	return c.Do(context.Background(), http.MethodPost, "/", "/ECS.ListClusters", nil, []byte(`{}`), nil, nil)
 }
 
 func TestClient_RefusalIsAnAPIError(t *testing.T) {
@@ -377,5 +406,125 @@ func TestSpec_FieldsCheck(t *testing.T) {
 	if err := connector.CheckInfo(connector.Info{ID: "x-aws", Name: "X", Roles: []connector.Role{connector.RoleFound}, Category: connector.CategoryCloud,
 		Mode: connector.ModeSnapshot, Spec: spec, Probes: awsread.Probes()}); err != nil {
 		t.Errorf("CheckInfo: %v", err)
+	}
+}
+
+// throttleServer answers the first failures requests with a 400 JSON 1.1
+// ThrottlingException and then with {"ok":true}. It counts the requests and
+// verifies every signature.
+func throttleServer(t *testing.T, failures int32, tries *atomic.Int32) *awsread.Client {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		verifySigV4(t, r, body, envKey, envSecret, "ecs", "us-east-1")
+		if tries.Add(1) <= failures {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"__type":"com.amazonaws.ecs#ThrottlingException","message":"slow down"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	t.Cleanup(srv.Close)
+	base, _ := url.Parse(srv.URL)
+	return &awsread.Client{HTTP: connectortest.Client(), Creds: credentials.NewStaticCredentialsProvider(envKey, envSecret, ""),
+		Service: "ecs", Region: "us-east-1", API: "ecs", Base: base}
+}
+
+func TestClient_RetriesAThrottled400(t *testing.T) {
+	defer awsread.SetThrottleBackoff(time.Millisecond)()
+	var tries atomic.Int32
+	c := throttleServer(t, 2, &tries)
+	var out struct{ OK bool }
+	if err := c.Do(context.Background(), http.MethodPost, "/", "/ECS.ListClusters", nil, []byte(`{}`), nil, &out); err != nil || !out.OK {
+		t.Fatalf("Do = %v, %+v", err, out)
+	}
+	if tries.Load() != 3 {
+		t.Errorf("requests = %d, want 3", tries.Load())
+	}
+}
+
+func TestClient_GivesUpOnAThrottleThatStays(t *testing.T) {
+	defer awsread.SetThrottleBackoff(time.Millisecond)()
+	var tries atomic.Int32
+	c := throttleServer(t, 1000, &tries)
+	err := c.Do(context.Background(), http.MethodPost, "/", "/ECS.ListClusters", nil, []byte(`{}`), nil, nil)
+	if p := connector.ProblemOf(err); p == nil || p.Code != connector.CodeRateLimited {
+		t.Fatalf("error = %v, want rate_limited", err)
+	}
+	if tries.Load() != 4 {
+		t.Errorf("requests = %d, want 1 and 3 retries", tries.Load())
+	}
+	if !strings.Contains(err.Error(), "ECS.ListClusters") {
+		t.Errorf("the error does not name the operation: %v", err)
+	}
+}
+
+func TestClient_ThrottleRetryStopsWhenTheContextEnds(t *testing.T) {
+	defer awsread.SetThrottleBackoff(time.Hour)()
+	var tries atomic.Int32
+	c := throttleServer(t, 1000, &tries)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	err := c.Do(ctx, http.MethodPost, "/", "/ECS.ListClusters", nil, []byte(`{}`), nil, nil)
+	if p := connector.ProblemOf(err); p == nil || p.Code != connector.CodeRateLimited {
+		t.Fatalf("error = %v, want rate_limited", err)
+	}
+	if tries.Load() != 1 {
+		t.Errorf("requests = %d, want 1", tries.Load())
+	}
+}
+
+// A transport failure of STS is unreachable, and a 5xx is provider_error, not
+// a refused credential.
+func TestCredentials_STSOutagesAreNotRefusals(t *testing.T) {
+	awsreadtest.Isolate(t)
+	t.Setenv("AWS_ACCESS_KEY_ID", envKey)
+	t.Setenv("AWS_SECRET_ACCESS_KEY", envSecret)
+
+	gone := httptest.NewServer(http.NotFoundHandler())
+	dead := gone.URL
+	gone.Close()
+	_, err := awsread.Credentials(context.Background(), awsread.Auth{Region: "us-east-1", STSEndpoint: dead})
+	wantCode(t, err, connector.CodeUnreachable)
+
+	sts := awsreadtest.NewSTS(t)
+	sts.Refuse(http.StatusInternalServerError)
+	_, err = awsread.Credentials(context.Background(), awsread.Auth{Region: "us-east-1", STSEndpoint: sts.URL})
+	wantCode(t, err, connector.CodeProviderError)
+
+	_, err = awsread.Credentials(context.Background(), awsread.Auth{
+		Region: "us-east-1", STSEndpoint: sts.URL, RoleARN: "arn:aws:iam::111122223333:role/reader",
+		AccessKeyID: envKey, SecretAccessKey: envSecret,
+	})
+	wantCode(t, err, connector.CodeProviderError)
+}
+
+// With AWS_CA_BUNDLE set, the SDK's config still loads (it adds the
+// certificates to its own client type only).
+func TestCredentials_CABundleLoads(t *testing.T) {
+	awsreadtest.Isolate(t)
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "corp.test CA"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pemPath := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(pemPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AWS_CA_BUNDLE", pemPath)
+	t.Setenv("AWS_ACCESS_KEY_ID", envKey)
+	t.Setenv("AWS_SECRET_ACCESS_KEY", envSecret)
+	sts := awsreadtest.NewSTS(t)
+	if _, err := awsread.Credentials(context.Background(), awsread.Auth{Region: "us-east-1", STSEndpoint: sts.URL}); err != nil {
+		t.Fatalf("Credentials with AWS_CA_BUNDLE: %v", err)
 	}
 }
