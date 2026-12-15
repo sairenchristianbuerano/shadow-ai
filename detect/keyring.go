@@ -158,7 +158,8 @@ func (k *osKeyring) Available() (bool, string) {
 	if up, why := k.bus(); !up {
 		return false, why
 	}
-	_, err := k.call(func() (string, error) { return getFn(Service, availAccount) })
+	get := getFn // read here, so a call left running never reads the variable
+	_, err := k.call(func() (string, error) { return get(Service, availAccount) })
 	switch {
 	case err == nil, errors.Is(err, keyring.ErrNotFound):
 		return true, ""
@@ -170,7 +171,8 @@ func (k *osKeyring) Available() (bool, string) {
 }
 
 func (k *osKeyring) Get(id string) (Item, error) {
-	val, err := k.call(func() (string, error) { return getFn(Service, id) })
+	get := getFn
+	val, err := k.call(func() (string, error) { return get(Service, id) })
 	if err != nil {
 		return Item{}, mapErr(err)
 	}
@@ -182,12 +184,14 @@ func (k *osKeyring) Set(id string, item Item) error {
 	if err != nil {
 		return err
 	}
-	_, err = k.call(func() (string, error) { return "", setFn(Service, id, string(b)) })
+	set := setFn
+	_, err = k.call(func() (string, error) { return "", set(Service, id, string(b)) })
 	return mapErr(err)
 }
 
 func (k *osKeyring) Delete(id string) error {
-	_, err := k.call(func() (string, error) { return "", deleteFn(Service, id) })
+	del := deleteFn
+	_, err := k.call(func() (string, error) { return "", del(Service, id) })
 	return mapErr(err)
 }
 
