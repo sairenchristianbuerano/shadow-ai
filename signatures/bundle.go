@@ -496,6 +496,16 @@ func normName(field, s string) string {
 	return strings.ToLower(strings.TrimSpace(s))
 }
 
+// packageKey is how a package name is compared within its ecosystem: a Go
+// module path as written, since case is part of it; the others without
+// regard to case, and PyPI names after PEP 503.
+func packageKey(ecosystem, name string) string {
+	if ecosystem == "go" {
+		return strings.TrimSpace(name)
+	}
+	return normName(ecosystem, name)
+}
+
 func normPersonName(s string) string {
 	return spaceRuns.ReplaceAllString(strings.ToLower(strings.TrimSpace(s)), " ")
 }
@@ -843,10 +853,7 @@ func (b *Bundle) validateFrameworks() error {
 				if sys == "maven" && strings.Count(name, ":") != 1 {
 					return perr(l, "a maven name must hold exactly one :")
 				}
-				key := name
-				if sys != "go" {
-					key = normName(sys, name)
-				}
+				key := packageKey(sys, name)
 				if b.packages[sys] == nil {
 					b.packages[sys] = map[string]*Framework{}
 				}
