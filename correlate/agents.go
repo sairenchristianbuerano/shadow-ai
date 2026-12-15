@@ -217,7 +217,17 @@ func joinAgents(inputs []Input, keys []inputKeys, deviceOf []int, b *signatures.
 		}
 		nodes[n] = append(nodes[n], i)
 	}
-	cmp := func(a, c string) int { return agentRank(a) - agentRank(c) }
+	// Rank every key once: parsing a key inside the sort's comparisons
+	// would repeat it many times over.
+	rank := map[string]int{}
+	for _, ks := range keysOf {
+		for _, k := range ks {
+			if _, ok := rank[k]; !ok {
+				rank[k] = agentRank(k)
+			}
+		}
+	}
+	cmp := func(a, c string) int { return rank[a] - rank[c] }
 	jr := guardedJoin(keysOf, cmp, agentScopes, b.KeyCap())
 	out := agentJoin{gaps: jr.gaps, refused: jr.refused}
 
@@ -255,36 +265,40 @@ func joinAgents(inputs []Input, keys []inputKeys, deviceOf []int, b *signatures.
 	// An agent with no merge key supports the one record that holds one of
 	// its weak keys, on its machine when it has one. A device name says
 	// nothing of which agent it is, so it does not count.
-	type profile struct {
-		weak    map[string]bool
-		devices map[int]bool
-	}
-	profiles := make([]profile, len(out.buildings))
+	// weakIdx lists the records that hold a weak key, and onDevice those that
+	// have a member on a machine.
+	weakIdx := map[string][]int{}
+	onDevice := make([]map[int]bool, len(out.buildings))
 	for bi, bd := range out.buildings {
-		p := profile{weak: map[string]bool{}, devices: map[int]bool{}}
+		onDevice[bi] = map[int]bool{}
+		seen := map[string]bool{}
 		for _, m := range bd.members {
 			for _, w := range keys[m].weak {
-				p.weak[w] = true
+				if !seen[w] && !isKeyOf(w, schema.KeyDeviceName) {
+					seen[w] = true
+					weakIdx[w] = append(weakIdx[w], bi)
+				}
 			}
-			p.devices[deviceOf[m]] = true
+			onDevice[bi][deviceOf[m]] = true
 		}
-		profiles[bi] = p
 	}
 	for i, in := range inputs {
 		if in.Observation.Kind != schema.KindAgent || len(keys[i].merge) > 0 {
 			continue
 		}
-		var cands []int
-		for bi, p := range profiles {
-			if deviceOf[i] >= 0 && !p.devices[deviceOf[i]] {
-				continue
-			}
-			if slices.ContainsFunc(keys[i].weak, func(w string) bool { return p.weak[w] && !isKeyOf(w, schema.KeyDeviceName) }) {
-				cands = append(cands, bi)
+		cands := map[int]bool{}
+		for _, w := range keys[i].weak {
+			for _, bi := range weakIdx[w] {
+				if deviceOf[i] >= 0 && !onDevice[bi][deviceOf[i]] {
+					continue
+				}
+				cands[bi] = true
 			}
 		}
 		if len(cands) == 1 {
-			out.buildings[cands[0]].members = append(out.buildings[cands[0]].members, i)
+			for bi := range cands {
+				out.buildings[bi].members = append(out.buildings[bi].members, i)
+			}
 		} else {
 			out.unlisted = append(out.unlisted, i)
 		}
@@ -293,10 +307,12 @@ func joinAgents(inputs []Input, keys []inputKeys, deviceOf []int, b *signatures.
 		slices.Sort(bd.members)
 	}
 	slices.Sort(out.unlisted)
+	primary := make(map[*building]string, len(out.buildings))
+	for _, bd := range out.buildings {
+		primary[bd], _ = schema.PrimaryKey(bd.own)
+	}
 	slices.SortFunc(out.buildings, func(a, c *building) int {
-		pa, _ := schema.PrimaryKey(a.own)
-		pc, _ := schema.PrimaryKey(c.own)
-		return strings.Compare(pa, pc)
+		return strings.Compare(primary[a], primary[c])
 	})
 	return out
 }

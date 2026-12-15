@@ -46,7 +46,7 @@ func TestAddingSourceKeepsIDs(t *testing.T) {
 	for _, r := range second.Agents {
 		if r.ID == first.Agents[0].ID {
 			found = true
-			if !r.FirstSeen.Equal(testAt) && !r.FirstSeen.Equal(first.Agents[0].FirstSeen) {
+			if !r.FirstSeen.Equal(first.Agents[0].FirstSeen) {
 				t.Errorf("first seen moved: %v", r.FirstSeen)
 			}
 		}

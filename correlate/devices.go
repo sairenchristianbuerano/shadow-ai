@@ -12,7 +12,9 @@ import (
 	"github.com/trustabl/shadow-ai/state"
 )
 
-// device is one machine, found from the inputs that see it.
+// device is one machine, found from the inputs that see it. The id of a weak
+// device is built from its source, name and keys and is not kept by state: it
+// changes when its source starts sending a key.
 type device struct {
 	ID      string
 	Aliases []string
@@ -123,7 +125,8 @@ func deviceScopes(k string) []scopeValue {
 	return nil
 }
 
-// resolveDevices finds the machine of every input. deviceOf[i] indexes
+// resolveDevices finds the machine of every input. State holds the ids of
+// strong devices after this call, whatever happens later in a run. deviceOf[i] indexes
 // devices, or is -1 when input i is not machine-side. devices are sorted by
 // ID. gaps is a sorted set.
 func resolveDevices(inputs []Input, b *signatures.Bundle, st *state.State, at time.Time) (deviceOf []int, devices []device, gaps []string, err error) {
@@ -220,11 +223,34 @@ func resolveDevices(inputs []Input, b *signatures.Bundle, st *state.State, at ti
 		compDevice[ci] = len(devices)
 		devices = append(devices, device{ID: idents[i].ID, Aliases: idents[i].Aliases})
 	}
+	// A unit with no strong key at all joins the strong device of its own
+	// source and name when exactly one has such a unit.
+	type sourceName struct{ connector, name string }
+	strongOf := map[sourceName][]int{}
+	for ci, c := range comps {
+		if !c.strong {
+			continue
+		}
+		seen := map[sourceName]bool{}
+		for _, m := range jr.comps[ci] {
+			sn := sourceName{units[m].connector, units[m].name}
+			if units[m].name != "" && !seen[sn] {
+				seen[sn] = true
+				strongOf[sn] = append(strongOf[sn], ci)
+			}
+		}
+	}
 	for ci, c := range comps {
 		if c.strong {
 			continue
 		}
 		u := units[jr.comps[ci][0]]
+		if len(u.keys) == 0 {
+			if cands := strongOf[sourceName{u.connector, u.name}]; len(cands) == 1 {
+				compDevice[ci] = compDevice[cands[0]]
+				continue
+			}
+		}
 		compDevice[ci] = len(devices)
 		devices = append(devices, device{
 			ID:   schema.DeviceID("weak|" + u.connector + "|" + u.name + "|" + strings.Join(u.keys, ",")),

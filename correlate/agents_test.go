@@ -295,3 +295,63 @@ func TestAgentKeyCapCountsThings(t *testing.T) {
 		t.Fatalf("a key shared by 21 agents must be refused: agents %d gaps %v", len(res.Agents), res.NotCovered)
 	}
 }
+
+func TestAgentKeyCapBoundary(t *testing.T) {
+	build := func(count int) Result {
+		var inputs []Input
+		for n := range count {
+			inputs = append(inputs, edit(agentOn("cloud", "x", fmt.Sprintf("platform:copilot-studio:a%02d", n), "resource:bedrock:shared-endpoint"), func(o *schema.Observation) {
+				o.Source = "cluster:prod-1"
+				o.Layer = 3
+			}))
+		}
+		return run(t, inputs)
+	}
+	at := build(20)
+	if len(at.Agents) != 1 || len(at.NotCovered) != 0 {
+		t.Errorf("20 agents sharing a key must merge: agents %d gaps %v", len(at.Agents), at.NotCovered)
+	}
+	over := build(21)
+	if len(over.Agents) != 21 || !slices.Contains(over.NotCovered, schema.GapKeyConflict(schema.KeyResource)) {
+		t.Errorf("21 agents sharing a key must be refused: agents %d gaps %v", len(over.Agents), over.NotCovered)
+	}
+}
+
+func TestRefusedKeyLeavesAgentUnlistedWithGap(t *testing.T) {
+	// 22 agents each hold every platform key but one: each key has 21
+	// holders, so every key is refused and no agent has a key left.
+	const n = 22
+	var inputs []Input
+	for a := range n {
+		var keys []string
+		for k := range n {
+			if k != a {
+				keys = append(keys, fmt.Sprintf("platform:copilot-studio:p%02d", k))
+			}
+		}
+		inputs = append(inputs, agentOn("cloud", "x", keys...))
+	}
+	res := run(t, inputs)
+	if len(res.Agents) != 0 || len(res.Unlisted) != n {
+		t.Fatalf("agents %d unlisted %d", len(res.Agents), len(res.Unlisted))
+	}
+	if !slices.Contains(res.NotCovered, schema.GapKeyConflict(schema.KeyPlatform)) {
+		t.Errorf("gaps %v", res.NotCovered)
+	}
+}
+
+func TestKeySharedByManyIsRefusedQuickly(t *testing.T) {
+	var inputs []Input
+	for n := range 5000 {
+		inputs = append(inputs, agentOn("cloud", "x", "platform:copilot-studio:shared", fmt.Sprintf("resource:acme:wf-%d", n)))
+	}
+	res := run(t, inputs)
+	if len(res.Agents) != 5000 || !slices.Contains(res.NotCovered, schema.GapKeyConflict(schema.KeyPlatform)) {
+		t.Fatalf("agents %d gaps %v", len(res.Agents), res.NotCovered)
+	}
+	for _, r := range res.Agents {
+		if slices.Contains(r.Keys, "platform:copilot-studio:shared") {
+			t.Fatalf("the refused key is on %s", r.ID)
+		}
+	}
+}

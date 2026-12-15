@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/trustabl/shadow-ai/schema"
@@ -317,5 +318,43 @@ func TestFillCaps(t *testing.T) {
 	got = parseFilled(t, []Record{r}).Agents[0]
 	if len(got.Keys) != 1000 || !slices.Contains(got.Keys, r.PrimaryKey) {
 		t.Errorf("kept %d keys, primary kept %v", len(got.Keys), slices.Contains(got.Keys, r.PrimaryKey))
+	}
+}
+
+func TestPersonIsNotACodeLink(t *testing.T) {
+	code := codeRow("dana@corp.test")
+	install := edit(installOn("endpoint", "dev-0142", "claude-code", serialKey("C02ABC123XYZ")), func(o *schema.Observation) {
+		o.Person = "dana@corp.test"
+	})
+	lead := edit(agentOn("mail", "x", "repo:github.com/acme/other"), func(o *schema.Observation) {
+		o.Kind = schema.KindLead
+		o.Person = "dana@corp.test"
+		o.Name, o.AgentType, o.Layer = "", "", 0
+	})
+	res := run(t, []Input{code, install, lead})
+	if len(res.Agents) != 2 {
+		t.Fatalf("%+v", res.Agents)
+	}
+	for _, r := range res.Agents {
+		if strings.HasPrefix(r.PrimaryKey, "repo:") {
+			continue
+		}
+		if r.Repo != "" {
+			t.Errorf("a shared person lent the repo %q", r.Repo)
+		}
+		if r.Owner != nil && r.Owner.Via != "home_account" {
+			t.Errorf("owner %+v is not the install's own", r.Owner)
+		}
+	}
+}
+
+func TestOwnerLookedOnlyReadsUnowned(t *testing.T) {
+	in := installOn("endpoint", "dev-0142", "claude-code", serialKey("C02ABC123XYZ"))
+	in.OwnerLooked = true
+	res := run(t, []Input{in})
+	var a schema.Agent
+	res.Agents[0].Fill(&a)
+	if !a.Unowned || a.Owner != nil || slices.Contains(a.NotChecked, "owner") {
+		t.Errorf("%+v", a)
 	}
 }

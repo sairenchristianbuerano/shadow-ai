@@ -12,7 +12,8 @@ import (
 
 // Run turns the inputs of one run into one record per agent instance. It
 // resolves devices first, then joins the inputs by their agent keys, then
-// asks the state for the id of every record.
+// asks the state for the id of every record. After an error the state may
+// already hold this run's device ids, so the caller discards it.
 func Run(inputs []Input, opts Options) (Result, error) {
 	if err := check(inputs, opts); err != nil {
 		return Result{}, err

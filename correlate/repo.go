@@ -33,20 +33,39 @@ func repoNamed(keys []string) []string {
 	return out
 }
 
+// isCodeLink reports whether a shared key of this form ties a record to the
+// code that built it. A person, a credential, a grant or a named repo does
+// not: they stay in the links of a run but never lend a repo or an owner.
+func isCodeLink(key string) bool {
+	form, ok := schema.ParseKey(key)
+	if !ok {
+		return false
+	}
+	switch form {
+	case schema.KeyImage, schema.KeyOAuthClient, schema.KeyResource, schema.KeyARN,
+		schema.KeyPlatform, schema.KeyEntraObject, schema.KeyEntraApp:
+		return true
+	}
+	return false
+}
+
 // settleOwners gives every record its owner, owner check and repo. Code has
 // its own; a record that is not code also learns the repo of the code it is
-// linked to, and borrows its owner when it has none.
+// linked to, and borrows its owner when it has none. A record is linked to
+// code when they share a key of a code link form (see isCodeLink) or when
+// one of its members names the code's repo.
 func settleOwners(bs []*building, inputs []Input, keys []inputKeys, deviceOf []int, devices []device, refused map[string]bool) {
-	held := make([]map[string]bool, len(bs))
-	heldList := make([][]string, len(bs))
-	code := make([]string, len(bs)) // the repo of a code record, else ""
+	linkKeys := make([][]string, len(bs)) // held keys of a code link form
+	code := make([]string, len(bs))       // the repo of a code record, else ""
 	winner := make([]*ownerClaim, len(bs))
 	checked := make([]bool, len(bs))
+	codeByKey := map[string][]int{}  // code link key -> code records holding it
+	codeByRepo := map[string][]int{} // repo -> code records of it
 	for i, bd := range bs {
-		held[i] = map[string]bool{}
-		heldList[i] = bd.held(keys, refused)
-		for _, k := range heldList[i] {
-			held[i][k] = true
+		for _, k := range bd.held(keys, refused) {
+			if isCodeLink(k) {
+				linkKeys[i] = append(linkKeys[i], k)
+			}
 		}
 		for _, k := range bd.own {
 			if !isKeyOf(k, schema.KeyRepo) {
@@ -66,11 +85,22 @@ func settleOwners(bs []*building, inputs []Input, keys []inputKeys, deviceOf []i
 			}
 		}
 		bd.rec.Repo = code[i]
+		if code[i] != "" {
+			codeByRepo[code[i]] = append(codeByRepo[code[i]], i)
+			for _, k := range linkKeys[i] {
+				codeByKey[k] = append(codeByKey[k], i)
+			}
+		}
 	}
-	var leads []int
+	leadsByKey := map[string][]int{} // code link key -> leads holding it
 	for i, in := range inputs {
-		if in.Observation.Kind == schema.KindLead {
-			leads = append(leads, i)
+		if in.Observation.Kind != schema.KindLead {
+			continue
+		}
+		for _, k := range keys[i].link {
+			if isCodeLink(k) {
+				leadsByKey[k] = append(leadsByKey[k], i)
+			}
 		}
 	}
 	// Decide every record from the code's own owner, never from one that was
@@ -86,16 +116,20 @@ func settleOwners(bs []*building, inputs []Input, keys []inputKeys, deviceOf []i
 			named = append(named, repoNamed(keys[m].link)...)
 		}
 		repos := slices.Clone(named)
+		linkedTo := map[int]bool{}
+		for _, k := range linkKeys[i] {
+			for _, j := range codeByKey[k] {
+				linkedTo[j] = true
+			}
+		}
+		for _, r := range named {
+			for _, j := range codeByRepo[r] {
+				linkedTo[j] = true
+			}
+		}
 		var linked []ownerClaim
-		for j, c := range code {
-			if c == "" {
-				continue
-			}
-			shares := slices.ContainsFunc(heldList[j], func(k string) bool { return held[i][k] })
-			if !shares && !slices.Contains(named, c) {
-				continue
-			}
-			repos = append(repos, c)
+		for j := range linkedTo {
+			repos = append(repos, code[j])
 			if ownWinner[j] != nil {
 				linked = append(linked, *ownWinner[j])
 			}
@@ -103,10 +137,14 @@ func settleOwners(bs []*building, inputs []Input, keys []inputKeys, deviceOf []i
 				checked[i] = true
 			}
 		}
-		for _, l := range leads {
-			if slices.ContainsFunc(keys[l].link, func(k string) bool { return held[i][k] }) {
-				repos = append(repos, repoNamed(keys[l].link)...)
+		leads := map[int]bool{}
+		for _, k := range linkKeys[i] {
+			for _, l := range leadsByKey[k] {
+				leads[l] = true
 			}
+		}
+		for l := range leads {
+			repos = append(repos, repoNamed(keys[l].link)...)
 		}
 		if len(repos) > 0 {
 			bd.rec.Repo = slices.Min(repos)

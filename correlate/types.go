@@ -16,7 +16,7 @@ type Claim struct{ Via, Person, Account string }
 // Input is one observation with what its source says about its owner.
 type Input struct {
 	Observation schema.Observation
-	Owner       Claim // zero: none given
+	Owner       Claim // zero: none given; only agent, principal, grant, control and part inputs are read, a device's owner comes from its owner attribute
 	OwnerLooked bool  // a source that can see an owner read this in full
 }
 
@@ -49,5 +49,9 @@ type Result struct {
 	Agents     []Record // sorted by ID
 	Links      []Link   // sorted by Key
 	NotCovered []string // sorted set of key_conflict gaps
-	Unlisted   []int    // kind-agent inputs in no record, ascending
+	// Unlisted holds the kind-agent inputs in no record: found agents with
+	// no key that can name a record (weak keys only, or every merge key
+	// refused). Callers must show them and never drop them; a refused key
+	// also adds its key_conflict gap to NotCovered.
+	Unlisted []int // ascending
 }

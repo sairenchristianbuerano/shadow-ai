@@ -42,8 +42,38 @@ func richInputs() []Input {
 	}
 }
 
+// ownedInputs holds a device with an owner, code and its runtime, a lead,
+// explicit claims and an input a source looked at in full.
+func ownedInputs() []Input {
+	serial, serial2 := serialKey("C02ABC123XYZ"), serialKey("C02DEF456UVW")
+	img := "image:sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	code := withClaim(codeRow("dana@corp.test", img), Claim{Via: "codeowners", Person: "dana@corp.test"})
+	lead := edit(agentOn("mail", "x", img, "repo:github.com/acme/agents"), func(o *schema.Observation) {
+		o.Kind = schema.KindLead
+		o.Person = "lee@corp.test"
+		o.Name, o.AgentType, o.Layer = "", "", 0
+	})
+	looked := installOn("fleet", "dev-0152", "claude-desktop", serialKey("C02GHI789RST"))
+	looked.OwnerLooked = true
+	return []Input{
+		deviceObs("jamf", "dev-0150", "dana@corp.test", serial),
+		installOn("endpoint", "dev-0150", "claude-code", serial),
+		withClaim(installOn("endpoint", "dev-0151", "claude-code", serial2), Claim{Via: "home_account", Account: "lee"}),
+		withClaim(installOn("fleet", "dev-0151", "claude-desktop", serial2), Claim{Via: "person_domain", Person: "lee@corp.test"}),
+		code,
+		workload(img, "resource:acme:wf-9"),
+		lead,
+		looked,
+	}
+}
+
 func TestOrderIndependent(t *testing.T) {
-	base := richInputs()
+	for name, base := range map[string][]Input{"rich": richInputs(), "owned": ownedInputs()} {
+		t.Run(name, func(t *testing.T) { checkOrderIndependent(t, base) })
+	}
+}
+
+func checkOrderIndependent(t *testing.T, base []Input) {
 	view := func(inputs []Input) []byte {
 		res := run(t, inputs)
 		ids := func(members []int) []string {

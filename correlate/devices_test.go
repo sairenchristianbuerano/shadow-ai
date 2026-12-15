@@ -135,3 +135,28 @@ func TestJoinOrderIndependent(t *testing.T) {
 		}
 	}
 }
+
+func TestKeylessRowJoinsItsSourcesDevice(t *testing.T) {
+	s := serialKey("C02ABC123XYZ")
+	of, devs, _ := resolve(t, []Input{agentOn("endpoint", "dev-0142", s), agentOn("endpoint", "dev-0142")})
+	if len(devs) != 1 || of[0] != of[1] || devs[0].Weak {
+		t.Fatalf("a keyless row must join its source's device: %v %+v", of, devs)
+	}
+	// Two strong devices of one source and name: no way to choose, so weak.
+	_, devs, _ = resolve(t, []Input{
+		agentOn("endpoint", "dev-0142", s),
+		agentOn("endpoint", "dev-0142", serialKey("C02DEF456UVW")),
+		agentOn("endpoint", "dev-0142"),
+	})
+	if len(devs) != 3 {
+		t.Errorf("an ambiguous keyless row must stay weak: %+v", devs)
+	}
+	// One install seen twice by one source, once without a key: one record.
+	res := run(t, []Input{
+		installOn("endpoint", "dev-0142", "claude-code", s),
+		installOn("endpoint", "dev-0142", "claude-code"),
+	})
+	if len(res.Agents) != 1 {
+		t.Errorf("want one record: %+v", res.Agents)
+	}
+}

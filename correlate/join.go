@@ -43,18 +43,13 @@ func guardedJoin(keysOf [][]string, cmp func(a, b string) int, scopesOf func(key
 		return i
 	}
 
-	// members lists the nodes of each component by its root, so a check
-	// reads only the components it is about.
-	members := make(map[int][]int, n)
-	for i := 0; i < n; i++ {
-		members[i] = []int{i}
-	}
+	// Keys of a node are a set. holders lists the nodes that hold a key.
 	holders := map[string][]int{}
-	for i, keys := range keysOf {
-		for _, k := range keys {
-			if !slices.Contains(holders[k], i) {
-				holders[k] = append(holders[k], i)
-			}
+	keys := make([][]string, n)
+	for i, ks := range keysOf {
+		keys[i] = slices.Compact(slices.Sorted(slices.Values(ks)))
+		for _, k := range keys[i] {
+			holders[k] = append(holders[k], i)
 		}
 	}
 	order := make([]string, 0, len(holders))
@@ -74,36 +69,56 @@ func guardedJoin(keysOf [][]string, cmp func(a, b string) int, scopesOf func(key
 		return 0
 	})
 
+	// scopes[root][scope][value] counts the keys of the root's nodes, not
+	// refused so far, that hold the value in the scope.
+	scopes := make([]map[string]map[string]int, n)
+	for i, ks := range keys {
+		for _, k := range ks {
+			for _, sv := range scopesOf(k) {
+				addScope(&scopes[i], sv, 1)
+			}
+		}
+	}
+
 	refused := map[string]bool{}
 	gapSet := map[string]bool{}
 	for _, k := range order {
+		seen := map[int]struct{}{}
 		var roots []int
 		for _, h := range holders[k] {
 			r := find(h)
-			if !slices.Contains(roots, r) {
-				roots = append(roots, r)
+			if _, ok := seen[r]; ok {
+				continue
+			}
+			seen[r] = struct{}{}
+			roots = append(roots, r)
+			if len(roots) > limit {
+				break
 			}
 		}
 		if len(roots) < 2 {
 			continue
 		}
-		bad := len(roots) > limit
-		if !bad {
-			bad = scopesConflict(roots, members, keysOf, refused, scopesOf)
-		}
-		if bad {
+		if len(roots) > limit || scopesConflict(roots, scopes) {
 			refused[k] = true
 			if form, ok := schema.ParseKey(k); ok {
 				gapSet[schema.GapKeyConflict(form)] = true
 			}
+			for _, sv := range scopesOf(k) {
+				for _, h := range holders[k] {
+					addScope(&scopes[find(h)], sv, -1)
+				}
+			}
 			continue
 		}
 		slices.Sort(roots)
+		acc := scopes[roots[0]]
 		for _, r := range roots[1:] {
 			parent[r] = roots[0]
-			members[roots[0]] = append(members[roots[0]], members[r]...)
-			delete(members, r)
+			acc = mergeScopes(acc, scopes[r])
+			scopes[r] = nil
 		}
+		scopes[roots[0]] = acc
 	}
 
 	res := joinResult{compOf: make([]int, n), refused: refused}
@@ -128,52 +143,86 @@ func guardedJoin(keysOf [][]string, cmp func(a, b string) int, scopesOf func(key
 	return res
 }
 
-// scopesConflict reports whether two of the roots hold different values in
-// one scope.
-func scopesConflict(roots []int, members map[int][]int, keysOf [][]string, refused map[string]bool, scopesOf func(string) []scopeValue) bool {
-	// values[scope][value] is the set of roots holding it.
-	values := map[string]map[string]map[int]bool{}
-	for _, r := range roots {
-		for _, i := range members[r] {
-			for _, k := range keysOf[i] {
-				if refused[k] {
-					continue
-				}
-				for _, sv := range scopesOf(k) {
-					if values[sv.scope] == nil {
-						values[sv.scope] = map[string]map[int]bool{}
-					}
-					if values[sv.scope][sv.value] == nil {
-						values[sv.scope][sv.value] = map[int]bool{}
-					}
-					values[sv.scope][sv.value][r] = true
-				}
-			}
+// addScope adds delta to the count of a scope value, dropping a zero count
+// and an empty scope.
+func addScope(m *map[string]map[string]int, sv scopeValue, delta int) {
+	if *m == nil {
+		if delta < 0 {
+			return
+		}
+		*m = map[string]map[string]int{}
+	}
+	byValue := (*m)[sv.scope]
+	if byValue == nil {
+		if delta < 0 {
+			return
+		}
+		byValue = map[string]int{}
+		(*m)[sv.scope] = byValue
+	}
+	byValue[sv.value] += delta
+	if byValue[sv.value] <= 0 {
+		delete(byValue, sv.value)
+		if len(byValue) == 0 {
+			delete(*m, sv.scope)
 		}
 	}
-	for _, byValue := range values {
-		if len(byValue) < 2 {
-			continue
+}
+
+func scopeSize(m map[string]map[string]int) int {
+	size := 0
+	for _, byValue := range m {
+		size += len(byValue)
+	}
+	return size
+}
+
+// mergeScopes adds the counts of the smaller set to the larger and gives the
+// larger.
+func mergeScopes(a, b map[string]map[string]int) map[string]map[string]int {
+	if scopeSize(a) < scopeSize(b) {
+		a, b = b, a
+	}
+	for scope, byValue := range b {
+		for value, c := range byValue {
+			addScope(&a, scopeValue{scope, value}, c)
 		}
-		// Two different values: a conflict when held by two different roots.
-		var holdersOf [][]int
-		for _, rs := range byValue {
-			var l []int
-			for r := range rs {
-				l = append(l, r)
+	}
+	return a
+}
+
+// scopesConflict reports whether the roots conflict in one scope: of the
+// roots that hold values in it, every one must hold exactly one value and
+// the same value.
+func scopesConflict(roots []int, scopes []map[string]map[string]int) bool {
+	names := map[string]bool{}
+	for _, r := range roots {
+		for scope := range scopes[r] {
+			names[scope] = true
+		}
+	}
+	for scope := range names {
+		holding, value, differ := 0, "", false
+		for _, r := range roots {
+			byValue := scopes[r][scope]
+			if len(byValue) == 0 {
+				continue
 			}
-			holdersOf = append(holdersOf, l)
-		}
-		for a := 0; a < len(holdersOf); a++ {
-			for b := a + 1; b < len(holdersOf); b++ {
-				for _, ra := range holdersOf[a] {
-					for _, rb := range holdersOf[b] {
-						if ra != rb {
-							return true
-						}
-					}
+			holding++
+			if len(byValue) > 1 {
+				differ = true
+				continue
+			}
+			for v := range byValue {
+				if holding == 1 {
+					value = v
+				} else if v != value {
+					differ = true
 				}
 			}
+		}
+		if holding >= 2 && differ {
+			return true
 		}
 	}
 	return false
