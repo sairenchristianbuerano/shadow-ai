@@ -21,8 +21,8 @@ type Machine struct {
 	Elevated bool
 	Getenv   func(string) (string, bool)
 	LookPath func(string) (string, error)
-	// Exists reports whether a file exists. It reads nothing. The file
-	// itself is never a link; folders on the way may be.
+	// Exists reports whether a file exists. It reads nothing, and it
+	// reports a link as present: the readers refuse to read one.
 	Exists func(path string) bool
 	// ReadFile reads a small file. The file itself is never a link; folders
 	// on the way may be.

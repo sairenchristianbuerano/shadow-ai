@@ -13,8 +13,9 @@ var (
 	errTooLarge   = errors.New("detect: file is too large")
 )
 
-// readSmallFile reads a regular file of at most limit bytes. The file itself
-// is never a link; folders on the way may be.
+// readSmallFile reads a regular file of at most limit bytes. The file must
+// not be a link when it is checked; on this platform a link swapped in after
+// that check is not caught.
 func readSmallFile(path string, limit int64) ([]byte, error) {
 	before, err := os.Lstat(path)
 	if err != nil {

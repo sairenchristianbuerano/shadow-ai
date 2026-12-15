@@ -31,7 +31,8 @@ func readHidden(fd int) ([]byte, error) {
 		select {
 		case <-ch:
 			_ = term.Restore(fd, state)
-			os.Exit(exitCtrlC)
+			code := uint32(exitCtrlC) // a variable: on 32-bit Windows int(code) wraps, and the code stays 0xC000013A
+			os.Exit(int(code))
 		case <-done:
 		}
 	}()
