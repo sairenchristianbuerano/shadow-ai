@@ -1,0 +1,173 @@
+package report
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+
+	"github.com/trustabl/shadow-ai/schema"
+)
+
+const wantSummary = `Partial view: 1 of 3 sources read in full.
+Detection data: 2026-11-30, 15 days old.
+Agents: 4 (High 1, Medium 1, Low 1)
+  Scores shown as "at least": 1 (some factors not checked)
+  Low confidence, no id: 1
+Not checked: owner 1, risks 1, touches 1
+Owners: 1 unowned, 1 not checked, 1 suggested only
+Sources used: code
+Sources partly read: endpoint
+Sources failed: okta (credential_refused)
+Sources not connected: entra
+Untested (not yet run against a real account): endpoint, okta
+Found is blank for 2 of 4 agents. Connect: endpoint (free), fleet (free), github (free), google-workspace
+Owner is blank for 3 of 4 agents. Connect: endpoint (free), entra, google-workspace, okta
+Touches is blank for 2 of 4 agents. Connect: github (free), entra
+Risks is blank for 2 of 4 agents. Connect: gitguardian
+Report: out/report.json
+Report: out/report.sarif
+Warning: the report folder is inside a git work tree. The report names people and devices: keep it out of commits.
+`
+
+func summaryOf(t *testing.T, r *schema.Report, out Written) string {
+	t.Helper()
+	var b bytes.Buffer
+	if err := Summary(&b, r, out, sampleCatalog()); err != nil {
+		t.Fatalf("Summary: %v", err)
+	}
+	return b.String()
+}
+
+func TestSummary_Sample(t *testing.T) {
+	r := Finish(sampleReport(), sampleCatalog())
+	got := summaryOf(t, r, Written{Paths: []string{"out/report.json", "out/report.sarif"}, InWorkTree: true})
+	if got != wantSummary {
+		t.Errorf("summary differs.\n--- got ---\n%s--- want ---\n%s", got, wantSummary)
+	}
+}
+
+func TestSummary_AllRead(t *testing.T) {
+	r := sampleReport()
+	for i := range r.Sources {
+		r.Sources[i].Status = "used"
+	}
+	if got := summaryOf(t, r, Written{}); strings.Contains(got, "Partial view") {
+		t.Errorf("all sources read, but got:\n%s", got)
+	}
+}
+
+func TestSummary_NothingRead(t *testing.T) {
+	got := summaryOf(t, &schema.Report{}, Written{})
+	if !strings.HasPrefix(got, "Partial view: no source was read.\n") {
+		t.Errorf("got:\n%s", got)
+	}
+}
+
+func TestSummary_NoAgents(t *testing.T) {
+	r := Finish(&schema.Report{}, sampleCatalog())
+	got := summaryOf(t, r, Written{})
+	for _, want := range []string{
+		"Agents: none found in what was read.\n",
+		"No agents found. To look further, connect: code (free), endpoint (free), fleet (free), github (free), google-workspace\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+}
+
+func TestSummary_Stale(t *testing.T) {
+	r := sampleReport()
+	r.Tool.Signatures = "2026-08-07" // 130 days
+	want := "Detection data: 2026-08-07, 130 days old.\n" +
+		"Warning: the detection data is 130 days old. Load a newer bundle with --signatures FILE.\n"
+	if got := summaryOf(t, r, Written{}); !strings.Contains(got, want) {
+		t.Errorf("missing stale warning in:\n%s", got)
+	}
+}
+
+func TestSummary_NoDate(t *testing.T) {
+	r := sampleReport()
+	r.Tool = nil
+	if got := summaryOf(t, r, Written{}); !strings.Contains(got, "Detection data: date unknown.\n") {
+		t.Errorf("got:\n%s", got)
+	}
+}
+
+func TestSummary_NotScored(t *testing.T) {
+	r := sampleReport()
+	r.Agents[2].Band, r.Agents[2].Score = "", nil
+	got := summaryOf(t, r, Written{})
+	if !strings.Contains(got, "  Not scored: 1\n") || !strings.Contains(got, "Agents: 4 (") {
+		t.Errorf("got:\n%s", got)
+	}
+}
+
+// noControl fails when s holds a byte below 0x20 other than a newline, or 0x7f.
+func noControl(t *testing.T, s string) {
+	t.Helper()
+	for i := 0; i < len(s); i++ {
+		if (s[i] < 0x20 && s[i] != '\n') || s[i] == 0x7f {
+			t.Errorf("control byte %#x at %d in %q", s[i], i, s)
+			return
+		}
+	}
+}
+
+func TestSummary_ControlCharacters(t *testing.T) {
+	r := sampleReport()
+	r.Sources[3].ID = "bad\x1b[31m"
+	r.Sources[2].Problem = "x\x07y"
+	got := summaryOf(t, r, Written{Paths: []string{"out/\x1b[2Jr.json"}})
+	noControl(t, got)
+	if !strings.Contains(got, "bad?[31m") {
+		t.Errorf("source id not cleaned in:\n%s", got)
+	}
+
+	a := sampleReport().Agents[0]
+	a.Name = "evil\x07name"
+	var b bytes.Buffer
+	if err := Gate(&b, "high", []schema.Agent{a}); err != nil {
+		t.Fatal(err)
+	}
+	noControl(t, b.String())
+	if !strings.Contains(b.String(), "evil?name") {
+		t.Errorf("agent name not cleaned in:\n%s", b.String())
+	}
+}
+
+func TestGate(t *testing.T) {
+	r := sampleReport()
+	a, b := r.Agents[0], r.Agents[1]
+	a.Name, a.AgentType = "support", "code_agent"
+	a.Risks = []schema.Risk{{Signal: "cve", Severity: "medium", Sources: 2}, {Signal: "finding", Severity: "high", Sources: 1}}
+	var buf bytes.Buffer
+	if err := Gate(&buf, "high", []schema.Agent{a, b}); err != nil {
+		t.Fatal(err)
+	}
+	want := "Gate --fail-on high: 2 agents met it.\n" +
+		"  dsc_00000000000000a1 support (code_agent): score 72, High; top risk: finding, high\n" +
+		"  dsc_00000000000000b2 Claude Code (coding_agent): score at least 45, Medium; risks not checked\n"
+	if buf.String() != want {
+		t.Errorf("got:\n%s--- want ---\n%s", buf.String(), want)
+	}
+
+	a.Risks = nil
+	buf.Reset()
+	if err := Gate(&buf, "medium", []schema.Agent{a}); err != nil {
+		t.Fatal(err)
+	}
+	want = "Gate --fail-on medium: 1 agent met it.\n" +
+		"  dsc_00000000000000a1 support (code_agent): score 72, High; no risks found\n"
+	if buf.String() != want {
+		t.Errorf("got:\n%s--- want ---\n%s", buf.String(), want)
+	}
+
+	buf.Reset()
+	if err := Gate(&buf, "high", nil); err != nil {
+		t.Fatal(err)
+	}
+	if buf.String() != "Gate --fail-on high: no agent met it.\n" {
+		t.Errorf("got %q", buf.String())
+	}
+}
