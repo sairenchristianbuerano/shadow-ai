@@ -1,0 +1,467 @@
+package signatures
+
+import (
+	"bytes"
+	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// fixtures is testdata/rows.json: rows as a reader sees them on a real
+// machine, each with the one entry it must resolve to.
+type fixtures struct {
+	Products []struct {
+		Row     Row    `json:"row"`
+		Want    string `json:"want"`
+		Version string `json:"version"`
+	} `json:"products"`
+	Negative []Row `json:"negative"`
+	Grants   []struct {
+		Grant struct {
+			Provider string `json:"provider"`
+			ClientID string `json:"client_id"`
+			Name     string `json:"name"`
+		} `json:"grant"`
+		Want string `json:"want"`
+		By   string `json:"by"`
+	} `json:"grants"`
+	FrameworkPackages []struct {
+		Ecosystem string `json:"ecosystem"`
+		Name      string `json:"name"`
+		Want      string `json:"want"`
+	} `json:"framework_packages"`
+	FrameworkImports []struct {
+		Language string `json:"language"`
+		Line     string `json:"line"`
+		Want     string `json:"want"`
+	} `json:"framework_imports"`
+	AIHosts []struct {
+		Host string `json:"host"`
+		Want string `json:"want"`
+	} `json:"ai_hosts"`
+	HookCommands []struct {
+		Command string `json:"command"`
+		Want    string `json:"want"`
+	} `json:"hook_commands"`
+}
+
+func loadData(t *testing.T) (*Bundle, fixtures) {
+	t.Helper()
+	b, err := Embedded()
+	if err != nil {
+		t.Fatalf("embedded bundle: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join("testdata", "rows.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var f fixtures
+	if err := dec.Decode(&f); err != nil {
+		t.Fatalf("rows.json: %v", err)
+	}
+	return b, f
+}
+
+func TestData_EveryEntryNamesASource(t *testing.T) {
+	b, _ := loadData(t)
+	check := func(what string, sources []string) {
+		t.Helper()
+		if len(sources) == 0 {
+			t.Errorf("%s names no source", what)
+		}
+		for _, s := range sources {
+			if !strings.HasPrefix(s, "https://") {
+				t.Errorf("%s: source %q is not https", what, s)
+			}
+		}
+	}
+	for _, p := range b.Products {
+		check("product "+p.ID, p.Sources)
+		for i, l := range p.Layouts {
+			check("product "+p.ID+" layout "+strconv.Itoa(i), l.Sources)
+		}
+	}
+	for _, a := range b.PersonalAgents {
+		check("personal agent "+a.ID, a.Sources)
+	}
+	for _, fw := range b.Frameworks {
+		check("framework "+fw.ID, fw.Sources)
+	}
+	for i, c := range b.MCPConfigs {
+		check("mcp config "+strconv.Itoa(i)+" ("+c.Path+")", c.Sources)
+	}
+	for _, h := range b.AIHosts {
+		check("ai host "+h.Host, h.Sources)
+	}
+	for _, e := range b.EnforcementPrograms {
+		check("enforcement program "+e.ID, e.Sources)
+	}
+	for _, o := range b.OwnerFields {
+		check("owner field "+o.ID, o.Sources)
+	}
+}
+
+func TestData_EveryPatternCompiles(t *testing.T) {
+	b, _ := loadData(t)
+	compile := func(what, p string) {
+		t.Helper()
+		if _, err := regexp.Compile("(?i)" + p); err != nil {
+			t.Errorf("%s: %q: %v", what, p, err)
+		}
+	}
+	for _, p := range b.Products {
+		for _, pat := range p.Paths {
+			compile(p.ID+" paths", pat)
+		}
+		for _, w := range p.WinApps {
+			compile(p.ID+" win_apps", w.Name)
+		}
+	}
+	for _, fw := range b.Frameworks {
+		for lang, pats := range fw.Imports {
+			for _, pat := range pats {
+				compile(fw.ID+" imports "+lang, pat)
+			}
+		}
+	}
+}
+
+func TestData_EveryEntryMatchesAFixtureRow(t *testing.T) {
+	b, f := loadData(t)
+
+	matched := map[string]bool{}
+	for _, fx := range f.Products {
+		if m, ok := b.Match(fx.Row); ok && m.Product.ID == fx.Want {
+			matched[fx.Want] = true
+		}
+	}
+	for _, p := range b.Products {
+		if !matched[p.ID] {
+			t.Errorf("product %s matches no fixture row", p.ID)
+		}
+	}
+
+	agents := map[string]bool{}
+	for _, fx := range f.Grants {
+		g := Grant{Provider: fx.Grant.Provider, ClientID: fx.Grant.ClientID, Name: fx.Grant.Name}
+		if m, ok := b.MatchGrant(g); ok && m.Agent.ID == fx.Want {
+			agents[fx.Want] = true
+		}
+	}
+	// An agent known to the connectors by id, name or word needs a grant
+	// fixture. One known only through its lead products is reached through
+	// them, and those have fixture rows of their own.
+	for _, a := range b.PersonalAgents {
+		byGrant := len(a.ClientIDs) > 0 || len(a.Names) > 0 || len(a.Words) > 0
+		switch {
+		case byGrant && !agents[a.ID]:
+			t.Errorf("personal agent %s matches no grant fixture", a.ID)
+		case !byGrant && len(a.LeadSignatures) == 0:
+			t.Errorf("personal agent %s has no lead product, client id, name or word", a.ID)
+		}
+	}
+
+	frameworks := map[string]bool{}
+	for _, fx := range f.FrameworkPackages {
+		if fw, ok := b.FrameworkByPackage(fx.Ecosystem, fx.Name); ok && fw.ID == fx.Want {
+			frameworks[fx.Want] = true
+		}
+	}
+	for _, fx := range f.FrameworkImports {
+		if fw, ok := b.FrameworkByImport(fx.Language, fx.Line); ok && fw.ID == fx.Want {
+			frameworks[fx.Want] = true
+		}
+	}
+	for _, fw := range b.Frameworks {
+		if !frameworks[fw.ID] {
+			t.Errorf("framework %s matches no fixture", fw.ID)
+		}
+	}
+
+	hosts := map[string]bool{}
+	for _, fx := range f.AIHosts {
+		if h, ok := b.AIHostFor(fx.Host); ok && h.Host == fx.Want {
+			hosts[fx.Want] = true
+		}
+	}
+	for _, h := range b.AIHosts {
+		if !hosts[h.Host] {
+			t.Errorf("ai host %s matches no fixture", h.Host)
+		}
+	}
+
+	programs := map[string]bool{}
+	for _, fx := range f.HookCommands {
+		if e, ok := b.EnforcementProgramFor(fx.Command); ok && e.ID == fx.Want {
+			programs[fx.Want] = true
+		}
+	}
+	for _, e := range b.EnforcementPrograms {
+		if !programs[e.ID] {
+			t.Errorf("enforcement program %s matches no fixture", e.ID)
+		}
+	}
+
+	// Every pattern, not only every entry, must match something real: a
+	// pattern that compiles and never matches is a silent gap.
+	for _, p := range b.Products {
+		for _, pat := range p.Paths {
+			re := regexp.MustCompile("(?i)" + pat)
+			found := false
+			for _, fx := range f.Products {
+				if fx.Want == p.ID && re.MatchString(fx.Row.Path) {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("product %s: path pattern %q matches no fixture row", p.ID, pat)
+			}
+		}
+		for _, w := range p.WinApps {
+			re := regexp.MustCompile("(?i)" + w.Name)
+			found := false
+			for _, fx := range f.Products {
+				if fx.Want == p.ID && fx.Row.Kind == RowWinApp && re.MatchString(fx.Row.Name) {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("product %s: win_apps pattern %q matches no fixture row", p.ID, w.Name)
+			}
+		}
+	}
+	for _, fw := range b.Frameworks {
+		for lang, pats := range fw.Imports {
+			for _, pat := range pats {
+				re := regexp.MustCompile("(?i)" + pat)
+				found := false
+				for _, fx := range f.FrameworkImports {
+					if fx.Want == fw.ID && fx.Language == lang && re.MatchString(fx.Line) {
+						found = true
+					}
+				}
+				if !found {
+					t.Errorf("framework %s: %s import pattern %q matches no fixture line", fw.ID, lang, pat)
+				}
+			}
+		}
+	}
+}
+
+func TestData_NoFixtureRowMatchesTwoEntries(t *testing.T) {
+	b, f := loadData(t)
+	for _, fx := range f.Products {
+		cands := b.candidates(fx.Row)
+		var ids []string
+		for _, c := range cands {
+			ids = append(ids, c.Product.ID)
+		}
+		if len(ids) != 1 || ids[0] != fx.Want {
+			t.Errorf("row %+v: candidates %v, want only %s", fx.Row, ids, fx.Want)
+			continue
+		}
+		m, ok := b.Match(fx.Row)
+		if !ok || m.Product.ID != fx.Want || m.Version != fx.Version {
+			t.Errorf("row %+v: Match gave %v %q, want %s %q", fx.Row, ok, matchID(m), fx.Want, fx.Version)
+		}
+	}
+	for _, row := range f.Negative {
+		if m, ok := b.Match(row); ok {
+			t.Errorf("negative row %+v matched %s", row, m.Product.ID)
+		}
+	}
+	for _, fx := range f.Grants {
+		g := Grant{Provider: fx.Grant.Provider, ClientID: fx.Grant.ClientID, Name: fx.Grant.Name}
+		m, ok := b.MatchGrant(g)
+		if !ok || m.Agent.ID != fx.Want || m.By != fx.By {
+			t.Errorf("grant %+v: got %v, want %s by %s", g, m, fx.Want, fx.By)
+		}
+	}
+	for _, fx := range f.FrameworkPackages {
+		fw, ok := b.FrameworkByPackage(fx.Ecosystem, fx.Name)
+		if !ok || fw.ID != fx.Want {
+			t.Errorf("package %s %s: want %s", fx.Ecosystem, fx.Name, fx.Want)
+		}
+	}
+	// Imports take the first framework in bundle order, so a framework built
+	// on another (LangGraph on LangChain) is listed first. Each line must
+	// resolve to its own framework under that rule.
+	for _, fx := range f.FrameworkImports {
+		fw, ok := b.FrameworkByImport(fx.Language, fx.Line)
+		if !ok || fw.ID != fx.Want {
+			got := ""
+			if ok {
+				got = fw.ID
+			}
+			t.Errorf("%s line %q: got framework %q, want %s", fx.Language, fx.Line, got, fx.Want)
+		}
+	}
+	for _, fx := range f.AIHosts {
+		var hits []string
+		for _, h := range b.AIHosts {
+			if hostCovers(h.Host, fx.Host) {
+				hits = append(hits, h.Host)
+			}
+		}
+		if len(hits) != 1 || hits[0] != fx.Want {
+			t.Errorf("host %s: entries %v, want only %s", fx.Host, hits, fx.Want)
+		}
+		if h, ok := b.AIHostFor(fx.Host); !ok || h.Host != fx.Want {
+			t.Errorf("host %s: AIHostFor did not give %s", fx.Host, fx.Want)
+		}
+	}
+	for _, fx := range f.HookCommands {
+		e, ok := b.EnforcementProgramFor(fx.Command)
+		if !ok || e.ID != fx.Want {
+			t.Errorf("hook command %q: want %s", fx.Command, fx.Want)
+		}
+	}
+}
+
+// hostCovers reports whether the bundle's host entry covers host, by the
+// format's rule: a star stands for one or more characters inside one label.
+func hostCovers(entry, host string) bool {
+	if !strings.Contains(entry, "*") {
+		return entry == host
+	}
+	re := "^" + strings.ReplaceAll(regexp.QuoteMeta(entry), `\*`, `[a-z0-9-]+`) + "$"
+	return regexp.MustCompile(re).MatchString(host)
+}
+
+func matchID(m Match) string {
+	if m.Product == nil {
+		return ""
+	}
+	return m.Product.ID
+}
+
+func TestData_ClaudeCodeManagedSources(t *testing.T) {
+	b, _ := loadData(t)
+	claude, ok := b.ProductByID("claude")
+	if !ok {
+		t.Fatal("no claude product")
+	}
+	sources := map[string]bool{}
+	fileOS := map[string]bool{}
+	for _, l := range claude.Layouts {
+		if l.Scope != "managed" {
+			continue
+		}
+		sources[l.ManagedSource] = true
+		if l.ManagedSource == "file" && l.Kind == "file" {
+			for _, o := range l.OS {
+				fileOS[o] = true
+			}
+		}
+	}
+	for _, s := range []string{"file", "mdm", "user_policy"} {
+		if !sources[s] {
+			t.Errorf("claude has no managed source %s", s)
+		}
+	}
+	for _, o := range []string{"darwin", "linux", "windows"} {
+		if !fileOS[o] {
+			t.Errorf("claude has no managed settings file for %s", o)
+		}
+	}
+	if !slices.Contains(claude.BlockingHookEvents, "PreToolUse") {
+		t.Error("claude: PreToolUse is not a blocking hook event")
+	}
+	codex, ok := b.ProductByID("codex")
+	if !ok {
+		t.Fatal("no codex product")
+	}
+	if !slices.ContainsFunc(codex.Layouts, func(l Layout) bool {
+		return l.Scope == "user" && strings.HasSuffix(l.Path, "/config.toml")
+	}) {
+		t.Error("codex has no user config.toml layout")
+	}
+}
+
+// TestData_NoDetectionListInGoCode holds the rule that no detection list
+// lives in Go code: no string literal in the module's code equals a name,
+// host, path or program the bundle holds.
+func TestData_NoDetectionListInGoCode(t *testing.T) {
+	b, _ := loadData(t)
+	terms := map[string]bool{}
+	add := func(s string) {
+		if s = strings.ToLower(s); len(s) >= 8 {
+			terms[s] = true
+		}
+	}
+	for _, p := range b.Products {
+		for _, list := range [][]string{p.Npm, p.Python, p.Brew, p.Packages, p.Extensions, p.MacApps, p.JetBrains, p.Browser, p.Configs} {
+			for _, s := range list {
+				add(s)
+			}
+		}
+	}
+	for _, c := range b.MCPConfigs {
+		add(c.Path)
+	}
+	for _, h := range b.AIHosts {
+		if !strings.Contains(h.Host, "*") {
+			add(h.Host)
+		}
+	}
+	for _, e := range b.EnforcementPrograms {
+		for _, s := range e.Programs {
+			add(s)
+		}
+	}
+	for _, fw := range b.Frameworks {
+		for _, names := range fw.Packages {
+			for _, s := range names {
+				add(s)
+			}
+		}
+	}
+
+	root := ".."
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			name := d.Name()
+			if path != root && (name == "testdata" || strings.HasPrefix(name, ".")) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		fset := token.NewFileSet()
+		file, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			lit, ok := n.(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				return true
+			}
+			s, err := strconv.Unquote(lit.Value)
+			if err == nil && terms[strings.ToLower(s)] {
+				t.Errorf("%s: %q is detection data; it belongs in signatures.json", fset.Position(lit.Pos()), s)
+			}
+			return true
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

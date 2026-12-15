@@ -59,7 +59,7 @@ A layout has `part` (`settings`, `skill`, `subagent`, `plugins`, `marketplaces`)
 ### The other lists
 
 - `personal_agents`: `id`, `name`, `vendor`, `lead_signatures` (product ids, each used by one personal agent only), `client_ids` (provider to a list of ids, unique per provider), `names` (unique after lowercasing and collapsing spaces), `words`, `enforcement`, `sources`, `note`.
-- `frameworks`: `id`, `name`, `vendor`, `kind` (`agent_framework` or `mcp_sdk`), `packages` (by `npm`, `pypi`, `go`, `maven`, `nuget`; unique per ecosystem; a maven name holds exactly one `:`), `imports` (patterns by `python`, `javascript`, `go`, `java`, `csharp`), `enforcement`, `sources`, `note`. At least one package or import.
+- `frameworks`: `id`, `name`, `vendor`, `kind` (`agent_framework` or `mcp_sdk`), `packages` (by `npm`, `pypi`, `go`, `maven`, `nuget`; unique per ecosystem; npm, maven and nuget names compared in lowercase, pypi names after PEP 503, Go module paths as written; a maven name holds exactly one `:`), `imports` (patterns by `python`, `javascript`, `go`, `java`, `csharp`), `enforcement`, `sources`, `note`. At least one package or import. A source line takes the first framework in bundle order whose pattern matches it, so a framework built on another (LangGraph on LangChain) is listed before it.
 - `mcp_configs`: `client` (a product id), `scope` (`user`, `project`, `managed`), `os`, `path` (path template), `format` (`json`, `jsonc`, `toml`, `yaml`), `key` (a dotted path of up to 8 names, where `*` stands for any one key), `sources`.
 - `ai_hosts`: `host` (lowercase; at most one `*`, inside one label, never in the last two labels; unique), `provider`, `sources`.
 - `enforcement_programs`: `id`, `name`, `vendor`, `trustabl` (true for the project's own policy program), `programs` (1 to 8 program names, unique across all entries), `agents` (product ids), `sources`.
@@ -114,5 +114,5 @@ The `version` is the bundle's date. `trustabl-discover version` prints it with i
 
 1. Find a public `https` source for every fact and put it in `sources`.
 2. Add the entry to `signatures/signatures.json`, keeping the two-space indent and the field order of the tables above.
-3. Add a fixture row that the entry matches, and check that no other entry matches it.
-4. Run `go test ./signatures/`. The tests refuse a bundle that breaks any rule on this page.
+3. Add a fixture to `signatures/testdata/rows.json`: a row as a reader sees it on a real machine (normalized path, real version) for a product, a grant for a personal agent, a package name or import line for a framework, a host, or a hook command.
+4. Run `go test ./signatures/`. The tests refuse a bundle that breaks any rule on this page. They also check that every entry and every pattern matches a fixture, that no product row matches two products, and that no detection data has crept into Go code.
