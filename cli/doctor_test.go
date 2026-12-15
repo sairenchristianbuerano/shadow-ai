@@ -158,7 +158,7 @@ func TestDoctor_UnknownOnlyIsNotEchoed(t *testing.T) {
 
 func TestDoctor_KeychainDown(t *testing.T) {
 	d := testDeps(t, threeSources(t), machine())
-	d.keyring = func() detect.Keyring { return detecttest.BrokenKeyring(t, errors.New("locked")) }
+	d.keyring = func(bool) detect.Keyring { return detecttest.BrokenKeyring(t, errors.New("locked")) }
 	code, out, _ := runDeps(d, "doctor")
 	if code != 0 {
 		t.Fatalf("exit %d", code)
@@ -245,5 +245,16 @@ func TestDoctor_ElevatedLine(t *testing.T) {
 	_, out, _ = runDeps(testDeps(t, threeSources(t), m), "doctor")
 	if !strings.Contains(out, "elevated: yes. Programs on PATH are not run, so CLI sessions are not borrowed.\n") {
 		t.Errorf("no elevated line:\n%s", out)
+	}
+}
+
+func TestDoctor_RejectsArgumentWithoutEchoingIt(t *testing.T) {
+	arg := planted()
+	code, out, errOut := runDeps(testDeps(t, threeSources(t), machine()), "doctor", arg)
+	if code != 2 || !strings.Contains(errOut, "doctor takes no arguments") {
+		t.Errorf("exit %d: %s", code, errOut)
+	}
+	if strings.Contains(out, arg) || strings.Contains(errOut, arg) {
+		t.Error("the argument was echoed")
 	}
 }

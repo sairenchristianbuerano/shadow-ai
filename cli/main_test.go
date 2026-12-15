@@ -29,7 +29,7 @@ func testDeps(t *testing.T, reg *connector.Registry, m detecttest.Machine) deps 
 	return deps{
 		registry: func() (*connector.Registry, error) { return reg, nil },
 		machine:  func() detect.Machine { return m.Machine() },
-		keyring:  func() detect.Keyring { return kr },
+		keyring:  func(bool) detect.Keyring { return kr },
 		terminal: func(io.Writer) detect.Terminal {
 			return &detecttest.Terminal{Off: true}
 		},

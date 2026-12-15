@@ -264,3 +264,12 @@ func TestMachineEnv_NilFuncs(t *testing.T) {
 		t.Error("Getenv found something")
 	}
 }
+
+func TestProber_EmptyHomeNeverMatchesHomeFile(t *testing.T) {
+	// With no home, "~/x" must not turn into the relative path "x".
+	m := testMachine("linux", "", nil, map[string][]byte{"x": {}}, nil, nil)
+	p := newProber(m)
+	if got := p.match([]connector.Probe{{Kind: connector.ProbeFile, Name: "~/x"}}); len(got) != 0 {
+		t.Errorf("matched with an empty home: %v", got)
+	}
+}

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"text/tabwriter"
@@ -19,7 +20,13 @@ func newDoctorCommand(now func() time.Time, d deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "doctor",
 		Short: "Show which sources are found and which credential each would use",
-		Args:  cobra.NoArgs,
+		// A fixed message: cobra's NoArgs error would echo the argument.
+		Args: func(_ *cobra.Command, args []string) error {
+			if len(args) > 0 {
+				return errors.New("doctor takes no arguments")
+			}
+			return nil
+		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			b, err := loadSignatures(cmd)
 			if err != nil {
@@ -37,7 +44,7 @@ func newDoctorCommand(now func() time.Time, d deps) *cobra.Command {
 			plan, err := detect.Survey(cmd.Context(), detect.Options{
 				Registry: reg,
 				Machine:  d.machine(),
-				Keyring:  d.keyring(),
+				Keyring:  d.keyring(false),
 				Store:    st,
 				Yes:      f.yes,
 				Only:     f.only,

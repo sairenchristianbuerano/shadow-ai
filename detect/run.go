@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -81,11 +82,17 @@ func runProgram(ctx context.Context, name string, args ...string) ([]byte, error
 	return nil, errors.New("detect: " + name + " could not run")
 }
 
-// childEnv adds the opt-outs for update checks, prompts and telemetry after
-// the given entries, so they win.
+// childEnv drops every TRUSTABL_ entry, so a program found on PATH never sees
+// a source's credential or the collector token. It then adds the opt-outs for
+// update checks, prompts and telemetry after the rest, so they win.
 func childEnv(env []string) []string {
 	out := make([]string, 0, len(env)+12)
-	out = append(out, env...)
+	for _, e := range env {
+		if strings.HasPrefix(strings.ToUpper(e), "TRUSTABL_") {
+			continue
+		}
+		out = append(out, e)
+	}
 	return append(out,
 		"GH_NO_UPDATE_NOTIFIER=1",
 		"GH_PROMPT_DISABLED=1",

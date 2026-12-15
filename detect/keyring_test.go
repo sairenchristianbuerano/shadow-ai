@@ -114,7 +114,7 @@ func TestKeyring_CallTimesOut(t *testing.T) {
 	t.Cleanup(func() { getFn = old })
 	k := NewKeyring(KeyringOptions{Timeout: 50 * time.Millisecond, Bus: upBus})
 	start := time.Now()
-	if _, err := k.Get("okta"); !errors.Is(err, ErrNoKeychain) {
+	if _, err := k.Get("okta"); !errors.Is(err, ErrKeychainTimeout) {
 		t.Fatalf("got %v", err)
 	}
 	if time.Since(start) > time.Second {
@@ -123,10 +123,10 @@ func TestKeyring_CallTimesOut(t *testing.T) {
 	// The keychain is now down for good: later calls return at once.
 	getFn = old
 	start = time.Now()
-	if _, err := k.Get("okta"); !errors.Is(err, ErrNoKeychain) {
+	if _, err := k.Get("okta"); !errors.Is(err, ErrKeychainTimeout) {
 		t.Fatalf("second Get: %v", err)
 	}
-	if err := k.Set("okta", Item{Form: "token", Credential: Secret{"token": planted()}}); !errors.Is(err, ErrNoKeychain) {
+	if err := k.Set("okta", Item{Form: "token", Credential: Secret{"token": planted()}}); !errors.Is(err, ErrKeychainTimeout) {
 		t.Fatalf("Set after timeout: %v", err)
 	}
 	ok, why := k.Available()
@@ -177,5 +177,27 @@ func TestDecodeItem_Refuses(t *testing.T) {
 				t.Errorf("%s: error text holds input bytes", name)
 			}
 		}
+	}
+}
+
+func TestKeyring_TimeoutOnSetAndDelete(t *testing.T) {
+	keyring.MockInit()
+	oldSet, oldDel := setFn, deleteFn
+	setFn = func(service, user, pw string) error { time.Sleep(2 * time.Second); return nil }
+	deleteFn = func(service, user string) error { time.Sleep(2 * time.Second); return nil }
+	t.Cleanup(func() { setFn, deleteFn = oldSet, oldDel })
+	k := NewKeyring(KeyringOptions{Timeout: 50 * time.Millisecond, Bus: upBus})
+	item := Item{Form: "token", Credential: Secret{"token": planted()}}
+	if err := k.Set("okta", item); !errors.Is(err, ErrKeychainTimeout) {
+		t.Fatalf("Set: %v", err)
+	}
+	if err := k.Delete("okta"); !errors.Is(err, ErrKeychainTimeout) {
+		t.Fatalf("Delete: %v", err)
+	}
+}
+
+func TestInteractiveTimeout(t *testing.T) {
+	if InteractiveTimeout != 2*time.Minute {
+		t.Errorf("InteractiveTimeout = %v", InteractiveTimeout)
 	}
 }

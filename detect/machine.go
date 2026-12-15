@@ -21,8 +21,11 @@ type Machine struct {
 	Elevated bool
 	Getenv   func(string) (string, bool)
 	LookPath func(string) (string, error)
-	// Exists reports whether a file exists. It reads nothing.
-	Exists   func(path string) bool
+	// Exists reports whether a file exists. It reads nothing. The file
+	// itself is never a link; folders on the way may be.
+	Exists func(path string) bool
+	// ReadFile reads a small file. The file itself is never a link; folders
+	// on the way may be.
 	ReadFile func(path string) ([]byte, error)
 	Run      func(ctx context.Context, name string, args ...string) ([]byte, error)
 	// Apps lists installed application names.
@@ -169,6 +172,9 @@ func (p *prober) fileExists(name string) bool {
 	var path string
 	switch {
 	case strings.HasPrefix(name, "~/"):
+		if p.m.Home == "" {
+			return false
+		}
 		path = filepath.Join(p.m.Home, filepath.FromSlash(name[2:]))
 	case strings.HasPrefix(name, "/"):
 		if p.m.GOOS == "windows" {

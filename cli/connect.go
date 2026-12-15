@@ -50,7 +50,7 @@ func newConnectCommand(d deps) *cobra.Command {
 			if !term.Interactive() {
 				return fmt.Errorf("connect asks for the credential, so it needs a terminal. In scripts and CI, set %s instead", formVars(info.ID, chosen))
 			}
-			kr := d.keyring()
+			kr := d.keyring(true)
 			if ok, why := kr.Available(); !ok {
 				return fmt.Errorf("there is no OS keychain here (%s), so nothing can be stored. Set %s instead", why, formVars(info.ID, chosen))
 			}
@@ -115,6 +115,8 @@ func newConnectCommand(d deps) *cobra.Command {
 			case err == nil:
 			case errors.Is(err, detect.ErrItemTooLarge):
 				return fmt.Errorf("the credential is too large for the OS keychain. Set %s instead", formVars(info.ID, chosen))
+			case errors.Is(err, detect.ErrKeychainTimeout):
+				return errors.New(`the OS keychain did not answer in time, so the credential may not be stored. Run "trustabl-discover doctor" to check`)
 			case errors.Is(err, detect.ErrNoKeychain):
 				return fmt.Errorf("there is no OS keychain here, so nothing can be stored. Set %s instead", formVars(info.ID, chosen))
 			default:
@@ -145,7 +147,7 @@ func newDisconnectCommand(d deps) *cobra.Command {
 				return err
 			}
 			_, known := reg.Get(id)
-			kr := d.keyring()
+			kr := d.keyring(true)
 			if ok, why := kr.Available(); !ok {
 				return fmt.Errorf("there is no OS keychain here (%s), so there is nothing to remove", why)
 			}
@@ -163,6 +165,8 @@ func newDisconnectCommand(d deps) *cobra.Command {
 				} else {
 					fmt.Fprintln(out, "No credential is stored under that name.")
 				}
+			case errors.Is(err, detect.ErrKeychainTimeout):
+				return errors.New(`the OS keychain did not answer in time, so the credential may still be stored. Run "trustabl-discover doctor" to check`)
 			default:
 				return errors.New("the OS keychain would not remove the credential")
 			}

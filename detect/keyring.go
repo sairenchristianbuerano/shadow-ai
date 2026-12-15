@@ -12,6 +12,10 @@ import (
 	"github.com/zalando/go-keyring"
 )
 
+// InteractiveTimeout is the keychain time limit for a caller with a person at
+// the terminal, long enough to answer an unlock dialog.
+const InteractiveTimeout = 2 * time.Minute
+
 // Service is the keychain service name every item is stored under.
 const Service = "trustabl-discover"
 
@@ -32,7 +36,9 @@ var (
 	// ErrItemDamaged means a stored item is not one this tool wrote.
 	ErrItemDamaged = errors.New("detect: the stored credential cannot be read, run connect again")
 
-	errTimedOut = errors.New("detect: the OS keychain did not answer")
+	// ErrKeychainTimeout means a keychain call did not answer in time. The
+	// call may still finish later, so an item may or may not have changed.
+	ErrKeychainTimeout = errors.New("detect: the OS keychain did not answer in time")
 )
 
 // Item is what is stored for one connector.
@@ -54,7 +60,9 @@ type Keyring interface {
 
 // KeyringOptions tunes NewKeyring. Zero values pick the defaults.
 type KeyringOptions struct {
-	// Timeout limits each call. Zero is 10 seconds.
+	// Timeout limits each call. Zero is 10 seconds. A caller with a person
+	// at the terminal passes InteractiveTimeout, so the person can answer an
+	// unlock dialog.
 	Timeout time.Duration
 	// Bus says whether the OS keychain can be reached. Nil checks for a
 	// D-Bus session where that matters and says yes elsewhere.
@@ -106,11 +114,11 @@ func (k *osKeyring) isDown() bool {
 	return k.down
 }
 
-// call runs fn with the time limit. It returns errNoKeychain when the bus is
-// down or an earlier call timed out, and errTimedOut when this one did.
+// call runs fn with the time limit. It returns ErrNoKeychain when the bus is
+// down, and ErrKeychainTimeout when this call or an earlier one timed out.
 func (k *osKeyring) call(fn func() (string, error)) (string, error) {
 	if k.isDown() {
-		return "", errTimedOut
+		return "", ErrKeychainTimeout
 	}
 	if up, _ := k.bus(); !up {
 		return "", ErrNoKeychain
@@ -133,7 +141,7 @@ func (k *osKeyring) call(fn func() (string, error)) (string, error) {
 		k.mu.Lock()
 		k.down = true
 		k.mu.Unlock()
-		return "", errTimedOut
+		return "", ErrKeychainTimeout
 	}
 }
 
@@ -142,6 +150,8 @@ func mapErr(err error) error {
 	switch {
 	case err == nil:
 		return nil
+	case errors.Is(err, ErrKeychainTimeout):
+		return ErrKeychainTimeout
 	case errors.Is(err, keyring.ErrNotFound):
 		return ErrNotStored
 	case errors.Is(err, keyring.ErrSetDataTooBig):
@@ -163,7 +173,7 @@ func (k *osKeyring) Available() (bool, string) {
 	switch {
 	case err == nil, errors.Is(err, keyring.ErrNotFound):
 		return true, ""
-	case errors.Is(err, errTimedOut):
+	case errors.Is(err, ErrKeychainTimeout):
 		return false, "the OS keychain did not answer"
 	default:
 		return false, "the OS keychain refused the request"

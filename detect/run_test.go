@@ -135,3 +135,29 @@ func TestChildEnv(t *testing.T) {
 		t.Fatalf("tail = %v", tail)
 	}
 }
+
+func TestChildEnv_DropsTrustablVariables(t *testing.T) {
+	got := childEnv([]string{
+		"PATH=/usr/bin", "HOME=/home/dana",
+		"TRUSTABL_OKTA_TOKEN=example", "trustabl_slack_token=example",
+		"TRUSTABL_COLLECTOR_TOKEN=example",
+	})
+	has := func(prefix string) bool {
+		for _, e := range got {
+			if strings.HasPrefix(e, prefix) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, gone := range []string{"TRUSTABL_OKTA_TOKEN", "trustabl_slack_token", "TRUSTABL_COLLECTOR_TOKEN"} {
+		if has(gone + "=") {
+			t.Errorf("%s reached the child", gone)
+		}
+	}
+	for _, kept := range []string{"PATH=", "HOME="} {
+		if !has(kept) {
+			t.Errorf("%s was dropped", kept)
+		}
+	}
+}

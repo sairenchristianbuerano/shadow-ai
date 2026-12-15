@@ -22,8 +22,9 @@ const (
 	attrRecallOnDataAcc = 0x400000
 )
 
-// readSmallFile reads a regular file of at most limit bytes. It refuses
-// links and files that a read would download.
+// readSmallFile reads a regular file of at most limit bytes. The file itself
+// is never a link; folders on the way may be. It also refuses files that a
+// read would download.
 func readSmallFile(path string, limit int64) ([]byte, error) {
 	before, err := os.Lstat(path)
 	if err != nil {
