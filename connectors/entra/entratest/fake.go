@@ -53,6 +53,13 @@ type Fake struct {
 	TeamGrants         map[string][]map[string]any
 	// FailTeams makes one team's consents fail, as a team being deleted can.
 	FailTeams map[string]bool
+	// FailPage makes one request of a read answer 500: the read's name to the
+	// number of the request, counted from 1, so a read of several pages can fail
+	// on a later one.
+	FailPage map[string]int
+	// FailPrincipals makes the read of one service principal, by object id,
+	// answer 500.
+	FailPrincipals map[string]bool
 	// PageSize caps the items on a page, so a read pages.
 	PageSize int
 
@@ -64,6 +71,7 @@ type Fake struct {
 	refuseAll bool
 	throttled bool
 	requests  []string
+	hits      map[string]int
 }
 
 // IssueToken makes a token the stand-in accepts as a Graph bearer, and returns
@@ -204,6 +212,11 @@ func (f *Fake) graph(name string, h http.HandlerFunc) http.HandlerFunc {
 			f.throttled = true
 		}
 		noPremium := f.NoPremium
+		if f.hits == nil {
+			f.hits = map[string]int{}
+		}
+		f.hits[name]++
+		failNow := f.FailPage[name] == f.hits[name]
 		f.mu.Unlock()
 		if scheme != "Bearer" || !known || refused {
 			f.graphError(w, 401, "InvalidAuthenticationToken", "Access token is empty or invalid.")
@@ -220,6 +233,10 @@ func (f *Fake) graph(name string, h http.HandlerFunc) http.HandlerFunc {
 		}
 		if f.Deny[name] {
 			f.graphError(w, 403, "Authorization_RequestDenied", "Insufficient privileges to complete the operation.")
+			return
+		}
+		if failNow {
+			f.graphError(w, 500, "InternalServerError", "Failed to execute backend request.")
 			return
 		}
 		h(w, r)
@@ -319,6 +336,10 @@ func (f *Fake) teamGrants(w http.ResponseWriter, r *http.Request) {
 }
 
 func (f *Fake) servicePrincipal(w http.ResponseWriter, r *http.Request) {
+	if f.FailPrincipals[r.PathValue("id")] {
+		f.graphError(w, 500, "InternalServerError", "Failed to execute backend request.")
+		return
+	}
 	sp, ok := f.ServicePrincipals[r.PathValue("id")]
 	if !ok {
 		f.graphError(w, 404, "Request_ResourceNotFound", "Resource does not exist or one of its queried reference-property objects are not present.")

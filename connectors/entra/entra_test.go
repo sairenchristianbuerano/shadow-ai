@@ -472,3 +472,96 @@ func TestGolden(t *testing.T) {
 	}
 	goldentest.Run(t, entra.New(), goldentest.Load(t, entratest.Golden, "testdata/golden/demo.json"), cred)
 }
+
+// partial runs the pass through the runner and returns its result, which must
+// say partial.
+func (s *setup) partial(t *testing.T) connector.Result {
+	t.Helper()
+	res, err := runner(s.srv.URL).Run(context.Background(), []connector.Job{{
+		Connector: entra.New(), Settings: s.in.Settings, Credential: s.in.Credential, Cursor: s.in.Cursor,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := res[0]
+	if r.Status != connector.StatusPartial || r.Problem != nil {
+		t.Fatalf("status %s, problem %v, gaps %v", r.Status, r.Problem, r.Output.Gaps)
+	}
+	return r
+}
+
+// A later page of grants that fails keeps the grants of the pages before it.
+func TestSync_GrantsLaterPageFails(t *testing.T) {
+	s := newSetup(t, func(f *entratest.Fake) { f.FailPage = map[string]int{entratest.ReadGrants: 2} })
+	r := s.partial(t)
+	if got := gapCodes(r.Output); got[entra.GapGrants] != connector.CodeProviderError || len(got) != 1 {
+		t.Fatalf("gaps %v", r.Output.Gaps)
+	}
+	got := agents(r.Output.Observations)
+	if _, ok := got["oauth:"+entratest.DemoClaudeAppID+":dana@corp.test oauth_grant"]; !ok {
+		t.Fatalf("the grants of the first page were dropped: %v", got)
+	}
+	if _, ok := got["oauth:"+entratest.DemoChatGPTAppID+":lee@corp.test log_event"]; !ok {
+		t.Errorf("the sign-ins were not read after the grants stopped: %v", got)
+	}
+}
+
+// A service principal read that fails part-way keeps the grants already tied to
+// an agent, and says why the rest were not.
+func TestSync_ServicePrincipalFailsPartWay(t *testing.T) {
+	// The second client in the grant list, ChatGPT's, fails: Claude's are done.
+	s := newSetup(t, func(f *entratest.Fake) {
+		f.FailPrincipals = map[string]bool{"a1000000-0000-4000-8000-000000000002": true}
+	})
+	r := s.partial(t)
+	if got := gapCodes(r.Output); got[entra.GapApps] != connector.CodeProviderError || len(got) != 1 {
+		t.Fatalf("gaps %v", r.Output.Gaps)
+	}
+	claude, ok := agents(r.Output.Observations)["oauth:"+entratest.DemoClaudeAppID+":dana@corp.test oauth_grant"]
+	if !ok {
+		t.Fatalf("the resolved grants were dropped: %v", r.Output.Observations)
+	}
+	want := []string{"00000003-0000-0ff1-ce00-000000000000/AllSites.Read", "Files.Read.All", "Sites.Read.All", "User.Read"}
+	if !slices.Equal(claude.Evidence["scopes"].([]string), want) {
+		t.Errorf("scopes %v", claude.Evidence["scopes"])
+	}
+	if _, ok := agents(r.Output.Observations)["platform:entra:"+entratest.DemoChatGPTAppID+" oauth_grant"]; ok {
+		t.Error("a grant whose app was not read was reported")
+	}
+}
+
+// A resource app that cannot be read keeps the grant's app, without scopes of an
+// API that is not known.
+func TestSync_ResourceLookupFails(t *testing.T) {
+	s := newSetup(t, func(f *entratest.Fake) {
+		f.FailPrincipals = map[string]bool{"a1000000-0000-4000-8000-000000000004": true}
+	})
+	r := s.partial(t)
+	if got := gapCodes(r.Output); got[entra.GapApps] != connector.CodeProviderError || len(got) != 1 {
+		t.Fatalf("gaps %v", r.Output.Gaps)
+	}
+	claude, ok := agents(r.Output.Observations)["oauth:"+entratest.DemoClaudeAppID+":dana@corp.test oauth_grant"]
+	if !ok {
+		t.Fatalf("the resolved grants were dropped: %v", r.Output.Observations)
+	}
+	want := []string{"Files.Read.All", "Sites.Read.All", "User.Read"}
+	if !slices.Equal(claude.Evidence["scopes"].([]string), want) {
+		t.Errorf("scopes %v", claude.Evidence["scopes"])
+	}
+}
+
+// A later page of sign-ins that fails keeps the sign-ins of the pages before it,
+// and the cursor resumes after them.
+func TestSync_SignInsLaterPageFails(t *testing.T) {
+	s := newSetup(t, func(f *entratest.Fake) { f.FailPage = map[string]int{entratest.ReadSignIns: 2} })
+	r := s.partial(t)
+	if got := gapCodes(r.Output); got[entra.GapSignIns] != connector.CodeProviderError || len(got) != 1 {
+		t.Fatalf("gaps %v", r.Output.Gaps)
+	}
+	if _, ok := agents(r.Output.Observations)["oauth:"+entratest.DemoChatGPTAppID+":lee@corp.test log_event"]; !ok {
+		t.Fatalf("the sign-ins of the first page were dropped: %v", r.Output.Observations)
+	}
+	if want := `{"sign_ins_since":"` + connectortest.Now.Add(-5*time.Hour).UTC().Format(time.RFC3339) + `"}`; r.Output.Cursor != want {
+		t.Errorf("cursor %q, want %q", r.Output.Cursor, want)
+	}
+}

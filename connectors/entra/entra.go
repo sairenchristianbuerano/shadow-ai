@@ -339,8 +339,11 @@ func (p *pass) observeGrants(ctx context.Context) {
 		}
 		var pg page[grant]
 		if err := p.get(ctx, next, "/oauth2PermissionGrants", &pg); err != nil {
-			p.gap(GapGrants, gapCode(err), "The credential could not read delegated permission grants (Directory.Read.All), so agents people granted access are not seen.")
-			return
+			p.gap(GapGrants, gapCode(err), "The credential could not read delegated permission grants (Directory.Read.All) past the pages already read, so some agents people granted access are not seen.")
+			if ctx.Err() != nil || i == 0 {
+				return
+			}
+			break
 		}
 		p.out.Read += len(pg.Value)
 		grants = append(grants, pg.Value...)
@@ -379,13 +382,16 @@ func (p *pass) observeGrants(ctx context.Context) {
 			gathered[k] = a
 		}
 		resource := p.servicePrincipal(ctx, g.ResourceID)
+		if resource == nil && p.spStop != "" {
+			// Which API the scopes are for is not known, so none is written.
+			continue
+		}
 		for _, s := range strings.Fields(g.Scope) {
 			a.scopes[qualify(resource, s)] = true
 		}
 	}
 	if p.spStop != "" {
-		p.gap(GapApps, p.spStop, "The credential could not read service principals (Application.Read.All), so a grant cannot be tied to an agent.")
-		return
+		p.gap(GapApps, p.spStop, "The credential could not read all service principals (Application.Read.All), so a grant cannot always be tied to an agent.")
 	}
 	p.out.Read++
 	keys := make([]key, 0, len(gathered))
@@ -526,6 +532,8 @@ func (p *pass) observeSignIns(ctx context.Context) {
 	gathered := map[key]*acc{}
 	newest := since
 	more := false
+	failed := false
+	pages := 0
 	for i := 0; next != ""; i++ {
 		if i == signInPagesPerPass {
 			more = true
@@ -533,14 +541,20 @@ func (p *pass) observeSignIns(ctx context.Context) {
 		}
 		var pg page[signIn]
 		if err := p.get(ctx, next, "/auditLogs/signIns", &pg); err != nil {
-			p.out.Cursor = p.in.Cursor
 			if connector.CodeOf(err) == licenceErrorCode {
+				p.out.Cursor = p.in.Cursor
 				p.gap(GapSignInsLicence, connector.CodeNotLicensed, "Entra sign-in logs need Microsoft Entra ID P1 or P2, which this tenant does not have, so agents seen only in sign-ins are not found.")
 				return
 			}
 			p.gap(GapSignIns, gapCode(err), "The credential could not read sign-in logs (AuditLog.Read.All), so agents seen only in sign-ins are not found.")
-			return
+			if pages == 0 || ctx.Err() != nil {
+				p.out.Cursor = p.in.Cursor
+				return
+			}
+			failed = true
+			break
 		}
+		pages++
 		p.out.Read += len(pg.Value)
 		for _, s := range pg.Value {
 			at, err := time.Parse(time.RFC3339Nano, s.CreatedDateTime)
@@ -570,10 +584,12 @@ func (p *pass) observeSignIns(ctx context.Context) {
 		}
 		next = pg.NextLink
 	}
-	p.out.Read++
+	if !failed {
+		p.out.Read++
+	}
 	if more {
 		p.gap(GapSignInsBacklog, connector.CodeLimitReached, "Entra holds more sign-ins than one pass reads. The next pass goes on from where this one stopped.")
-	} else {
+	} else if !failed {
 		// Read to the end: the next pass reads back as far as a sign-in can
 		// arrive late, even past the newest one this pass saw, since one older
 		// than that may not have reached the log yet. What it reads twice it
