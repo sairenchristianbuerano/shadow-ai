@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -483,7 +484,7 @@ func TestSync_AzTokenRefusedForIdentitiesIsAGap(t *testing.T) {
 // Packages of one manifest are one agent; an id the fingerprint cannot spell is
 // hashed; availability nobody gave is no status.
 func TestReconcile_ManifestsIDsAndStatus(t *testing.T) {
-	p := &pass{tenant: a3t.SampleTenant, studio: map[string]string{}}
+	p := &pass{tenant: a3t.SampleTenant, studio: map[string][]string{}}
 	tl := &tally{gaps: map[string]string{}}
 	pkgs := []*pkg{
 		{ID: "P_a", Type: "shared", ManifestID: "M-1", AvailableTo: "some", DisplayName: "Planner"},
@@ -709,5 +710,189 @@ func TestDetect_ReadsOnlyTheEntraFamily(t *testing.T) {
 	}
 	if _, err := New().Detect(context.Background(), env); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The same Copilot Studio bot in two environments is not guessed at: the
+// registry agent keeps its own record and the pass names the gap.
+func TestSync_ABotInTwoEnvironmentsIsNotJoined(t *testing.T) {
+	other := "default-other/" + a3t.SampleHRHelperBot
+	out := run(t, a3t.Sample(), studioView(hrStudio, other))
+	fps := byFingerprint(out.Observations)
+	if len(fps["platform:copilot-studio:"+hrStudio]) != 0 || len(fps["platform:copilot-studio:"+other]) != 0 {
+		t.Error("the registry agent was joined to one of two environments")
+	}
+	if len(fps["platform:entra-agent-id:"+a3t.SampleHRHelperIdentity]) == 0 {
+		t.Error("the registry agent lost its own record")
+	}
+	if gapReason(out, GapStudioAmbiguous) != connector.CodePartial {
+		t.Errorf("gaps %v", out.Gaps)
+	}
+	if gapReason(out, GapStudioPending) != "" {
+		t.Errorf("an ambiguous agent is not pending: %v", out.Gaps)
+	}
+
+	// One environment only: joined as before, and no gap.
+	out = run(t, a3t.Sample(), studioView(hrStudio))
+	if gapReason(out, GapStudioAmbiguous) != "" {
+		t.Errorf("gaps %v", out.Gaps)
+	}
+}
+
+// One identity whose owners answer 500 keeps the identity list: the others
+// keep their records and owners, and the pass names the gap.
+func TestSync_OneFailedOwnersListKeepsTheOtherIdentities(t *testing.T) {
+	f := a3t.Sample()
+	f.OwnersFail = a3t.SampleSalesIdentity
+	out := run(t, f, connectortest.View{})
+	if gapReason(out, GapIdentitiesUnread) != "" {
+		t.Errorf("the identity list was thrown away: %v", out.Gaps)
+	}
+	if gapReason(out, GapOwnersUnread) == "" {
+		t.Errorf("gaps %v", out.Gaps)
+	}
+	fps := byFingerprint(out.Observations)
+	hr := fps["platform:entra-agent-id:"+a3t.SampleHRHelperIdentity]
+	if len(hr) != 2 {
+		t.Errorf("HR helper kept %d observations, want its owner and sponsor", len(hr))
+	}
+	if len(fps["platform:entra-agent-id:"+a3t.SampleOrphanIdentity]) == 0 {
+		t.Error("an identity with no package lost its record")
+	}
+}
+
+// A package id that is not an opaque id is not put in a path: no details call
+// is made for it, and it counts toward the details gap.
+func TestSync_ABadPackageIDMakesNoDetailsCall(t *testing.T) {
+	var mu sync.Mutex
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked = append(asked, r.URL.EscapedPath())
+		mu.Unlock()
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/oauth2/v2.0/token"):
+			_, _ = w.Write([]byte(`{"access_token":"t","expires_in":3600}`))
+		case r.URL.Path == packagesPath:
+			_, _ = w.Write([]byte(`{"value":[
+				{"id":"a/b","type":"custom","displayName":"One","elementTypes":["bot"]},
+				{"id":"..","type":"custom","displayName":"Two","elementTypes":["bot"]},
+				{"id":"P_ok.1","type":"custom","displayName":"Three","elementTypes":["bot"]}]}`))
+		case r.URL.Path == identitiesPath:
+			_, _ = w.Write([]byte(`{"value":[]}`))
+		default:
+			_, _ = w.Write([]byte(`{"elementDetails":[]}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	in := connectortest.Input(settings(), secret())
+	in.Endpoints = map[string]string{"login": srv.URL, "graph": srv.URL}
+	out, err := New().Sync(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gapReason(out, GapDetailsUnread) == "" {
+		t.Errorf("gaps %v", out.Gaps)
+	}
+	var details []string
+	for _, a := range asked {
+		if strings.HasPrefix(a, packagesPath+"/") {
+			details = append(details, a)
+		}
+	}
+	if len(details) != 1 || details[0] != packagesPath+"/P_ok.1" {
+		t.Errorf("details calls %q, want only the valid id, escaped once", details)
+	}
+	for _, good := range []string{"P_ok.1", "P_4e7a1b2c-hr-helper-shared", "a-b_c"} {
+		if !packageIDShape.MatchString(good) {
+			t.Errorf("%q refused", good)
+		}
+	}
+	for _, bad := range []string{"", ".", "..", "a/b", "a b", "a%2Fb", "../x", ".hidden"} {
+		if packageIDShape.MatchString(bad) {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+// A second identity stands in for a first one Graph did not list; none listed
+// leaves the identity unlinked.
+func TestReconcile_ASecondIdentityStandsInForAMissingFirst(t *testing.T) {
+	const first, second = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa", "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb"
+	pkgs := func() []*pkg {
+		return []*pkg{
+			{ID: "P_a", Type: "custom", ManifestID: "m-1", DisplayName: "Planner", AgentIdentityID: first},
+			{ID: "P_b", Type: "shared", ManifestID: "m-1", DisplayName: "Planner", AgentIdentityID: second},
+		}
+	}
+	p := &pass{tenant: a3t.SampleTenant, studio: map[string][]string{}}
+	tl := &tally{gaps: map[string]string{}}
+	i2 := &identity{ID: second, people: map[string]map[string]bool{"dana@corp.test": {"owner": true}}}
+	agents := p.reconcile(pkgs(), []*identity{i2}, tl)
+	var planner *agent
+	for _, a := range agents {
+		if a.name == "Planner" {
+			planner = a
+		}
+	}
+	if planner == nil || planner.identity != i2 || !i2.linked {
+		t.Fatalf("second identity not attached: %+v linked %v", planner, i2.linked)
+	}
+
+	lone := &identity{ID: "cccccccc-3333-4333-8333-cccccccccccc", people: map[string]map[string]bool{}}
+	p.reconcile(pkgs(), []*identity{lone}, tl)
+	if lone.linked {
+		t.Error("an identity no package names was linked")
+	}
+}
+
+// A pass whose time ends after it read something returns what it read, so the
+// Runner can add its timeout gap; one that read nothing fails.
+func TestSync_ATimeoutAfterReadingKeepsTheOutput(t *testing.T) {
+	f := a3t.Sample()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	inner := a3t.Handler(f)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, packagesPath+"/") {
+			cancel() // the pass's time ends once the lists are read
+		}
+		inner.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	in := connectortest.Input(settings(), secret())
+	in.Endpoints = map[string]string{"login": srv.URL, "graph": srv.URL}
+	out, err := New().Sync(ctx, in)
+	if err != nil || out == nil || out.Read == 0 {
+		t.Fatalf("out %+v, err %v", out, err)
+	}
+
+	done, stop := context.WithCancel(context.Background())
+	stop()
+	if _, err := New().Sync(done, in); err == nil {
+		t.Error("a pass that read nothing did not fail")
+	}
+}
+
+// A client secret of spaces is no secret: detection treats it as unset.
+func TestDetect_ABlankSecretIsUnset(t *testing.T) {
+	env := connectortest.FakeEnv{
+		Vars: map[string]string{
+			"TRUSTABL_ENTRA_TENANT_ID":     a3t.SampleTenant,
+			"TRUSTABL_ENTRA_CLIENT_ID":     a3t.SampleClientID,
+			"TRUSTABL_ENTRA_CLIENT_SECRET": " \n ",
+		},
+	}
+	a, err := New().Detect(context.Background(), env.Env())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Detected {
+		t.Errorf("availability %+v", a)
+	}
+	env.Vars["TRUSTABL_ENTRA_CLIENT_SECRET"] = "  " + a3t.SampleClientSecret + "\n"
+	a, _ = New().Detect(context.Background(), env.Env())
+	if a.Credential["client_secret"] != a3t.SampleClientSecret {
+		t.Errorf("availability %+v", a)
 	}
 }

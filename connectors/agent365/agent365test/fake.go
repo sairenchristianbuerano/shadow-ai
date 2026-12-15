@@ -53,6 +53,9 @@ type Fake struct {
 	// OwnersGone answers 404 for every identity's owners, as for identities deleted
 	// since the list was read.
 	OwnersGone bool
+	// OwnersFail is an identity id whose owners answer 500, as for one identity
+	// Graph fails to read while the others answer.
+	OwnersFail string
 	// Empty serves a tenant with nothing in it: no packages and no identities.
 	Empty bool
 
@@ -161,6 +164,10 @@ func Handler(f *Fake) http.Handler {
 			id, role, _ := strings.Cut(strings.TrimPrefix(p, "/v1.0/servicePrincipals/"), "/microsoft.graph.agentIdentity/")
 			if f.IdentitiesForbidden || (role == "sponsors" && f.SponsorsForbidden) {
 				graphError(w, http.StatusForbidden, "Authorization_RequestDenied", "Insufficient privileges to complete the operation.")
+				return
+			}
+			if role == "owners" && f.OwnersFail != "" && strings.EqualFold(id, f.OwnersFail) {
+				graphError(w, http.StatusInternalServerError, "InternalServerError", "Something went wrong.")
 				return
 			}
 			if role == "owners" && f.OwnersGone {

@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -77,6 +78,10 @@ const (
 	// copilot-studio connector did not find. They join its records once it
 	// does, rather than make records of their own that would outlive the join.
 	GapStudioPending = "copilot-studio-agents-pending"
+	// GapStudioAmbiguous: a registry agent names a Copilot Studio bot that the
+	// copilot-studio connector found in more than one environment, so the join
+	// would be a guess. The registry agent keeps its own record.
+	GapStudioAmbiguous = "copilot-studio-agents-ambiguous"
 	// GapUnreadable: an entry Graph sent that this could not read at all.
 	GapUnreadable = "entries-unreadable"
 	// GapOverLimit: more agents or identities than one pass reads.
@@ -191,9 +196,12 @@ func (t *tally) skip() {
 type pass struct {
 	tenant string
 	graph  *graph
-	// studio maps a Copilot Studio bot id to its <environment>/<bot id>, as the
-	// run found them.
-	studio map[string]string
+	// studio maps a Copilot Studio bot id to its <environment>/<bot id> ids, as
+	// the run found them: one for each environment the bot is in.
+	studio map[string][]string
+	// studioAmbiguous says a registry agent named a bot found in more than one
+	// environment.
+	studioAmbiguous bool
 	// studioSynced says the copilot-studio connector read in this run, so a
 	// Copilot Studio agent waits for its record rather than making its own.
 	studioSynced bool
@@ -227,12 +235,15 @@ func newPass(in connector.Input) (*pass, error) {
 	default:
 		return nil, connector.Problemf(connector.CodeNotConnected, "credential is missing or is neither a client secret nor an access token")
 	}
-	p := &pass{tenant: tenant, graph: &graph{client: in.Client, base: graphBase, token: tok}, studio: map[string]string{}}
+	p := &pass{tenant: tenant, graph: &graph{client: in.Client, base: graphBase, token: tok}, studio: map[string][]string{}}
 	if in.Run != nil {
 		p.studioSynced = in.Run.Synced(PlatformCopilotStudio)
 		for _, id := range in.Run.PlatformIDs(PlatformCopilotStudio) {
 			if _, bot, ok := strings.Cut(id, "/"); ok && bot != "" {
-				p.studio[strings.ToLower(bot)] = id
+				b := strings.ToLower(bot)
+				if !slices.Contains(p.studio[b], id) {
+					p.studio[b] = append(p.studio[b], id)
+				}
 			}
 		}
 	}
@@ -287,14 +298,19 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 		log.Warn("agent365: the Agent 365 registry was not read this pass", "code", connector.ProblemOf(pkgErr).Code)
 		t.gap(GapRegistryUnread, platform.GapReason(pkgErr))
 	}
-	if idErr != nil && pkgErr != nil && !refused(idErr, http.StatusUnauthorized, http.StatusForbidden) &&
+	// A pass that ran out of time after it read something reports that: the
+	// Runner adds its own timeout gap to a pass that returns no error.
+	if err := ctx.Err(); err != nil && p.graph.read.Load() == 0 {
+		return nil, err
+	}
+	if ctx.Err() == nil && idErr != nil && pkgErr != nil && !refused(idErr, http.StatusUnauthorized, http.StatusForbidden) &&
 		!refused(pkgErr, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound) {
 		return nil, errors.Join(idErr, pkgErr)
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
 	agents := p.reconcile(packages, identities, t)
+	if p.studioAmbiguous {
+		t.gap(GapStudioAmbiguous, connector.CodePartial)
+	}
 	if !registryRead {
 		t.gap(GapWithoutIdentity, connector.CodeNotVisible)
 	}
@@ -436,11 +452,17 @@ func (p *pass) readIdentities(ctx context.Context, t *tally) ([]*identity, error
 					case refused(err, http.StatusNotFound):
 						// deleted since the list was read
 					case err != nil:
-						mu.Lock()
-						if firstErr == nil {
-							firstErr = err
+						// One identity's list failing costs that list, not every identity.
+						// Only a token that fails, or time that ends, fails the read.
+						if isToken(err) || ctx.Err() != nil {
+							mu.Lock()
+							if firstErr == nil {
+								firstErr = err
+							}
+							mu.Unlock()
+							continue
 						}
-						mu.Unlock()
+						t.gap(gapName, platform.GapReason(err))
 					}
 				}
 			}
@@ -590,7 +612,14 @@ func (p *pass) readPackages(ctx context.Context, t *tally, log *slog.Logger) ([]
 			defer wg.Done()
 			for k := range work {
 				var d packageDetail
-				err := p.graph.get(ctx, p.graph.url(packagesPath+"/"+url.PathEscape(k.id()), nil), packagesPath+"/{id}", &d)
+				var err error
+				if packageIDShape.MatchString(k.id()) {
+					// The id is a path segment of its own: the shape holds nothing
+					// that needs escaping, and graph.url escapes the path once.
+					err = p.graph.get(ctx, p.graph.url(packagesPath+"/"+k.id(), nil), packagesPath+"/{id}", &d)
+				} else {
+					err = connector.Problemf(connector.CodeProviderError, "a package id is not an opaque id")
+				}
 				if err != nil {
 					if isToken(err) {
 						tokenErr.CompareAndSwap(nil, err)
@@ -704,14 +733,26 @@ func (p *pass) reconcile(pkgs []*pkg, identities []*identity, t *tally) []*agent
 	withoutIdentity, pending := false, false
 	for _, r := range roots {
 		a, idents := p.registryAgent(groups[r])
+		if a != nil && a.identity == nil {
+			// The first identity the agent names that Graph listed is its own; when
+			// the first is missing, a later one stands in for it.
+			for _, id := range idents {
+				if byID[id] != nil {
+					a.identityID = id
+					break
+				}
+			}
+		}
 		for _, id := range idents {
 			if i := byID[id]; i != nil {
-				i.linked = true // its record is the registry agent's, or waits with it
 				switch {
 				case a == nil:
+					i.linked = true // its record waits with the registry agent
 				case a.identity == nil && id == a.identityID:
+					i.linked = true
 					a.identity = i
 				case a.identity != nil:
+					i.linked = true
 					for person, roles := range i.people { // a second identity of one agent
 						if a.identity.people[person] == nil {
 							a.identity.people[person] = map[string]bool{}
@@ -833,15 +874,23 @@ func (p *pass) registryAgent(group []*pkg) (*agent, []string) {
 	if len(idents) > 0 {
 		a.identityID = idents[0]
 	}
+	ambiguous := false
 	for _, b := range bots {
-		if id, ok := p.studio[b]; ok {
+		ids := p.studio[b]
+		if len(ids) > 1 {
+			ambiguous = true
+			p.studioAmbiguous = true
+			continue
+		}
+		if len(ids) == 1 {
+			id := ids[0]
 			env, _, _ := strings.Cut(id, "/")
 			a.platform, a.agentID, a.environment = PlatformCopilotStudio, b, env
 			a.fingerprint = "platform:" + PlatformCopilotStudio + ":" + id
 			break
 		}
 	}
-	if a.fingerprint == "" && studioBuilt && p.studioSynced {
+	if a.fingerprint == "" && studioBuilt && p.studioSynced && !ambiguous {
 		return nil, idents
 	}
 	if a.fingerprint == "" {
@@ -864,6 +913,10 @@ func (p *pass) registryAgent(group []*pkg) (*agent, []string) {
 	a.name = schema.NameOr(a.agentID, name)
 	return a, idents
 }
+
+// packageIDShape is what a package id may be to be put in a path: letters,
+// digits, - _ and ., and not . or .. (the first character is never a dot).
+var packageIDShape = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]{0,254}$`)
 
 // opaqueShape is the schema's: what a platform fingerprint's id may be.
 var opaqueShape = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._:/@-]{0,254}$`)

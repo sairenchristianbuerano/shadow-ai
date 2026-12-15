@@ -23,7 +23,7 @@ func (c *Connector) Detect(ctx context.Context, env connector.Env) (connector.Av
 	tenant, _ := env.Getenv("TRUSTABL_ENTRA_TENANT_ID")
 	client, _ := env.Getenv("TRUSTABL_ENTRA_CLIENT_ID")
 	secret, _ := env.Getenv("TRUSTABL_ENTRA_CLIENT_SECRET")
-	tenant, client = strings.TrimSpace(tenant), strings.TrimSpace(client)
+	tenant, client, secret = strings.TrimSpace(tenant), strings.TrimSpace(client), strings.TrimSpace(secret)
 	if tenant != "" && client != "" && secret != "" && checkGUID(tenant) == "" {
 		return connector.Availability{
 			Detected:   true,
