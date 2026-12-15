@@ -221,8 +221,9 @@ func fillTable(t *idTable, k kind, field string, entries []fileID, path string) 
 	return nil
 }
 
-// prepareFolder makes the state folder when it is not there. A folder that
-// exists is left as it is.
+// prepareFolder makes the state folder when it is not there and makes it
+// private. A folder that exists keeps its permissions, but one that other
+// users can write to is refused where that can be checked.
 func prepareFolder(dir string) error {
 	info, err := os.Stat(dir)
 	switch {
@@ -230,12 +231,12 @@ func prepareFolder(dir string) error {
 		if !info.IsDir() {
 			return fmt.Errorf("state: %s is not a folder", dir)
 		}
-		return nil
+		return checkFolder(dir, info)
 	case errors.Is(err, os.ErrNotExist):
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return fmt.Errorf("state: cannot make the state folder %s: %w", dir, err)
 		}
-		return nil
+		return restrictFolder(dir)
 	}
 	return fmt.Errorf("state: cannot use the state folder %s: %w", dir, err)
 }
@@ -253,6 +254,10 @@ func openLock(root *os.Root, dir string) (*os.File, error) {
 			return nil, fmt.Errorf("%w: %s", ErrLocked, dir)
 		}
 		return nil, fmt.Errorf("state: cannot lock %s: %w", filepath.Join(dir, lockName), err)
+	}
+	if err := restrictFile(f, filepath.Join(dir, lockName)); err != nil {
+		_ = f.Close()
+		return nil, err
 	}
 	return f, nil
 }
@@ -273,6 +278,9 @@ func writeAtomic(root *os.Root, dir string, data []byte) error {
 			_ = root.Remove(tempName)
 		}
 	}()
+	if err := restrictFile(f, filepath.Join(dir, tempName)); err != nil {
+		return err
+	}
 	if _, err := f.Write(data); err != nil {
 		return fmt.Errorf("state: cannot write %s in %s: %w", tempName, dir, err)
 	}

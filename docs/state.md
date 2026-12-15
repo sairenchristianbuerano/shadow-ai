@@ -1,0 +1,41 @@
+# State between runs
+
+This page is for users and CI owners. It says what Trustabl Discover keeps between runs, where it keeps it, and how it guards it.
+
+## Where it lives
+
+By default, state lives in a `trustabl-discover` folder in your user config folder:
+
+- Linux: `$XDG_CONFIG_HOME/trustabl-discover`, or `~/.config/trustabl-discover` when `XDG_CONFIG_HOME` is not set.
+- macOS: `~/Library/Application Support/trustabl-discover`.
+- Windows: `%AppData%\trustabl-discover`.
+
+`--state-dir DIR` keeps it in another folder.
+
+Run the tool as the same user each time. A run with `sudo` can leave files in your folder that only root can open, so give such runs their own `--state-dir`.
+
+## What it keeps
+
+- For each agent and each machine: its id, when it was first seen, and the keys it is known by. A key can hold a person's address, such as the email in an OAuth grant.
+- The tools it has announced as new, and the credential prompts you skipped.
+- For each connector, when it last read in full. Reports show this as `last_ok`.
+
+It keeps no observations and no credentials. Credentials stay in the OS keychain or in environment variables.
+
+The folder holds `state.json`, the state itself, and `state.lock`, the lock below. Nothing in it expires yet.
+
+## Ids
+
+An agent gets its id from its best key the first time it is seen, and it keeps that id when sources are added or removed. When two agents turn out to be one, the one first seen earliest keeps its id, and the report lists the other id in `aliases`. If they part again later, each gets its own id back. Machines follow the same rules.
+
+## How it is kept safe
+
+- **Atomic writes.** A save writes a temp file and then puts it in place of `state.json`. A run that stops during a save leaves the old state.
+- **One run at a time.** A run holds a lock on `state.lock`. A second run on the same folder stops with exit code 2 and says the folder is in use. The system frees the lock when a run ends, even after a crash.
+- **Owner only.** A folder the tool makes can be read by you only: mode 0700 on Linux and macOS, an access list with only your user on Windows. Every file it writes is the same: mode 0600, or that access list.
+- **No shared folders.** On Linux and macOS, a folder that other users can write to is refused. Make it private with `chmod 700`, or use another folder. On Windows, a folder that already exists keeps its access list, so pick one that only you can write to.
+- **Checked on load.** A `state.json` that is damaged, edited by hand or written by a newer version stops the run and names the file. Move it away to start fresh.
+
+## In CI
+
+A CI job starts with an empty folder unless you keep one. To keep ids and first-seen dates, cache the `--state-dir` folder between runs. Without a cache, each run starts fresh: ids come from keys alone, and every agent is first seen on that run.
