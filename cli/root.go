@@ -60,6 +60,8 @@ func newRootWith(now func() time.Time, d deps) *cobra.Command {
 	root.SetHelpCommand(newHelpCommand(root))
 	root.AddCommand(newVersionCommand(now))
 	root.AddCommand(newDoctorCommand(now, d))
+	root.AddCommand(newConnectCommand(d))
+	root.AddCommand(newDisconnectCommand(d))
 	return root
 }
 
