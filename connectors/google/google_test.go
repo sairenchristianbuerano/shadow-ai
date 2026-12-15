@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto"
 	"encoding/json"
+	"errors"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
@@ -467,5 +469,136 @@ func TestDetect(t *testing.T) {
 				t.Fatalf("availability %+v, err %v", av, err)
 			}
 		})
+	}
+}
+
+// withFailure serves the same domain behind a proxy that answers a request
+// with status when fail says so.
+func withFailure(t *testing.T, s *setup, status int, fail func(*http.Request) bool) {
+	t.Helper()
+	inner := s.fake.Handler()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if fail(r) {
+			w.WriteHeader(status)
+			return
+		}
+		inner.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	s.in.Endpoints = map[string]string{"google-oauth": srv.URL, "google-admin": srv.URL}
+}
+
+func runnerStatus(t *testing.T, s *setup) string {
+	t.Helper()
+	res, err := (&connector.Runner{
+		Client:    connectortest.Options(),
+		Endpoints: s.in.Endpoints,
+		Now:       func() time.Time { return connectortest.Now },
+	}).Run(context.Background(), []connector.Job{{Connector: google.New(), Settings: s.in.Settings, Credential: s.in.Credential}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res[0].Status
+}
+
+// A server failure for one person costs that person: everyone else's tokens
+// and the audit log are kept, and the gap carries the failure's code.
+func TestSync_OnePersonsTokensFail(t *testing.T) {
+	s := newSetup(t, nil)
+	withFailure(t, s, http.StatusInternalServerError, func(r *http.Request) bool { return r.URL.Path == "/admin/directory/v1/users/100002/tokens" })
+	out := sync(t, s.in)
+	gaps := gapCodes(out)
+	if len(gaps) != 1 || gaps[google.GapTokensPartial] != connector.CodeProviderError {
+		t.Fatalf("gaps %v", out.Gaps)
+	}
+	got := agents(out.Observations)
+	if _, ok := got["oauth:"+googletest.ChatGPTClient+":dana@corp.test current"]; !ok {
+		t.Fatalf("Dana's grant is missing: %v", kinds(out.Observations))
+	}
+	if _, ok := got["oauth:"+googletest.GrokClient+":sam@corp.test granted"]; !ok {
+		t.Fatalf("the audit log's grant is missing: %v", kinds(out.Observations))
+	}
+	if st := runnerStatus(t, s); st != connector.StatusPartial {
+		t.Errorf("runner status %s", st)
+	}
+}
+
+// A spent budget stops the sweep, keeps what was read, and says budget_spent.
+func TestSync_TheBudgetRunsOutInTheSweep(t *testing.T) {
+	s := newSetup(t, nil)
+	s.in.Client = connector.NewClient(func() connector.ClientOptions {
+		o := connectortest.Options()
+		o.Budgets = []connector.Budget{{API: "google-admin", Requests: 2}}
+		return o
+	}())
+	out := sync(t, s.in)
+	if gaps := gapCodes(out); gaps[google.GapTokensPartial] != connector.CodeBudgetSpent {
+		t.Fatalf("gaps %v", out.Gaps)
+	}
+	if _, ok := agents(out.Observations)["oauth:"+googletest.ChatGPTClient+":dana@corp.test current"]; !ok {
+		t.Fatalf("Dana's grant is missing: %v", kinds(out.Observations))
+	}
+	var st map[string]string
+	_ = json.Unmarshal([]byte(out.Cursor), &st)
+	if st["users_page"] != "" {
+		t.Errorf("the next pass must start at this page: cursor %v", st)
+	}
+}
+
+// A week of the audit log that fails keeps the weeks read before it.
+func TestSync_ALaterWeekOfTheAuditLogFails(t *testing.T) {
+	s := newSetup(t, func(g *googletest.Fake) {
+		old := connectortest.Now.Add(-20 * 24 * time.Hour).UTC().Format("2006-01-02T15:04:05.000Z")
+		g.AddActivity(map[string]any{"kind": "admin#reports#activity", "id": map[string]any{"time": old, "uniqueQualifier": "9", "applicationName": "token"},
+			"actor": map[string]any{"email": "dana@corp.test"},
+			"events": []any{map[string]any{"type": "auth", "name": "authorize", "parameters": []any{
+				map[string]any{"name": "client_id", "value": googletest.GrokClient},
+				map[string]any{"name": "app_name", "value": "Grok"},
+			}}}})
+	})
+	cut := connectortest.Now.Add(-6 * 24 * time.Hour)
+	withFailure(t, s, http.StatusInternalServerError, func(r *http.Request) bool {
+		if !strings.HasPrefix(r.URL.Path, "/admin/reports/") {
+			return false
+		}
+		start, err := time.Parse(time.RFC3339, r.URL.Query().Get("startTime"))
+		return err == nil && start.After(cut)
+	})
+	out := sync(t, s.in)
+	if gaps := gapCodes(out); len(gaps) != 1 || gaps[google.GapReports] != connector.CodeProviderError {
+		t.Fatalf("gaps %v", out.Gaps)
+	}
+	if _, ok := agents(out.Observations)["oauth:"+googletest.GrokClient+":dana@corp.test granted"]; !ok {
+		t.Fatalf("the earlier week's grant is missing: %v", kinds(out.Observations))
+	}
+	if st := runnerStatus(t, s); st != connector.StatusPartial {
+		t.Errorf("runner status %s", st)
+	}
+}
+
+// A pass whose context ended returns the context's error, not gaps.
+func TestSync_ACancelledPassFails(t *testing.T) {
+	s := newSetup(t, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	out, err := google.New().Sync(ctx, s.in)
+	if !errors.Is(err, context.Canceled) || out != nil {
+		t.Fatalf("out %v, err %v", out, err)
+	}
+}
+
+// A token with no client id is not matched by its name alone.
+func TestSync_ATokenWithoutAClientIDIsSkipped(t *testing.T) {
+	s := newSetup(t, func(g *googletest.Fake) {
+		g.Tokens["100002"] = []map[string]any{{"clientId": "", "displayText": "ChatGPT", "scopes": []any{"openid"}}}
+	})
+	out := sync(t, s.in)
+	for _, o := range out.Observations {
+		if strings.Contains(o.Fingerprint, "oauth::") {
+			t.Errorf("fingerprint %s", o.Fingerprint)
+		}
+	}
+	if _, ok := agents(out.Observations)["oauth:"+googletest.ChatGPTClient+":dana@corp.test current"]; !ok {
+		t.Fatalf("Dana's grant is missing: %v", kinds(out.Observations))
 	}
 }

@@ -194,10 +194,16 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 	}
 	p.next = p.st
 	tokens, err := p.observeTokens(ctx)
+	if cerr := ctx.Err(); cerr != nil {
+		return nil, cerr
+	}
 	if err := p.sourceFailed(GapTokens, err); err != nil {
 		return nil, err
 	}
 	grants, err := p.observeReports(ctx)
+	if cerr := ctx.Err(); cerr != nil {
+		return nil, cerr
+	}
 	if err := p.sourceFailed(GapReports, err); err != nil {
 		return nil, err
 	}
@@ -337,7 +343,12 @@ func (p *pass) observeTokens(ctx context.Context) ([]found, error) {
 	pageToken := p.st.UsersPage
 	read, skipped := 0, 0
 	reset := false
+	var failed error
+	budgetSpent := false
+	startToken := pageToken
+sweep:
 	for read < usersPerPass {
+		startToken = pageToken
 		q := url.Values{"customer": {customer}, "maxResults": {"500"}, "projection": {"basic"}, "orderBy": {"email"}}
 		if pageToken != "" {
 			q.Set("pageToken", pageToken)
@@ -358,10 +369,14 @@ func (p *pass) observeTokens(ctx context.Context) ([]found, error) {
 				idkit.Gap(p.out, p.in.Log, GapTokens, connector.CodeMissingPermission, reason)
 				return nil, nil
 			case "-":
-				return nil, err
+				if errors.Is(err, connector.ErrBudgetSpent) {
+					budgetSpent = true
+					break sweep
+				}
+				return out, err
 			default:
 				idkit.Gap(p.out, p.in.Log, GapTokens, connector.CodeMissingPermission, why)
-				return nil, nil
+				return out, nil
 			}
 		}
 		p.out.Read += len(page.Users)
@@ -372,8 +387,22 @@ func (p *pass) observeTokens(ctx context.Context) ([]found, error) {
 			}
 			obs, err := p.userTokens(ctx, token, u.ID, strings.ToLower(u.PrimaryEmail))
 			if err != nil {
-				if refusal(err, "") == "-" {
+				if cerr := ctx.Err(); cerr != nil {
+					return nil, cerr
+				}
+				if connector.ProblemOf(err).Code == connector.CodeCredentialRefused {
 					return nil, err
+				}
+				if errors.Is(err, connector.ErrBudgetSpent) {
+					// Nobody else can be read this pass: keep what was read, and the
+					// next pass starts again at this page.
+					budgetSpent = true
+					break sweep
+				}
+				if refusal(err, "") == "-" {
+					// A failure for one person costs that person, not the rest.
+					failed = err
+					continue
 				}
 				// The admin may not read this one person's tokens (a super admin's,
 				// say): the rest are still read.
@@ -387,11 +416,19 @@ func (p *pass) observeTokens(ctx context.Context) ([]found, error) {
 			break
 		}
 	}
-	if skipped > 0 && skipped == read {
+	if budgetSpent {
+		idkit.Gap(p.out, p.in.Log, GapTokensPartial, connector.CodeBudgetSpent, "The pass's request budget ran out before everyone's tokens were read. The next pass goes on from where it stopped.")
+		p.out.Read++
+		p.next.UsersPage = startToken
+		return out, nil
+	}
+	if skipped > 0 && skipped == read && failed == nil {
 		idkit.Gap(p.out, p.in.Log, GapTokens, connector.CodeMissingPermission, reason)
 		return nil, nil
 	}
-	if skipped > 0 {
+	if failed != nil {
+		idkit.Gap(p.out, p.in.Log, GapTokensPartial, idkit.ReadCode(failed), "Some people's tokens could not be read this pass. The next pass tries again.")
+	} else if skipped > 0 {
 		idkit.Gap(p.out, p.in.Log, GapTokensPartial, connector.CodePartial, "Some people's tokens could not be read: the admin the service account acts as may not read theirs, a super admin's say.")
 	}
 	p.out.Read++
@@ -420,6 +457,9 @@ func (p *pass) userTokens(ctx context.Context, token, userID, person string) ([]
 	p.out.Read += len(list.Items)
 	var out []found
 	for _, t := range list.Items {
+		if t.ClientID == "" {
+			continue
+		}
 		m, ok := p.bundle.MatchGrant(signatures.Grant{Provider: Provider, ClientID: t.ClientID, Name: t.DisplayText})
 		if !ok {
 			continue
@@ -484,6 +524,7 @@ func (p *pass) observeReports(ctx context.Context) ([]found, error) {
 	if t, err := time.Parse(time.RFC3339, p.st.ReportsSince); err == nil && t.After(since) {
 		since = t
 	}
+	start := since
 	var out []found
 	seen := map[string]bool{}
 	pages := 0
@@ -493,19 +534,23 @@ func (p *pass) observeReports(ctx context.Context) ([]found, error) {
 			end = now
 		}
 		obs, complete, err := p.readWindow(ctx, token, since, end, &pages, seen)
+		out = append(out, obs...)
 		if err != nil {
+			// The weeks read stay, and the next pass goes on from this one.
+			if since.After(start) {
+				p.next.ReportsSince = since.Format(time.RFC3339)
+			}
 			switch why := refusal(err, "the token audit log"); why {
 			case "":
 				idkit.Gap(p.out, p.in.Log, GapReports, connector.CodeMissingPermission, reason)
-				return nil, nil
+				return out, nil
 			case "-":
-				return nil, err
+				return out, err
 			default:
 				idkit.Gap(p.out, p.in.Log, GapReports, connector.CodeMissingPermission, why)
-				return nil, nil
+				return out, nil
 			}
 		}
-		out = append(out, obs...)
 		if !complete {
 			idkit.Gap(p.out, p.in.Log, GapBacklog, connector.CodeLimitReached, "The token audit log holds more grants than one pass reads. The next pass goes on from the week where this one stopped.")
 			p.next.ReportsSince = since.Format(time.RFC3339)
@@ -536,7 +581,7 @@ func (p *pass) readWindow(ctx context.Context, token string, start, end time.Tim
 		}
 		const path = "/admin/reports/v1/activity/users/all/applications/token"
 		if err := p.get(ctx, token, path, path, q, &page); err != nil {
-			return nil, false, err
+			return out, false, err
 		}
 		p.out.Read += len(page.Items)
 		for _, a := range page.Items {
