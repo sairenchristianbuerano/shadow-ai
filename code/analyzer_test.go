@@ -1,0 +1,167 @@
+package code
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestLocateAnalyzer_NotInstalled(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	_, gap := locateAnalyzer(context.Background(), "", time.Minute)
+	if gap != GapAnalyzerNotInstalled {
+		t.Fatalf("gap = %q", gap)
+	}
+}
+
+func TestLocateAnalyzer_Versions(t *testing.T) {
+	cases := []struct {
+		out, version, gap string
+	}{
+		{"Trustabl 0.1.17\ncommit: 1\nbuilt: 2\n", "0.1.17", ""},
+		{"Trustabl v0.1.13\n", "0.1.13", ""},
+		{"Trustabl dev\n", "dev", ""},
+		{"Trustabl 0.1.12\n", "", GapAnalyzerTooOld},
+		{"hello\n", "", GapAnalyzerVersionUnknown},
+	}
+	for _, c := range cases {
+		exe := fakeAnalyzer(t, map[string]string{"CODE_FAKE_VERSION": c.out})
+		a, gap := locateAnalyzer(context.Background(), exe, time.Minute)
+		if gap != c.gap {
+			t.Errorf("%q: gap = %q, want %q", c.out, gap, c.gap)
+			continue
+		}
+		if gap == "" && a.version != c.version {
+			t.Errorf("%q: version = %q, want %q", c.out, a.version, c.version)
+		}
+	}
+}
+
+func fixture(t *testing.T) (string, []byte) {
+	t.Helper()
+	p, err := filepath.Abs(filepath.Join("testdata", "analyzer", "scan.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p, b
+}
+
+func TestAnalyzerScan_ArgsEnvAndStdin(t *testing.T) {
+	fx, _ := fixture(t)
+	logf := filepath.Join(t.TempDir(), "calls.log")
+	exe := fakeAnalyzer(t, map[string]string{"CODE_FAKE_LOG": logf, "CODE_FAKE_STDOUT_FILE": fx})
+	repo := t.TempDir()
+	a, gap := locateAnalyzer(context.Background(), exe, time.Minute)
+	if gap != "" {
+		t.Fatal(gap)
+	}
+	if _, gap := a.scan(context.Background(), repo); gap != "" {
+		t.Fatalf("gap = %q", gap)
+	}
+	raw, err := os.ReadFile(logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "scan|--format|json|--no-rules-update|" + repo + "|CI=1|TRUSTABL_TELEMETRY=disabled|stdin=0"
+	found := false
+	for _, l := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		if l == want {
+			found = true
+		}
+		for _, w := range strings.Split(l, "|") {
+			if w == "rules" || w == "pull" {
+				t.Errorf("logged call names %q: %s", w, l)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("no scan line %q in:\n%s", want, raw)
+	}
+}
+
+func TestAnalyzerScan_Exits(t *testing.T) {
+	fx, fxBytes := fixture(t)
+	bad := filepath.Join(t.TempDir(), "bad.txt")
+	if err := os.WriteFile(bad, []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name   string
+		env    map[string]string
+		gap    string
+		stdout bool
+	}{
+		{"exit0", map[string]string{"CODE_FAKE_STDOUT_FILE": fx}, "", true},
+		{"exit1", map[string]string{"CODE_FAKE_STDOUT_FILE": fx, "CODE_FAKE_EXIT": "1"}, "", true},
+		{"rules not cached", map[string]string{"CODE_FAKE_EXIT": "2", "CODE_FAKE_STDERR": "No usable rules found: none cached locally and none could be fetched."}, GapAnalyzerRulesNotCached, false},
+		{"wrong binary", map[string]string{"CODE_FAKE_EXIT": "2", "CODE_FAKE_STDERR": "the Trustabl commercial scanner requires a valid license to run `scan`"}, GapAnalyzerWrongBinary, false},
+		{"exit2 other", map[string]string{"CODE_FAKE_EXIT": "2", "CODE_FAKE_STDERR": "boom"}, GapAnalyzerFailed, false},
+		{"exit3", map[string]string{"CODE_FAKE_EXIT": "3"}, GapAnalyzerFailed, false},
+		{"not json", map[string]string{"CODE_FAKE_STDOUT_FILE": bad}, GapAnalyzerBadOutput, false},
+		{"empty", map[string]string{}, GapAnalyzerBadOutput, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			exe := fakeAnalyzer(t, c.env)
+			a := analyzer{path: exe, version: "0.1.17", timeout: time.Minute}
+			out, gap := a.scan(context.Background(), t.TempDir())
+			if gap != c.gap {
+				t.Fatalf("gap = %q, want %q", gap, c.gap)
+			}
+			if c.stdout && !bytes.Equal(out, fxBytes) {
+				t.Fatal("stdout differs from the fixture")
+			}
+			if !c.stdout && out != nil {
+				t.Fatal("stdout returned on a gap")
+			}
+		})
+	}
+}
+
+func TestAnalyzerScan_Timeout(t *testing.T) {
+	exe := fakeAnalyzer(t, map[string]string{"CODE_FAKE_SLEEP": "10s"})
+	a := analyzer{path: exe, version: "0.1.17", timeout: 300 * time.Millisecond}
+	start := time.Now()
+	_, gap := a.scan(context.Background(), t.TempDir())
+	if gap != GapAnalyzerTimeout {
+		t.Fatalf("gap = %q", gap)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("took %v", d)
+	}
+}
+
+func TestAnalyzerScan_OutputCap(t *testing.T) {
+	fx, _ := fixture(t)
+	old := maxAnalyzerOutput
+	maxAnalyzerOutput = 10
+	t.Cleanup(func() { maxAnalyzerOutput = old })
+	exe := fakeAnalyzer(t, map[string]string{"CODE_FAKE_STDOUT_FILE": fx})
+	a := analyzer{path: exe, version: "0.1.17", timeout: time.Minute}
+	if _, gap := a.scan(context.Background(), t.TempDir()); gap != GapAnalyzerBadOutput {
+		t.Fatalf("gap = %q", gap)
+	}
+}
+
+func TestVersionAtLeast(t *testing.T) {
+	cases := []struct {
+		v    string
+		want bool
+	}{
+		{"0.1.13", true}, {"0.1.12", false}, {"0.2.0", true}, {"1.0.0", true},
+		{"0.1.13-rc1", true}, {"dev", true},
+	}
+	for _, c := range cases {
+		if got := versionAtLeast(c.v, "0.1.13"); got != c.want {
+			t.Errorf("versionAtLeast(%q) = %v, want %v", c.v, got, c.want)
+		}
+	}
+}
