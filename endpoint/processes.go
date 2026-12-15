@@ -2,12 +2,49 @@ package endpoint
 
 import (
 	"regexp"
+	"strings"
 
 	"github.com/trustabl/shadow-ai/schema"
 	"github.com/trustabl/shadow-ai/signatures"
 )
 
 var procToken = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._:/@+-]{0,127}$`)
+
+// Machine-wide program folders: a process path under one holds no person's
+// name, so it may stay in the evidence.
+var unixProgramRoots = []string{"/usr", "/opt", "/bin", "/sbin", "/snap", "/nix", "/Applications", "/System", "/Library"}
+
+// inProgramFolder reports whether p sits under a machine-wide program folder.
+func (s *scanner) inProgramFolder(p string) bool {
+	fp := strings.ReplaceAll(p, `\`, "/")
+	var roots []string
+	fold := false
+	if s.env.OS == "windows" {
+		fold = true
+		roots = []string{s.env.ProgramFiles, s.env.ProgramData}
+		if s.env.SystemDrive != "" {
+			roots = append(roots, s.env.SystemDrive+"/Program Files (x86)", s.env.SystemDrive+"/Windows")
+		}
+	} else {
+		roots = unixProgramRoots
+	}
+	if fold {
+		fp = strings.ToLower(fp)
+	}
+	for _, r := range roots {
+		r = strings.TrimRight(strings.ReplaceAll(r, `\`, "/"), "/")
+		if r == "" {
+			continue
+		}
+		if fold {
+			r = strings.ToLower(r)
+		}
+		if strings.HasPrefix(fp, r+"/") {
+			return true
+		}
+	}
+	return false
+}
 
 // processes matches running processes by name and program path. Command
 // lines and environments are never read.
@@ -30,10 +67,15 @@ func (s *scanner) processes() []Finding {
 			continue
 		}
 		var h *Home
-		rp := ""
+		rp, shown := "", ""
 		if pr.Path != "" {
 			h = s.homeOf(pr.Path)
 			rp = reportPath(pr.Path, h)
+			// A path outside every home and every program folder can hold
+			// a person's folder name, so only the name is kept.
+			if h != nil || s.inProgramFolder(pr.Path) {
+				shown = rp
+			}
 		}
 		m, ok := s.bundle.Match(signatures.Row{Kind: signatures.RowProcess, Name: name, Path: rp})
 		if !ok {
@@ -46,7 +88,7 @@ func (s *scanner) processes() []Finding {
 		}
 		seen[key] = true
 		out = append(out, Finding{Product: m.Product, Version: ver, Home: h,
-			Evidence: appEvidence("process", "process", name, "path", rp, "version", ver)})
+			Evidence: appEvidence("process", "process", name, "path", shown, "version", ver)})
 	}
 	return out
 }

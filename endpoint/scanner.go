@@ -54,12 +54,20 @@ func foldPath(p string) string {
 }
 
 // homeOf returns the home p sits in, the longest match when homes nest.
+// Case is folded only where the file system ignores it (Windows, macOS):
+// on Linux, /home/Dana and /home/dana are two homes.
 func (s *scanner) homeOf(p string) *Home {
-	fp := foldPath(p)
+	key := func(v string) string {
+		if s.env.OS == "windows" || s.env.OS == "darwin" {
+			return foldPath(v)
+		}
+		return strings.TrimRight(strings.ReplaceAll(v, `\`, "/"), "/")
+	}
+	fp := key(p)
 	var best *Home
 	bestLen := -1
 	for i := range s.homes {
-		fh := foldPath(s.homes[i].Path)
+		fh := key(s.homes[i].Path)
 		if fh == "" {
 			continue
 		}

@@ -160,10 +160,14 @@ func BuildReport(res *Result, o ReportOptions) (Output, error) {
 		kept = kept[:schema.MaxObservations]
 	}
 
+	// The cap can drop observations, so whether the scan read everything is
+	// decided after it.
+	complete := res.Complete && readInFull(counts)
+
 	static := b.staticCodes(o.Stale)
 	var rep *schema.Report
 	for round := 0; ; round++ {
-		built := b.report(kept, o, counts, static)
+		built := b.report(kept, o, counts, static, complete)
 		raw, err := json.Marshal(built)
 		if err != nil {
 			return Output{}, fmt.Errorf("endpoint: encoding the report: %w", err)
@@ -204,7 +208,7 @@ func BuildReport(res *Result, o ReportOptions) (Output, error) {
 		OtherAccounts: res.OtherAccounts,
 		Gaps:          counts,
 		Static:        static,
-		Complete:      res.Complete,
+		Complete:      complete,
 	}
 	return Output{Report: rep, Owners: owners, Summary: sum}, nil
 }
@@ -410,7 +414,7 @@ func (b *builder) serverPolicy() bool {
 }
 
 // report assembles the report for the candidates kept so far.
-func (b *builder) report(kept []candidate, o ReportOptions, counts map[string]int, static []string) *schema.Report {
+func (b *builder) report(kept []candidate, o ReportOptions, counts map[string]int, static []string, complete bool) *schema.Report {
 	set := map[string]bool{}
 	for c := range counts {
 		if gapCode.MatchString(c) {
@@ -426,7 +430,19 @@ func (b *builder) report(kept []candidate, o ReportOptions, counts map[string]in
 	}
 	sort.Strings(covered)
 	if len(covered) > maxNotCovered {
-		covered = covered[:maxNotCovered]
+		// Keep the codes that make the scan partial first, then fill up
+		// to the cap with the rest.
+		var first, rest []string
+		for _, c := range covered {
+			if makesPartial(c) {
+				first = append(first, c)
+			} else {
+				rest = append(rest, c)
+			}
+		}
+		keep := append(first, rest...)
+		covered = keep[:maxNotCovered]
+		sort.Strings(covered)
 	}
 
 	roles := []string{schema.RoleFound}
@@ -438,7 +454,7 @@ func (b *builder) report(kept []candidate, o ReportOptions, counts map[string]in
 		}
 	}
 	status := "used"
-	if !b.res.Complete {
+	if !complete {
 		status = "partial"
 	}
 	tool := o.Tool

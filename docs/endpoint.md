@@ -20,12 +20,12 @@ The signatures bundle says what to look for and where (see [signatures.md](signa
 | Packages | Global npm packages, Python packages, pipx and uv tools, Homebrew formulae and casks, and scoop apps. |
 | Extensions | Editor extension folders in each home. |
 | Config files | Whether each product's config file exists in a home. Nothing is read from it. |
-| Processes | The name and program path of each running process. |
+| Processes | The name and program path of each running process. A path outside every home stays in the report only under a machine-wide program folder (such as `/usr`, `/opt` or Program Files); otherwise only the name is kept. |
 | MCP configs | The MCP server lists at the locations the bundle names. |
 | Parts | Claude Code settings, hooks, skills, subagents and plugins, and Codex settings, in the user's home and in the machine's managed locations (files, macOS managed preferences, the Windows registry). |
 | Owner | The git email of each home, from the files the bundle names. |
 
-A path or product name is never written in the program: it all comes from the bundle.
+Product names and the paths of their config files come from the signatures file, not from the program. The program holds only a few fixed facts: the extension folders and package roots it walks. Kernel files under `/proc` and `/sys` are read directly, because no user can change them (and `/proc/<pid>/exe` is a link by design).
 
 ## What it prints, and what it never keeps
 
@@ -67,17 +67,17 @@ These codes are in the report's `not_covered` list and in the stderr summary. Co
 
 | Code | Meaning |
 |---|---|
-| `skipped_link` | A link was not followed. Links are skipped at the last part of every path, and at every part below a home. The home folder itself may be a link. |
+| `skipped_link` | A link was not followed. Links are skipped at the last part of every path, and at every part below a home. The home folder itself may be a link, and so may the folder that holds the homes (`/home` or `/Users`): that one is followed, and each home path is taken from where it ends. |
 | `skipped_special_file` | A pipe, socket or device was not read. |
 | `skipped_placeholder` | A file that is only a cloud placeholder (not on disk) was not read. |
-| `skipped_cap` | A file or folder went past a limit: 16 MiB for a file, 200,000 entries, 16 folders deep, 256 MiB read per account, or 2 seconds for one file. |
+| `skipped_cap` | A file or folder went past a limit: 16 MiB for a file, 200,000 entries, 16 folders deep, 256 MiB read per account, or 2 seconds for one file. A call that gets no answer in that time (a hung network share, say) is counted once, and the rest of that account's home is then skipped. A skill or subagent whose front matter opens but does not close in the first 64 KiB is counted here too, and its part is still reported. |
 | `skipped_outside` | An installed plugin listed a folder outside the home it belongs to, so it was not read. |
 | `skipped_unparsed` | A file could not be understood as the format the bundle names. |
 | `skipped_label` | A name or other field did not fit the report's rules and was left out. |
 | `skipped_invalid` | An observation could not be made valid and was dropped. |
 | `read_denied.<class>` | The account running the scan was not allowed to read part of a class of places: `home`, `config`, `managed`, `plugins`, `apps`, `packages`, `extensions`, `registry` or `processes`. |
 | `scan_deadline` | The scan reached its time limit (5 minutes) and reports what it had. |
-| `other_accounts` | Accounts that were not read because the scan was not elevated. |
+| `other_accounts` | Accounts that were not read: other accounts when the scan was not elevated, and Windows profiles that sit on a network share. |
 | `lead_without_person` | A personal-agent app was found but no person could be named, so it was left out. Pass `--person` or `--person-domain`. |
 | `registry_unloaded` | Windows only: a profile whose registry hive is not loaded was not read through the registry. |
 | `server_managed_policy` | Claude Code is on the machine but no local managed policy was found. Policy that only a server holds cannot be seen from here. |
@@ -92,7 +92,7 @@ Which of these make the exit code 5: `scan_deadline`, `skipped_cap` and every `r
 
 Each home belongs to an account, and each agent found in a home is tied to a person.
 
-- With one person account on the machine, `--person` is the owner of the device and of everything on it.
+- With one person account on the machine, `--person` is the owner of the device and of everything on it. A person account is counted only when its home holds something the scan found (an agent, a part or an MCP server). A home with nothing found, such as a setup account, a service home or the stale profile of a former user, does not change who `--person` names, and neither do the other accounts a scan that is not elevated cannot read. If the scan ran out of time it cannot tell which homes hold something, so it counts every person home it listed.
 - With several, `--person` goes only on machine-wide items. Each home's items take `account@DOMAIN` from `--person-domain`, else that home's git email, else nobody.
 - The `root` home counts as machine-wide.
 - A personal-agent app with no person is left out and counted as `lead_without_person`.

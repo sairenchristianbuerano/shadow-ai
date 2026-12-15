@@ -63,19 +63,35 @@ func stringList(v any) []string {
 	return out
 }
 
-var hostRe = regexp.MustCompile(`^[a-z0-9._:-]{1,253}$`)
+// A host name has letters, digits, ".", "-" and "_"; an IPv6 address is
+// written in brackets.
+var (
+	hostRe = regexp.MustCompile(`^[a-z0-9._-]{1,253}$`)
+	ipv6Re = regexp.MustCompile(`^[a-f0-9:.]{2,45}$`)
+)
 
 // hostOf returns the lower-case host of a URL, or "" when there is none. It
-// also reads the git "user@host:path" form.
+// also reads the git "user@host:path" form. It returns "" when the host has
+// a character a host name cannot have, and when an "@" follows the
+// authority (before any "?" or "#"): that is a path that tries to pass for
+// user information.
 func hostOf(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return ""
 	}
 	var host string
+	bracket := false
 	if i := strings.Index(raw, "://"); i >= 0 {
 		rest := raw[i+3:]
 		if j := strings.IndexAny(rest, "/?#"); j >= 0 {
+			tail := rest[j:]
+			if k := strings.IndexAny(tail, "?#"); k >= 0 {
+				tail = tail[:k]
+			}
+			if strings.Contains(tail, "@") {
+				return ""
+			}
 			rest = rest[:j]
 		}
 		if j := strings.LastIndex(rest, "@"); j >= 0 {
@@ -84,6 +100,7 @@ func hostOf(raw string) string {
 		if strings.HasPrefix(rest, "[") {
 			if j := strings.Index(rest, "]"); j > 0 {
 				host = rest[1:j]
+				bracket = true
 			}
 		} else {
 			if j := strings.LastIndex(rest, ":"); j >= 0 {
@@ -98,6 +115,12 @@ func hostOf(raw string) string {
 		}
 	}
 	host = strings.ToLower(host)
+	if bracket {
+		if !ipv6Re.MatchString(host) || !strings.Contains(host, ":") {
+			return ""
+		}
+		return host
+	}
 	if !hostRe.MatchString(host) {
 		return ""
 	}

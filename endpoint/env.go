@@ -28,6 +28,9 @@ type Process struct {
 
 // Env describes the machine the scan runs on. Every OS call sits behind it,
 // so the readers run against fixture trees on any OS.
+// Kernel files under /proc and /sys are read directly, not through the
+// root folder or safefs, because no user can change them (and
+// /proc/<pid>/exe is a link by design).
 type Env struct {
 	OS           string // "darwin", "linux", "windows"
 	Root         string // OS folder the machine paths sit under; "" for this machine

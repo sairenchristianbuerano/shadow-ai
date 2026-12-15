@@ -35,10 +35,9 @@ func copyTree(t *testing.T, src, dst string) {
 	}
 }
 
+// Every hostile case here is a link, a pipe, a huge file or a deep folder:
+// none relies on a read being denied, so it runs as root too.
 func TestEndToEnd_Hostile(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root reads everything")
-	}
 	dir := t.TempDir()
 	copyTree(t, filepath.Join("testdata", "linux"), dir)
 	home := filepath.Join(dir, "root", "home", "dana")

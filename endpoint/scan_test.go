@@ -111,8 +111,9 @@ func claimsByAccount(res *Result) map[string]OwnerClaim {
 func TestScan_OwnerClaims(t *testing.T) {
 	env, root := testEnv(t, "linux")
 	writeTree(t, root, map[string]string{
-		"home/dana/.gitconfig": "[user]\n\temail = dana@corp.test\n",
-		"home/lee/":            "",
+		"home/dana/.gitconfig":         "[user]\n\temail = dana@corp.test\n",
+		"home/dana/.codex/config.toml": "model = \"x\"\n",
+		"home/lee/.codex/config.toml":  "model = \"x\"\n",
 	})
 	run := func(o Options) *Result {
 		t.Helper()

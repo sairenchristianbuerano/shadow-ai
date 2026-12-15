@@ -13,24 +13,34 @@ const profileListKey = `SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList
 
 // listHomes returns the homes to read. Elevated, that is every account on
 // the machine; otherwise only the current one. others counts the other
-// person accounts a non-elevated scan could not read (names are never kept).
+// person accounts a scan could not read (names are never kept): the other
+// homes of a non-elevated scan, and profiles on a network share in either.
 // personAccounts counts person homes listed, readable or not.
 func listHomes(env Env, fs *safefs.Reader) (homes []Home, personAccounts, others int) {
 	fs.Account("", "")
-	all := listAll(env, fs, env.Elevated)
+	all, network := listAll(env, fs, env.Elevated)
 	if env.Elevated {
 		for _, h := range all {
 			if h.Person {
 				personAccounts++
 			}
 		}
-		return all, personAccounts, 0
+		return all, personAccounts, network
+	}
+	// The current account's home is found by path, never by name: a folder
+	// can be named differently from the account (dana.CORP), and a link can
+	// lead to the same folder.
+	fold := env.OS == "windows" || env.OS == "darwin"
+	cur := ""
+	if env.Current.Path != "" {
+		cur = pathKey(resolveOr(fs, env.Current.Path), fold)
 	}
 	for _, h := range all {
-		if h.Person && !strings.EqualFold(h.Account, env.Current.Account) {
+		if h.Person && pathKey(resolveOr(fs, h.Path), fold) != cur {
 			others++
 		}
 	}
+	others += network
 	if env.Current.Path != "" {
 		homes = []Home{env.Current}
 	}
@@ -40,34 +50,66 @@ func listHomes(env Env, fs *safefs.Reader) (homes []Home, personAccounts, others
 	return homes, personAccounts, others
 }
 
-func listAll(env Env, fs *safefs.Reader, check bool) []Home {
-	var out []Home
+// resolveOr follows the links in a home path, or keeps the path when they
+// cannot be followed.
+func resolveOr(fs *safefs.Reader, p string) string {
+	if r, err := fs.Resolve(p); err == nil {
+		return r
+	}
+	return p
+}
+
+// pathKey makes paths comparable: forward slashes, no trailing slash, and
+// folded case where the file system ignores case.
+func pathKey(p string, fold bool) string {
+	p = strings.TrimRight(strings.ReplaceAll(p, `\`, "/"), "/")
+	if fold {
+		p = strings.ToLower(p)
+	}
+	return p
+}
+
+// listAll lists every home folder. network counts person profiles that sit
+// on a network share: they are not read, and they are not listed.
+func listAll(env Env, fs *safefs.Reader, check bool) (out []Home, network int) {
 	add := func(h Home) {
 		if check && !homeReadable(fs, h.Path) {
 			return
 		}
 		out = append(out, h)
 	}
+	// listing reads the folder that holds the homes. That folder may be a
+	// link (a system can make /home a link to /var/home), so the homes are
+	// listed from where it ends, and each home path is built from there.
+	listing := func(base string) (string, []safefs.Entry, error) {
+		if e, err := fs.Stat(base); err == nil && e.Link {
+			if res, err := fs.Resolve(base); err == nil {
+				base = res
+			}
+		}
+		ents, err := fs.ReadDir(base, "home")
+		return strings.TrimRight(base, "/"), ents, err
+	}
 	switch env.OS {
 	case "darwin":
-		ents, err := fs.ReadDir("/Users", "home")
+		base, ents, err := listing("/Users")
 		if err != nil {
-			return nil
+			return nil, 0
 		}
 		for _, e := range ents {
 			if !(e.Dir || e.Link) || e.Name == "Shared" || strings.HasPrefix(e.Name, ".") {
 				continue
 			}
-			add(Home{Account: e.Name, Path: "/Users/" + e.Name, Person: true})
+			add(Home{Account: e.Name, Path: base + "/" + e.Name, Person: true})
 		}
 	case "linux":
-		ents, err := fs.ReadDir("/home", "home")
+		base, ents, err := listing("/home")
 		if err == nil {
 			for _, e := range ents {
 				if !(e.Dir || e.Link) || strings.HasPrefix(e.Name, ".") {
 					continue
 				}
-				add(Home{Account: e.Name, Path: "/home/" + e.Name, Person: true})
+				add(Home{Account: e.Name, Path: base + "/" + e.Name, Person: true})
 			}
 		}
 		if e, err := fs.Stat("/root"); err == nil && (e.Dir || e.Link) {
@@ -75,14 +117,14 @@ func listAll(env Env, fs *safefs.Reader, check bool) []Home {
 		}
 	case "windows":
 		if env.Registry == nil {
-			return nil
+			return nil, 0
 		}
 		sids, err := env.Registry.SubKeys(winreg.HKLM, profileListKey)
 		if err != nil {
 			if errors.Is(err, winreg.ErrDenied) {
 				fs.Count("read_denied.registry", 1)
 			}
-			return nil
+			return nil, 0
 		}
 		sort.Strings(sids)
 		for _, sid := range sids {
@@ -100,10 +142,14 @@ func listAll(env Env, fs *safefs.Reader, check bool) []Home {
 			if p == "" {
 				continue
 			}
+			if strings.HasPrefix(p, "//") {
+				network++
+				continue
+			}
 			add(Home{Account: p[strings.LastIndex(p, "/")+1:], Path: p, SID: sid, Person: true})
 		}
 	}
-	return out
+	return out, network
 }
 
 // expandProfilePath turns a ProfileImagePath value into a machine path.

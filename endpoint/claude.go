@@ -1,6 +1,7 @@
 package endpoint
 
 import (
+	"bytes"
 	"errors"
 	"path"
 	"sort"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/trustabl/shadow-ai/endpoint/internal/plist"
 	"github.com/trustabl/shadow-ai/endpoint/internal/winreg"
+	"github.com/trustabl/shadow-ai/endpoint/internal/yamlish"
 	"github.com/trustabl/shadow-ai/endpoint/parts"
 	"github.com/trustabl/shadow-ai/schema"
 	"github.com/trustabl/shadow-ai/signatures"
@@ -351,10 +353,30 @@ func (s *scanner) claudeHome(p *signatures.Product, h *Home, machine []claudeSrc
 	s.claudePlugins(p, h, all, eff, out)
 }
 
-// readHead reads the head of a markdown file with frontmatter.
+// headBytes is how much of a markdown file is read for its frontmatter.
+const headBytes = 64 << 10
+
+// readHead reads the head of a markdown file with frontmatter. A block that
+// opens but does not close inside the head is counted as a size cap, not
+// passed off as a file with no frontmatter.
 func (s *scanner) readHead(fp, class string) ([]byte, bool) {
-	data, err := s.fs.ReadHead(fp, class, 64<<10)
-	return data, err == nil
+	data, err := s.fs.ReadHead(fp, class, headBytes)
+	if err != nil {
+		return nil, false
+	}
+	if len(data) >= headBytes && opensFrontmatter(data) {
+		if _, closed := yamlish.Frontmatter(data); !closed {
+			s.fs.Count(schema.GapSkippedCap, 1)
+		}
+	}
+	return data, true
+}
+
+// opensFrontmatter reports whether the first line is the "---" fence.
+func opensFrontmatter(data []byte) bool {
+	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+	line, _, _ := bytes.Cut(data, []byte("\n"))
+	return string(bytes.TrimRight(line, " \t\r")) == "---"
 }
 
 func (s *scanner) addSkill(p *signatures.Product, h *Home, fp, scope, plugin, evidence, class string, hooksOff bool, out *agentOut) {

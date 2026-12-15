@@ -113,10 +113,20 @@ func Scan(ctx context.Context, o Options) (*Result, error) {
 		res.Parts, res.Controls, res.Setups, uses = s.agentParts()
 		res.MCP = append(res.MCP, uses...)
 	})
-	step(func() { s.claimOwners(o, persons) })
 	if cancelled && fs.Gaps()[schema.GapScanDeadline] == 0 {
 		fs.Count(schema.GapScanDeadline, 1)
 	}
+
+	// Who --person names depends on how many person homes hold something,
+	// not on how many are listed. A scan that ran out of time cannot say
+	// which homes hold something, so it keeps the listed count.
+	if fs.Gaps()[schema.GapScanDeadline] == 0 {
+		persons = countPersonsWithItems(s.homes, res)
+	}
+	res.PersonAccounts = persons
+	// Claiming owners is a few small reads, so it runs even after the
+	// context is cancelled: every person home gets its claim.
+	s.claimOwners(o, persons)
 
 	res.Homes = s.homes
 	res.Gaps = fs.Gaps()
@@ -146,12 +156,42 @@ func readableHomes(fs *safefs.Reader, homes []Home) []Home {
 			if !e.Dir && !e.Link {
 				continue
 			}
-		case errors.Is(err, safefs.ErrNotExist), errors.Is(err, safefs.ErrDenied):
+		case errors.Is(err, safefs.ErrNotExist), errors.Is(err, safefs.ErrDenied), errors.Is(err, safefs.ErrSkipped):
 			continue
 		}
 		out = append(out, h)
 	}
 	return out
+}
+
+// countPersonsWithItems counts the person homes that hold at least one
+// finding, part or MCP use. A home with nothing found (a setup account, a
+// service home, a stale profile) does not change who --person names.
+// A Setup does not count: every home gets one, found or not, and a Setup
+// that matters (a user policy) always comes with a Part.
+func countPersonsWithItems(homes []Home, res *Result) int {
+	has := map[string]bool{}
+	mark := func(h *Home) {
+		if h != nil {
+			has[homeKey(h)] = true
+		}
+	}
+	for _, f := range res.Findings {
+		mark(f.Home)
+	}
+	for _, p := range res.Parts {
+		mark(p.Home)
+	}
+	for _, m := range res.MCP {
+		mark(m.Home)
+	}
+	n := 0
+	for i := range homes {
+		if homes[i].Person && has[homeKey(&homes[i])] {
+			n++
+		}
+	}
+	return n
 }
 
 // claimOwners fills each person home's owner claim (Call 7).
@@ -182,9 +222,15 @@ func readInFull(gaps map[string]int) bool {
 		if n <= 0 {
 			continue
 		}
-		if code == schema.GapScanDeadline || code == schema.GapSkippedCap || strings.HasPrefix(code, "read_denied.") {
+		if makesPartial(code) {
 			return false
 		}
 	}
 	return true
+}
+
+// makesPartial reports whether a counted gap means the scan did not read
+// everything: no deadline, no denied read, no cap hit.
+func makesPartial(code string) bool {
+	return code == schema.GapScanDeadline || code == schema.GapSkippedCap || strings.HasPrefix(code, "read_denied.")
 }

@@ -46,10 +46,11 @@ func decodeMCP(data []byte, format string) (any, error) {
 	return nil, errors.New("unknown format")
 }
 
-// mcpDecoded is one config file, decoded once however many keys read it.
-type mcpDecoded struct {
-	doc any
-	ok  bool
+// mcpGroup is the MCP configs of the bundle that name the same file: they
+// differ in the key they read, so the file is decoded once for all of them.
+type mcpGroup struct {
+	scope, path, format string
+	cfgs                []signatures.MCPConfig
 }
 
 // mcpConfigs reads every user and managed MCP config of the bundle. A server
@@ -59,60 +60,69 @@ func (s *scanner) mcpConfigs() ([]MCPUse, []Finding) {
 	var finds []Finding
 	seen := map[MCPUse]bool{}
 	foundAt := map[string]bool{}
-	cache := map[string]mcpDecoded{}
 
-	one := func(c signatures.MCPConfig, fp string, h *Home, class string) {
-		d, ok := cache[fp]
-		if !ok {
-			data, err := s.fs.ReadFile(fp, class)
-			if err == nil {
-				v, derr := decodeMCP(data, c.Format)
-				if derr != nil {
-					s.fs.Count(GapUnparsed, 1)
-				} else {
-					d = mcpDecoded{doc: v, ok: true}
-				}
-			}
-			cache[fp] = d
+	// A file is decoded, every key of it is read, and the decoded document
+	// is dropped before the next file.
+	one := func(g mcpGroup, fp string, h *Home, class string) {
+		data, err := s.fs.ReadFile(fp, class)
+		if err != nil {
+			return
 		}
-		if !d.ok {
+		doc, err := decodeMCP(data, g.format)
+		if err != nil {
+			s.fs.Count(GapUnparsed, 1)
 			return
 		}
 		cfg := reportPath(fp, h)
-		for _, srv := range parts.MCPServers(d.doc, c.Key) {
-			u, keep := s.mcpUse(c.Client, h, cfg, srv)
-			if !keep || seen[u] {
-				continue
-			}
-			seen[u] = true
-			uses = append(uses, u)
-			if f, ok := s.mcpFinding(u); ok {
-				k := f.Product.ID + "\x00" + u.Config + "\x00" + homeKey(u.Home)
-				if !foundAt[k] {
-					foundAt[k] = true
-					finds = append(finds, f)
+		for _, c := range g.cfgs {
+			for _, srv := range parts.MCPServers(doc, c.Key) {
+				u, keep := s.mcpUse(c.Client, h, cfg, srv)
+				if !keep || seen[u] {
+					continue
+				}
+				seen[u] = true
+				uses = append(uses, u)
+				if f, ok := s.mcpFinding(u); ok {
+					k := f.Product.ID + "\x00" + u.Config + "\x00" + homeKey(u.Home)
+					if !foundAt[k] {
+						foundAt[k] = true
+						finds = append(finds, f)
+					}
 				}
 			}
 		}
 	}
 
+	var groups []*mcpGroup
+	index := map[[3]string]*mcpGroup{}
 	for _, c := range s.bundle.MCPConfigs {
 		if !osMatches(c.OS, s.env.OS) {
 			continue
 		}
-		switch c.Scope {
+		k := [3]string{c.Scope, c.Path, c.Format}
+		g := index[k]
+		if g == nil {
+			g = &mcpGroup{scope: c.Scope, path: c.Path, format: c.Format}
+			index[k] = g
+			groups = append(groups, g)
+		}
+		g.cfgs = append(g.cfgs, c)
+	}
+
+	for _, g := range groups {
+		switch g.scope {
 		case "user":
 			for i := range s.homes {
 				h := &s.homes[i]
 				s.fs.Account(h.Account, h.Path)
-				for _, fp := range s.glob(s.homePath(*h, c.Path), classConfig) {
-					one(c, fp, h, classConfig)
+				for _, fp := range s.glob(s.homePath(*h, g.path), classConfig) {
+					one(*g, fp, h, classConfig)
 				}
 			}
 		case "managed":
 			s.fs.Account("", "")
-			for _, fp := range s.glob(s.machinePath(c.Path), classManaged) {
-				one(c, fp, nil, classManaged)
+			for _, fp := range s.glob(s.machinePath(g.path), classManaged) {
+				one(*g, fp, nil, classManaged)
 			}
 		}
 	}

@@ -321,6 +321,12 @@ func TestReport_Cap(t *testing.T) {
 	if out.Summary.Gaps[schema.GapSkippedCap] != 201 {
 		t.Errorf("gaps %v", out.Summary.Gaps)
 	}
+	if out.Summary.Complete {
+		t.Error("a report that dropped observations is not complete")
+	}
+	if st := out.Report.Sources[0].Status; st != "partial" {
+		t.Errorf("source status %q", st)
+	}
 }
 
 func TestReport_DuplicatesOnce(t *testing.T) {
