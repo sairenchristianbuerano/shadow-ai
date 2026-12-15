@@ -51,6 +51,34 @@ func TestWaveTwoGaps(t *testing.T) {
 	}
 }
 
+// A push names the same gaps from every machine: each OS's Wave 2 gaps, once.
+func TestCollectorGaps(t *testing.T) {
+	got := CollectorGaps()
+	if !sort.StringsAreSorted(got) {
+		t.Errorf("not sorted: %v", got)
+	}
+	seen := map[string]bool{}
+	for _, g := range got {
+		if seen[g] {
+			t.Errorf("%q twice", g)
+		}
+		seen[g] = true
+		if !gapCode.MatchString(g) {
+			t.Errorf("%q is not a gap code", g)
+		}
+	}
+	for _, os := range []string{"darwin", "linux", "windows"} {
+		for _, g := range WaveTwoGaps(os) {
+			if !seen[g] {
+				t.Errorf("lacks %s's %q", os, g)
+			}
+		}
+	}
+	if len(got) != 11 {
+		t.Errorf("got %d gaps, want 11: %v", len(got), got)
+	}
+}
+
 func TestScannerPaths(t *testing.T) {
 	env, _ := testEnv(t, "windows")
 	s := newTestScanner(t, env)

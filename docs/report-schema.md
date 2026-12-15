@@ -30,7 +30,7 @@ Anything a frozen version does not take goes into the next version. That means a
 
 ## What a Console accepts
 
-The tool pushes the version 1 form of a report. Every Console reads it.
+The tool pushes the version 1 form of a report. Every Console reads it. [push.md](push.md) says how a push works.
 
 A Console that reads only version 1 refuses a version 2 report whole. It refuses it by the first field it does not know, or by the version. Once a Console reads version 2, its version refusal names the versions it reads. The tool then sends the newest version both sides know, and says which one it sent. A version refusal that names no versions means the Console reads version 1 only.
 
