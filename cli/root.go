@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -18,6 +19,12 @@ const (
 
 // NewRootCommand builds a fresh command tree on every call.
 func NewRootCommand() *cobra.Command {
+	return newRootCommand(time.Now)
+}
+
+// newRootCommand builds the command tree with an injected clock, so the age of
+// the signatures does not depend on today's date in tests.
+func newRootCommand(now func() time.Time) *cobra.Command {
 	root := &cobra.Command{
 		Use:   "trustabl-discover",
 		Short: "Find the AI agents a company runs",
@@ -33,8 +40,7 @@ func NewRootCommand() *cobra.Command {
 				return err
 			}
 			if showVersion {
-				_, err := fmt.Fprint(cmd.OutOrStdout(), currentBuildInfo().String())
-				return err
+				return printVersion(cmd, now())
 			}
 			return cmd.Help()
 		},
@@ -43,8 +49,9 @@ func NewRootCommand() *cobra.Command {
 	// stay: they only print suggestions and return success.
 	root.CompletionOptions.DisableDefaultCmd = true
 	root.Flags().Bool("version", false, "print the version and exit")
+	root.PersistentFlags().String("signatures", "", "use a newer signatures bundle from `FILE`, checked like a release")
 	root.SetHelpCommand(newHelpCommand(root))
-	root.AddCommand(newVersionCommand())
+	root.AddCommand(newVersionCommand(now))
 	return root
 }
 
@@ -74,7 +81,11 @@ func newHelpCommand(root *cobra.Command) *cobra.Command {
 // trustabl-discover command clears it in its main function. A program that
 // calls Run decides this for itself.
 func Run(args []string, stdout, stderr io.Writer) int {
-	root := NewRootCommand()
+	return run(args, stdout, stderr, time.Now)
+}
+
+func run(args []string, stdout, stderr io.Writer, now func() time.Time) int {
+	root := newRootCommand(now)
 	root.SetArgs(args)
 	root.SetOut(stdout)
 	root.SetErr(stderr)

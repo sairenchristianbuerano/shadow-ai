@@ -460,3 +460,9 @@ func TestMachineOf(t *testing.T) {
 	assertEqual(t, "lp-0142", MachineOf("device:lp-0142"))
 	assertEqual(t, "", MachineOf("repo:github.com/acme/agents"))
 }
+
+func TestValidAgentType(t *testing.T) {
+	assertEqual(t, true, ValidAgentType("coding_agent"))
+	assertEqual(t, false, ValidAgentType("Coding_Agent"))
+	assertEqual(t, false, ValidAgentType(""))
+}

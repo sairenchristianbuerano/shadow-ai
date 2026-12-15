@@ -1,0 +1,118 @@
+# Signatures bundle
+
+This page is for people who read, check or extend the detection data of Trustabl Discover.
+
+## What the bundle is
+
+One data file, `signatures/signatures.json`, holds everything the tool recognizes: coding agents and other products, the agents people sign in to, agent frameworks and MCP SDKs, where MCP servers are configured, AI provider hosts, programs that enforce policy, and the settings that decide when two observations are one. It is built into the binary. No detection list lives in Go code.
+
+The tool never checks for updates and makes no network call to read the bundle. To use newer data without a new binary, pass `--signatures FILE` (see below).
+
+## The format (format 1)
+
+The file is JSON. A key that is not in the format is refused, and so is a key that appears twice in one object. A list may be left out, and is then empty, unless it is marked required. Format 1 stays open until the first release; after that, a new field means format 2, and a binary refuses a format it does not read (it exits with code 2 and tells you to update).
+
+Terms used below:
+
+- A **label** is 1 to 128 printable ASCII characters without `<`.
+- **Sources** is 1 to 8 distinct `https` URLs with a host, each at most 512 characters. It is required on every entry that has it.
+- A **pattern** is a Go (RE2) regular expression, 1 to 512 characters, always matched case-insensitively and compiled once at load. It may have at most one capture group, may not set its own flags, and may not name a group (`(?:` is the only `(?` allowed).
+- A **path template** is 1 to 256 printable ASCII characters with forward slashes, no `//`, no trailing `/`, no `.` or `..` segment, and `*` inside a segment (never `**`). Its root follows its scope: `user` starts with `~/`; `project` and `local` are relative; `managed` starts with `/`, `%ProgramFiles%/` or `%ProgramData%/`.
+
+### Top level
+
+| Field | Rule |
+|---|---|
+| `format` | integer, must be 1 |
+| `version` | the bundle's date, `YYYY-MM-DD`, a real date |
+| `products` | required, at least one |
+| `personal_agents`, `frameworks`, `mcp_configs`, `ai_hosts`, `enforcement_programs`, `owner_fields` | optional lists |
+| `correlation` | required |
+
+### Products
+
+| Field | Rule |
+|---|---|
+| `id` | lowercase letters, digits, `.`, `_`, `-`, up to 64 characters, accepted in a `process:<id>` fingerprint, unique |
+| `name` | label, required |
+| `vendor`, `publisher` | label, optional |
+| `kind` | `agent` or `lead` |
+| `layer` | 1 to 4 |
+| `agent_type` | an agent type the report schema knows |
+| `confidence` | 1 to 100 |
+| `capabilities` | from `shell`, `file_write`, `network`, `browser`, `mcp_client`, `computer_use`; no repeats |
+| `enforcement` | from `hooks`, `mcp_gateway`, `agt`, `identity`; no repeats |
+| `npm`, `python`, `brew`, `packages`, `extensions`, `mac_apps`, `jetbrains`, `browser` | exact names, 1 to 214 printable ASCII; unique across products within the same field, compared in lowercase (`python` compared after PEP 503 normalization) |
+| `process` | executable names, lowercase, no `.exe`; two products may list the same name |
+| `win_apps` | list of `name` (pattern) and `publisher` (lowercase prefix, may be empty) |
+| `configs` | path endings that start with `/`, unique across products |
+| `paths` | patterns |
+| `no_product_version` | true when the binary's own version must not be read |
+| `layouts` | where the parts of a coding agent live (below) |
+| `blocking_hook_events` | names of hook events that can block an action |
+| `sources`, `note` | sources (required), a note of up to 512 characters |
+
+A product needs at least one of `npm`, `python`, `brew`, `packages`, `extensions`, `mac_apps`, `jetbrains`, `browser`, `process`, `win_apps`, `configs`, `paths`.
+
+A layout has `part` (`settings`, `skill`, `subagent`, `plugins`, `marketplaces`), `scope` (`user`, `project`, `local`, `managed`), `managed_source` (`file`, `mdm`, `user_policy`; required for `managed`, refused otherwise), `os` (any of `darwin`, `linux`, `windows`; empty means all), `kind`, `format` and `sources`. Kind `file` or `folder` takes a `path`. Kind `plist` takes a reverse-DNS `domain` and `os` of `["darwin"]`. Kind `registry` takes a `key` (an `HKLM` or `HKCU` path) and a `value`, and `os` of `["windows"]`.
+
+### The other lists
+
+- `personal_agents`: `id`, `name`, `vendor`, `lead_signatures` (product ids, each used by one personal agent only), `client_ids` (provider to a list of ids, unique per provider), `names` (unique after lowercasing and collapsing spaces), `words`, `enforcement`, `sources`, `note`.
+- `frameworks`: `id`, `name`, `vendor`, `kind` (`agent_framework` or `mcp_sdk`), `packages` (by `npm`, `pypi`, `go`, `maven`, `nuget`; unique per ecosystem; npm, maven and nuget names compared in lowercase, pypi names after PEP 503, Go module paths as written; a maven name holds exactly one `:`), `imports` (patterns by `python`, `javascript`, `go`, `java`, `csharp`), `enforcement`, `sources`, `note`. At least one package or import. A source line takes the first framework in bundle order whose pattern matches it, so a framework built on another (LangGraph on LangChain) is listed before it.
+- `mcp_configs`: `client` (a product id), `scope` (`user`, `project`, `managed`), `os`, `path` (path template), `format` (`json`, `jsonc`, `toml`, `yaml`), `key` (a dotted path of up to 8 names, where `*` stands for any one key), `sources`.
+- `ai_hosts`: `host` (lowercase; at most one `*`, inside one label, never in the last two labels; unique), `provider`, `sources`.
+- `enforcement_programs`: `id`, `name`, `vendor`, `trustabl` (true for the project's own policy program), `programs` (1 to 8 program names, unique across all entries), `agents` (product ids), `sources`.
+- `correlation`: `junk_values` (placeholder values that never identify a machine) and `key_cap` (1 to 1000). It has no sources because it holds settings.
+- `owner_fields`: `id`, `files` (1 to 4 path templates under `~/`), `format` (`gitconfig`), `key`, `sources`.
+
+## How a row is matched and its version read
+
+An observed row (a package, an app, a process, a file path) is matched against the products in bundle order. Exact names are compared in lowercase. A process name is the executable's file name in lowercase without `.exe`, and a name that two products list never matches by name alone. Paths are matched after they are normalized (forward slashes, each home written as `~/`). The first matching product wins for paths, config files and Windows apps.
+
+The version is the row's own version where its source has one. For a file found by path it is the pattern's capture group, then the binary's Windows product version unless `no_product_version` is set. Otherwise the version is left out, never guessed.
+
+## Check and use a newer bundle
+
+A newer bundle is published with the release, with a `checksums.txt` list in the same folder as the file. Download both into one folder, then run:
+
+```sh
+trustabl-discover version --signatures ./signatures.json
+```
+
+The tool checks the file against `checksums.txt` before it reads it. You can check it yourself first, as for any release file (see [Verifying releases](verifying-releases.md)):
+
+```sh
+sha256sum --check --ignore-missing checksums.txt
+```
+
+On macOS:
+
+```sh
+shasum -a 256 signatures.json
+grep signatures.json checksums.txt
+```
+
+On Windows (PowerShell):
+
+```powershell
+Get-FileHash .\signatures.json -Algorithm SHA256
+Select-String signatures.json checksums.txt
+```
+
+The checksum proves the file is the one that was published. It is not a signature.
+
+The tool exits with code 2 when the file is unreadable, larger than 4 MiB, has no `checksums.txt` beside it, has no line for its name in that list, does not match its checksum, is refused by the parser (the message names the field), or is a format this build does not read.
+
+A file that is not newer than the built-in bundle is not an error. A recipe that pins last month's bundle keeps working after the binary is upgraded: the run goes on with the built-in bundle and prints a note on stderr.
+
+## Freshness
+
+The `version` is the bundle's date. `trustabl-discover version` prints it with its age, for example `signatures: 2026-12-15 (3 days old)`. When the data is more than 120 days old the tool warns on stderr that the detection data is stale, and a report records the gap as `signatures_stale`. Update the binary, or pass a newer bundle.
+
+## Add an entry
+
+1. Find a public `https` source for every fact and put it in `sources`.
+2. Add the entry to `signatures/signatures.json`, keeping the two-space indent and the field order of the tables above.
+3. Add a fixture to `signatures/testdata/rows.json`: a row as a reader sees it on a real machine (normalized path, real version) for a product, a grant for a personal agent, a package name or import line for a framework, a host, or a hook command.
+4. Run `go test ./signatures/`. The tests refuse a bundle that breaks any rule on this page. They also check that every entry and every pattern matches a fixture, that no product row matches two products, and that no detection data has crept into Go code.

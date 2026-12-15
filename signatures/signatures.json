@@ -1,0 +1,3323 @@
+{
+  "format": 1,
+  "version": "2026-12-15",
+  "products": [
+    {
+      "id": "claude",
+      "name": "Claude Code",
+      "vendor": "Anthropic",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "coding_agent",
+      "confidence": 90,
+      "capabilities": [
+        "shell",
+        "file_write",
+        "mcp_client",
+        "browser",
+        "computer_use"
+      ],
+      "enforcement": [
+        "hooks",
+        "mcp_gateway"
+      ],
+      "npm": [
+        "@anthropic-ai/claude-code"
+      ],
+      "brew": [
+        "claude-code"
+      ],
+      "extensions": [
+        "anthropic.claude-code"
+      ],
+      "jetbrains": [
+        "claude code",
+        "claude code [beta]"
+      ],
+      "process": [
+        "claude"
+      ],
+      "configs": [
+        "/.claude/settings.json"
+      ],
+      "paths": [
+        "/\\.local/bin/claude\\.exe$",
+        "/Roaming/Claude/claude-code/([^/]+)/(?:[^/]+/)*claude\\.exe$",
+        "/\\.local/share/claude/versions/([^/]+)",
+        "/node_modules/@anthropic-ai/claude-code/"
+      ],
+      "layouts": [
+        {
+          "part": "settings",
+          "scope": "user",
+          "kind": "file",
+          "path": "~/.claude/settings.json",
+          "format": "json",
+          "sources": [
+            "https://code.claude.com/docs/en/settings"
+          ]
+        },
+        {
+          "part": "settings",
+          "scope": "project",
+          "kind": "file",
+          "path": ".claude/settings.json",
+          "format": "json",
+          "sources": [
+            "https://code.claude.com/docs/en/settings"
+          ]
+        },
+        {
+          "part": "settings",
+          "scope": "local",
+          "kind": "file",
+          "path": ".claude/settings.local.json",
+          "format": "json",
+          "sources": [
+            "https://code.claude.com/docs/en/settings"
+          ]
+        },
+        {
+          "part": "settings",
+          "scope": "managed",
+          "managed_source": "file",
+          "os": [
+            "darwin"
+          ],
+          "kind": "file",
+          "path": "/Library/Application Support/ClaudeCode/managed-settings.json",
+          "format": "json",
+          "sources": [
+            "https://code.claude.com/docs/en/managed-settings"
+          ]
+        },
+        {
+          "part": "settings",
+          "scope": "managed",
+          "managed_source": "file",
+          "os": [
+            "linux"
+          ],
+          "kind": "file",
+          "path": "/etc/claude-code/managed-settings.json",
+          "format": "json",
+          "sources": [
+            "https://code.claude.com/docs/en/managed-settings"
+          ]
+        },
+        {
+          "part": "settings",
+          "scope": "managed",
+          "managed_source": "file",
+          "os": [
+            "windows"
+          ],
+          "kind": "file",
+          "path": "%ProgramFiles%/ClaudeCode/managed-settings.json",
+          "format": "json",
+          "sources": [
+            "https://code.claude.com/docs/en/managed-settings"
+          ]
+        },
+        {
+          "part": "settings",
+          "scope": "managed",
+          "managed_source": "file",
+          "os": [
+            "darwin"
+          ],
+          "kind": "folder",
+          "path": "/Library/Application Support/ClaudeCode/managed-settings.d",
+          "format": "json",
+          "sources": [
+            "https://code.claude.com/docs/en/managed-settings"
+          ]
+        },
+        {
+          "part": "settings",
+          "scope": "managed",
+          "managed_source": "file",
+          "os": [
+            "linux"
+          ],
+          "kind": "folder",
+          "path": "/etc/claude-code/managed-settings.d",
+          "format": "json",
+          "sources": [
+            "https://code.claude.com/docs/en/managed-settings"
+          ]
+        },
+        {
+          "part": "settings",
+          "scope": "managed",
+          "managed_source": "file",
+          "os": [
+            "windows"
+          ],
+          "kind": "folder",
+          "path": "%ProgramFiles%/ClaudeCode/managed-settings.d",
+          "format": "json",
+          "sources": [
+            "https://code.claude.com/docs/en/managed-settings"
+          ]
+        },
+        {
+          "part": "settings",
+          "scope": "managed",
+          "managed_source": "mdm",
+          "os": [
+            "darwin"
+          ],
+          "kind": "plist",
+          "domain": "com.anthropic.claudecode",
+          "format": "plist",
+          "sources": [
+            "https://code.claude.com/docs/en/managed-settings"
+          ]
+        },
+        {
+          "part": "settings",
+          "scope": "managed",
+          "managed_source": "mdm",
+          "os": [
+            "windows"
+          ],
+          "kind": "registry",
+          "key": "HKLM\\SOFTWARE\\Policies\\ClaudeCode",
+          "value": "Settings",
+          "format": "json",
+          "sources": [
+            "https://code.claude.com/docs/en/managed-settings"
+          ]
+        },
+        {
+          "part": "settings",
+          "scope": "managed",
+          "managed_source": "user_policy",
+          "os": [
+            "windows"
+          ],
+          "kind": "registry",
+          "key": "HKCU\\SOFTWARE\\Policies\\ClaudeCode",
+          "value": "Settings",
+          "format": "json",
+          "sources": [
+            "https://code.claude.com/docs/en/managed-settings"
+          ]
+        },
+        {
+          "part": "skill",
+          "scope": "user",
+          "kind": "file",
+          "path": "~/.claude/skills/*/SKILL.md",
+          "format": "markdown",
+          "sources": [
+            "https://code.claude.com/docs/en/claude-directory"
+          ]
+        },
+        {
+          "part": "skill",
+          "scope": "project",
+          "kind": "file",
+          "path": ".claude/skills/*/SKILL.md",
+          "format": "markdown",
+          "sources": [
+            "https://code.claude.com/docs/en/claude-directory"
+          ]
+        },
+        {
+          "part": "subagent",
+          "scope": "user",
+          "kind": "file",
+          "path": "~/.claude/agents/*.md",
+          "format": "markdown",
+          "sources": [
+            "https://code.claude.com/docs/en/claude-directory"
+          ]
+        },
+        {
+          "part": "subagent",
+          "scope": "project",
+          "kind": "file",
+          "path": ".claude/agents/*.md",
+          "format": "markdown",
+          "sources": [
+            "https://code.claude.com/docs/en/claude-directory"
+          ]
+        },
+        {
+          "part": "plugins",
+          "scope": "user",
+          "kind": "file",
+          "path": "~/.claude/plugins/installed_plugins.json",
+          "format": "json",
+          "sources": [
+            "https://code.claude.com/docs/en/plugins/loading"
+          ]
+        },
+        {
+          "part": "marketplaces",
+          "scope": "user",
+          "kind": "file",
+          "path": "~/.claude/plugins/known_marketplaces.json",
+          "format": "json",
+          "sources": [
+            "https://code.claude.com/docs/en/plugins/loading"
+          ]
+        },
+        {
+          "part": "marketplaces",
+          "scope": "user",
+          "kind": "file",
+          "path": "~/.claude/plugins/known_marketplaces_claudeai.json",
+          "format": "json",
+          "sources": [
+            "https://code.claude.com/docs/en/plugins/loading"
+          ]
+        }
+      ],
+      "blocking_hook_events": [
+        "PreToolUse",
+        "UserPromptSubmit",
+        "UserPromptExpansion",
+        "PreSkillShellCommand",
+        "Stop",
+        "SubagentStop",
+        "TeammateIdle",
+        "TaskCreated",
+        "TaskCompleted",
+        "ConfigChange",
+        "PostToolBatch",
+        "PreCompact",
+        "PreModelSwitch",
+        "Elicitation",
+        "ElicitationResult",
+        "WorktreeCreate",
+        "WorktreeRemove"
+      ],
+      "sources": [
+        "https://code.claude.com/docs/en/overview",
+        "https://registry.npmjs.org/@anthropic-ai/claude-code/latest",
+        "https://code.claude.com/docs/en/hooks"
+      ],
+      "note": "The JetBrains name 'claude code' is kept from real installs; the marketplace lists the plugin as 'Claude Code [Beta]'."
+    },
+    {
+      "id": "claude-chrome",
+      "name": "Claude for Chrome",
+      "vendor": "Anthropic",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "coding_agent",
+      "confidence": 60,
+      "capabilities": [
+        "browser"
+      ],
+      "browser": [
+        "fcoeoabgfenejglbffodgkkbkcdhcgfn"
+      ],
+      "process": [
+        "claude-chrome"
+      ],
+      "sources": [
+        "https://code.claude.com/docs/en/chrome"
+      ],
+      "note": "The Chrome Web Store lists this extension as 'Claude'."
+    },
+    {
+      "id": "codex",
+      "name": "Codex",
+      "vendor": "OpenAI",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "coding_agent",
+      "confidence": 90,
+      "capabilities": [
+        "shell",
+        "file_write",
+        "network",
+        "mcp_client"
+      ],
+      "enforcement": [
+        "hooks",
+        "mcp_gateway"
+      ],
+      "npm": [
+        "@openai/codex"
+      ],
+      "brew": [
+        "codex"
+      ],
+      "extensions": [
+        "openai.chatgpt"
+      ],
+      "mac_apps": [
+        "Codex.app"
+      ],
+      "process": [
+        "codex"
+      ],
+      "win_apps": [
+        {
+          "name": "^codex$",
+          "publisher": "openai"
+        }
+      ],
+      "publisher": "OpenAI",
+      "configs": [
+        "/.codex/config.toml"
+      ],
+      "paths": [
+        "/node_modules/@openai/codex/"
+      ],
+      "layouts": [
+        {
+          "part": "settings",
+          "scope": "user",
+          "kind": "file",
+          "path": "~/.codex/config.toml",
+          "format": "toml",
+          "sources": [
+            "https://learn.chatgpt.com/docs/config-file/config-basic"
+          ]
+        },
+        {
+          "part": "settings",
+          "scope": "project",
+          "kind": "file",
+          "path": ".codex/config.toml",
+          "format": "toml",
+          "sources": [
+            "https://learn.chatgpt.com/docs/config-file/config-basic"
+          ]
+        },
+        {
+          "part": "settings",
+          "scope": "managed",
+          "managed_source": "file",
+          "os": [
+            "darwin",
+            "linux"
+          ],
+          "kind": "file",
+          "path": "/etc/codex/config.toml",
+          "format": "toml",
+          "sources": [
+            "https://learn.chatgpt.com/docs/config-file/config-basic"
+          ]
+        },
+        {
+          "part": "settings",
+          "scope": "managed",
+          "managed_source": "file",
+          "os": [
+            "darwin",
+            "linux"
+          ],
+          "kind": "file",
+          "path": "/etc/codex/managed_config.toml",
+          "format": "toml",
+          "sources": [
+            "https://learn.chatgpt.com/docs/enterprise/managed-configuration"
+          ]
+        },
+        {
+          "part": "settings",
+          "scope": "managed",
+          "managed_source": "file",
+          "os": [
+            "darwin",
+            "linux"
+          ],
+          "kind": "file",
+          "path": "/etc/codex/requirements.toml",
+          "format": "toml",
+          "sources": [
+            "https://learn.chatgpt.com/docs/enterprise/managed-configuration"
+          ]
+        },
+        {
+          "part": "settings",
+          "scope": "managed",
+          "managed_source": "file",
+          "os": [
+            "windows"
+          ],
+          "kind": "file",
+          "path": "%ProgramData%/OpenAI/Codex/requirements.toml",
+          "format": "toml",
+          "sources": [
+            "https://learn.chatgpt.com/docs/enterprise/managed-configuration"
+          ]
+        },
+        {
+          "part": "settings",
+          "scope": "managed",
+          "managed_source": "mdm",
+          "os": [
+            "darwin"
+          ],
+          "kind": "plist",
+          "domain": "com.openai.codex",
+          "format": "plist",
+          "sources": [
+            "https://learn.chatgpt.com/docs/enterprise/managed-configuration"
+          ]
+        }
+      ],
+      "sources": [
+        "https://registry.npmjs.org/@openai/codex/latest",
+        "https://formulae.brew.sh/cask/codex",
+        "https://learn.chatgpt.com/docs/hooks"
+      ],
+      "note": "In Homebrew, 'codex' is a cask for the command line tool; Codex.app comes from the cask codex-app. The VS Code extension keeps the id openai.chatgpt but is now listed as Codex."
+    },
+    {
+      "id": "cursor",
+      "name": "Cursor",
+      "vendor": "Anysphere",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "coding_agent",
+      "confidence": 90,
+      "capabilities": [
+        "shell",
+        "mcp_client"
+      ],
+      "enforcement": [
+        "hooks",
+        "mcp_gateway"
+      ],
+      "brew": [
+        "cursor"
+      ],
+      "packages": [
+        "cursor"
+      ],
+      "mac_apps": [
+        "Cursor.app"
+      ],
+      "process": [
+        "cursor"
+      ],
+      "win_apps": [
+        {
+          "name": "^cursor( \\(user\\))?$",
+          "publisher": "anysphere"
+        }
+      ],
+      "publisher": "Anysphere",
+      "paths": [
+        "/Programs/cursor/Cursor\\.exe$",
+        "^/usr/share/cursor/",
+        "^/Applications/Cursor\\.app/Contents/MacOS/"
+      ],
+      "sources": [
+        "https://cursor.com/download",
+        "https://cursor.com/grok-4-5",
+        "https://docs.grok.com/build/agents-window/hooks"
+      ],
+      "note": "The vendor now brands Cursor as Grok Build, and the Homebrew cask is now grok-build-app (former name cursor). The names here come from older installs and are kept."
+    },
+    {
+      "id": "cursor-agent",
+      "name": "Cursor Agent",
+      "vendor": "Anysphere",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "coding_agent",
+      "confidence": 90,
+      "capabilities": [
+        "file_write",
+        "mcp_client"
+      ],
+      "enforcement": [
+        "hooks",
+        "mcp_gateway"
+      ],
+      "process": [
+        "cursor-agent"
+      ],
+      "paths": [
+        "/\\.local/share/cursor-agent/versions/([^/]+)",
+        "/AppData/Local/cursor-agent/versions/([^/]+)"
+      ],
+      "sources": [
+        "https://formulae.brew.sh/cask/grok-build",
+        "https://docs.grok.com/build/overview",
+        "https://docs.grok.com/build/agents-window/hooks"
+      ],
+      "note": "The Cursor command line tool appears to be merged into Grok Build, which runs as grok. No current page names cursor-agent. The identifier is kept from older installs."
+    },
+    {
+      "id": "gemini-cli",
+      "name": "Gemini CLI",
+      "vendor": "Google",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "coding_agent",
+      "confidence": 90,
+      "capabilities": [
+        "shell",
+        "file_write",
+        "network",
+        "mcp_client"
+      ],
+      "enforcement": [
+        "hooks",
+        "mcp_gateway"
+      ],
+      "npm": [
+        "@google/gemini-cli"
+      ],
+      "brew": [
+        "gemini-cli"
+      ],
+      "process": [
+        "gemini"
+      ],
+      "configs": [
+        "/.gemini/settings.json"
+      ],
+      "sources": [
+        "https://registry.npmjs.org/@google/gemini-cli/latest",
+        "https://github.com/google-gemini/gemini-cli",
+        "https://geminicli.com/docs/hooks/"
+      ],
+      "note": "Google is replacing Gemini CLI with Antigravity CLI. The Homebrew formula is deprecated and is to be disabled on 2026-12-18."
+    },
+    {
+      "id": "grok-build",
+      "name": "Grok Build",
+      "vendor": "xAI",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "coding_agent",
+      "confidence": 90,
+      "capabilities": [
+        "file_write",
+        "mcp_client"
+      ],
+      "enforcement": [
+        "hooks",
+        "mcp_gateway"
+      ],
+      "process": [
+        "grok"
+      ],
+      "paths": [
+        "/\\.grok/downloads/grok-"
+      ],
+      "sources": [
+        "https://docs.grok.com/build/overview",
+        "https://formulae.brew.sh/cask/grok-build",
+        "https://docs.grok.com/build/agents-window/hooks"
+      ],
+      "note": "Grok Build is also the new name of the Cursor desktop app, so the name can mean the terminal agent or the editor. The process name grok is shared with the Grok desktop app."
+    },
+    {
+      "id": "muse-code",
+      "name": "Muse Code",
+      "vendor": "Meta",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "coding_agent",
+      "confidence": 90,
+      "process": [
+        "muse"
+      ],
+      "paths": [
+        "/\\.local/bin/muse-bin-([^/]+)",
+        "/Programs/muse/muse-bin-([^/]+?)(?:\\.exe)?(?:/|$)"
+      ],
+      "sources": [
+        "https://dev.meta.ai/",
+        "https://dev.meta.ai/resources/blog/build-with-muse-code/",
+        "https://formulae.brew.sh/cask/muse-code"
+      ],
+      "note": "The process name muse is shared with the Muse desktop app."
+    },
+    {
+      "id": "opencode",
+      "name": "OpenCode",
+      "vendor": "OpenCode (Anomaly)",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "coding_agent",
+      "confidence": 90,
+      "capabilities": [
+        "mcp_client"
+      ],
+      "enforcement": [
+        "mcp_gateway"
+      ],
+      "npm": [
+        "opencode-ai",
+        "@opencode/cli"
+      ],
+      "brew": [
+        "opencode"
+      ],
+      "mac_apps": [
+        "OpenCode.app"
+      ],
+      "process": [
+        "opencode"
+      ],
+      "win_apps": [
+        {
+          "name": "^opencode$",
+          "publisher": "opencode"
+        }
+      ],
+      "publisher": "opencode",
+      "paths": [
+        "/scoop/apps/opencode/",
+        "/AppData/Local/OpenCode/",
+        "/\\.opencode/bin/",
+        "/node_modules/opencode-ai/",
+        "/node_modules/@opencode/cli/"
+      ],
+      "no_product_version": true,
+      "sources": [
+        "https://registry.npmjs.org/opencode-ai/latest",
+        "https://formulae.brew.sh/formula/opencode",
+        "https://opencode.ai/docs/"
+      ],
+      "note": "The npm package @opencode/cli is the version 2 line and opencode-ai is the version 1 line; both are published. The Windows file version does not match the product version."
+    },
+    {
+      "id": "github-copilot",
+      "name": "GitHub Copilot",
+      "vendor": "GitHub",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "coding_agent",
+      "confidence": 90,
+      "capabilities": [
+        "shell",
+        "file_write",
+        "network",
+        "mcp_client",
+        "browser",
+        "computer_use"
+      ],
+      "enforcement": [
+        "hooks",
+        "mcp_gateway"
+      ],
+      "npm": [
+        "@github/copilot"
+      ],
+      "brew": [
+        "copilot-cli"
+      ],
+      "extensions": [
+        "github.copilot",
+        "github.copilot-chat"
+      ],
+      "jetbrains": [
+        "github copilot"
+      ],
+      "paths": [
+        "/node_modules/@github/copilot/",
+        "/(?:Cellar|Caskroom)/copilot-cli/([^/]+)/"
+      ],
+      "sources": [
+        "https://marketplace.visualstudio.com/items?itemName=GitHub.copilot",
+        "https://plugins.jetbrains.com/plugin/17718-github-copilot",
+        "https://docs.github.com/en/copilot/concepts/agents/about-copilot-cli",
+        "https://github.com/github/copilot-cli"
+      ]
+    },
+    {
+      "id": "cline",
+      "name": "Cline",
+      "vendor": "Cline",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "coding_agent",
+      "confidence": 90,
+      "capabilities": [
+        "shell",
+        "file_write",
+        "browser",
+        "mcp_client"
+      ],
+      "enforcement": [
+        "mcp_gateway"
+      ],
+      "extensions": [
+        "saoudrizwan.claude-dev"
+      ],
+      "process": [
+        "cline"
+      ],
+      "sources": [
+        "https://marketplace.visualstudio.com/items?itemName=saoudrizwan.claude-dev",
+        "https://github.com/cline/cline"
+      ]
+    },
+    {
+      "id": "roo-code",
+      "name": "Roo Code",
+      "vendor": "Roo Code",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "coding_agent",
+      "confidence": 90,
+      "capabilities": [
+        "file_write",
+        "mcp_client"
+      ],
+      "enforcement": [
+        "mcp_gateway"
+      ],
+      "extensions": [
+        "rooveterinaryinc.roo-cline"
+      ],
+      "process": [
+        "roo-code"
+      ],
+      "sources": [
+        "https://github.com/RooCodeInc/Roo-Code"
+      ],
+      "note": "The project repository was archived and the extension shut down on 2026-05-15. The identifier is kept for installs that remain."
+    },
+    {
+      "id": "continue",
+      "name": "Continue",
+      "vendor": "Continue",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "coding_agent",
+      "confidence": 90,
+      "capabilities": [
+        "mcp_client"
+      ],
+      "enforcement": [
+        "mcp_gateway"
+      ],
+      "extensions": [
+        "continue.continue"
+      ],
+      "process": [
+        "continue"
+      ],
+      "sources": [
+        "https://marketplace.visualstudio.com/items?itemName=Continue.continue",
+        "https://github.com/continuedev/continue",
+        "https://docs.continue.dev/customize/deep-dives/mcp"
+      ],
+      "note": "The repository is read-only and no longer actively maintained."
+    },
+    {
+      "id": "aider",
+      "name": "Aider",
+      "vendor": "Aider",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "coding_agent",
+      "confidence": 90,
+      "capabilities": [
+        "shell",
+        "file_write",
+        "network"
+      ],
+      "python": [
+        "aider-chat"
+      ],
+      "process": [
+        "aider"
+      ],
+      "sources": [
+        "https://pypi.org/pypi/aider-chat/json",
+        "https://github.com/Aider-AI/aider",
+        "https://aider.chat/docs/usage/commands.html"
+      ]
+    },
+    {
+      "id": "open-interpreter",
+      "name": "Open Interpreter",
+      "vendor": "Open Interpreter",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "coding_agent",
+      "confidence": 90,
+      "capabilities": [
+        "shell",
+        "browser",
+        "computer_use",
+        "mcp_client"
+      ],
+      "enforcement": [
+        "mcp_gateway"
+      ],
+      "python": [
+        "open-interpreter"
+      ],
+      "process": [
+        "interpreter"
+      ],
+      "sources": [
+        "https://pypi.org/pypi/open-interpreter/json",
+        "https://github.com/openinterpreter/open-interpreter"
+      ],
+      "note": "The PyPI package is the original Python project (0.4.3). The vendor repository now describes a different rewrite, so the package may not match the current official product."
+    },
+    {
+      "id": "openclaw",
+      "name": "OpenClaw",
+      "vendor": "OpenClaw",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "personal_agent",
+      "confidence": 90,
+      "npm": [
+        "openclaw"
+      ],
+      "process": [
+        "openclaw"
+      ],
+      "sources": [
+        "https://registry.npmjs.org/openclaw/latest",
+        "https://docs.openclaw.ai/install"
+      ]
+    },
+    {
+      "id": "nemoclaw",
+      "name": "NemoClaw",
+      "vendor": "NVIDIA",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "personal_agent",
+      "confidence": 90,
+      "npm": [
+        "nemoclaw"
+      ],
+      "process": [
+        "nemoclaw"
+      ],
+      "sources": [
+        "https://docs.nvidia.com/nemoclaw/latest/get-started/quickstart",
+        "https://registry.npmjs.org/nemoclaw"
+      ],
+      "note": "The npm package nemoclaw is an empty placeholder version 0.1.0, not published by NVIDIA, whose docs install NemoClaw from its GitHub repository. Treat an npm match as unverified."
+    },
+    {
+      "id": "claude-desktop",
+      "name": "Claude desktop app",
+      "vendor": "Anthropic",
+      "kind": "lead",
+      "layer": 4,
+      "agent_type": "personal_agent",
+      "confidence": 80,
+      "capabilities": [
+        "shell",
+        "file_write",
+        "mcp_client",
+        "computer_use"
+      ],
+      "enforcement": [
+        "hooks",
+        "mcp_gateway"
+      ],
+      "brew": [
+        "claude"
+      ],
+      "packages": [
+        "claude-desktop"
+      ],
+      "mac_apps": [
+        "Claude.app"
+      ],
+      "process": [
+        "claude"
+      ],
+      "win_apps": [
+        {
+          "name": "^claude$",
+          "publisher": "anthropic"
+        }
+      ],
+      "publisher": "Anthropic",
+      "paths": [
+        "/WindowsApps/Claude_([0-9.]+)[^/]*/(?:[^/]+/)*claude\\.exe$",
+        "^/Applications/Claude\\.app/Contents/(?:MacOS|Resources)/"
+      ],
+      "sources": [
+        "https://formulae.brew.sh/cask/claude",
+        "https://code.claude.com/docs/en/desktop-linux",
+        "https://support.claude.com/en/articles/10065433-installing-claude-desktop"
+      ],
+      "note": "The process name claude is shared with Claude Code."
+    },
+    {
+      "id": "chatgpt-desktop",
+      "name": "ChatGPT desktop app",
+      "vendor": "OpenAI",
+      "kind": "lead",
+      "layer": 4,
+      "agent_type": "personal_agent",
+      "confidence": 80,
+      "brew": [
+        "chatgpt"
+      ],
+      "packages": [
+        "chatgpt"
+      ],
+      "mac_apps": [
+        "ChatGPT.app"
+      ],
+      "process": [
+        "chatgpt"
+      ],
+      "win_apps": [
+        {
+          "name": "^chatgpt$",
+          "publisher": "openai"
+        }
+      ],
+      "publisher": "OpenAI",
+      "sources": [
+        "https://formulae.brew.sh/cask/chatgpt",
+        "https://help.openai.com/en/articles/9275200-using-chatgpt-on-macos"
+      ],
+      "note": "OpenAI's help page says the earlier Mac app is now called ChatGPT Classic, so the app name may differ between versions."
+    },
+    {
+      "id": "grok-desktop",
+      "name": "Grok desktop app",
+      "vendor": "xAI",
+      "kind": "lead",
+      "layer": 4,
+      "agent_type": "personal_agent",
+      "confidence": 80,
+      "mac_apps": [
+        "Grok.app"
+      ],
+      "process": [
+        "grok"
+      ],
+      "win_apps": [
+        {
+          "name": "^grok$",
+          "publisher": ""
+        }
+      ],
+      "publisher": "xAI",
+      "sources": [
+        "https://grok.com/product/bot",
+        "https://formulae.brew.sh/cask/grok-build-app"
+      ],
+      "note": "No official standalone Grok desktop app was found on the vendor pages. These names come from real installs and may be a third-party wrapper. The process name grok is shared with Grok Build."
+    },
+    {
+      "id": "muse-desktop",
+      "name": "Muse desktop app",
+      "vendor": "Meta",
+      "kind": "lead",
+      "layer": 4,
+      "agent_type": "personal_agent",
+      "confidence": 80,
+      "mac_apps": [
+        "Muse.app"
+      ],
+      "process": [
+        "muse"
+      ],
+      "win_apps": [
+        {
+          "name": "^muse$",
+          "publisher": "meta"
+        }
+      ],
+      "publisher": "Meta",
+      "sources": [
+        "https://siliconangle.com/2026/09/08/meta-debuts-its-secure-by-design-personal-ai-agent-muse/"
+      ],
+      "note": "Only press pages describe a Muse Mac app, and they say Windows users use the browser, so the Windows name may be another product. The process name muse is shared with Muse Code."
+    },
+    {
+      "id": "brave-search-mcp-server",
+      "name": "Brave Search MCP server",
+      "vendor": "Model Context Protocol",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "mcp_server",
+      "confidence": 85,
+      "enforcement": [
+        "mcp_gateway"
+      ],
+      "npm": [
+        "@modelcontextprotocol/server-brave-search"
+      ],
+      "process": [
+        "brave-search-mcp-server"
+      ],
+      "sources": [
+        "https://registry.npmjs.org/@modelcontextprotocol/server-brave-search/latest"
+      ],
+      "note": "Deprecated on npm: the package is no longer supported."
+    },
+    {
+      "id": "chrome-devtools-mcp",
+      "name": "Chrome DevTools MCP server",
+      "vendor": "Google Chrome DevTools",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "mcp_server",
+      "confidence": 85,
+      "enforcement": [
+        "mcp_gateway"
+      ],
+      "npm": [
+        "chrome-devtools-mcp"
+      ],
+      "process": [
+        "chrome-devtools-mcp"
+      ],
+      "sources": [
+        "https://registry.npmjs.org/chrome-devtools-mcp/latest"
+      ]
+    },
+    {
+      "id": "context7-mcp-server",
+      "name": "Context7 MCP server",
+      "vendor": "Upstash",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "mcp_server",
+      "confidence": 85,
+      "enforcement": [
+        "mcp_gateway"
+      ],
+      "npm": [
+        "@upstash/context7-mcp"
+      ],
+      "process": [
+        "context7-mcp-server"
+      ],
+      "sources": [
+        "https://registry.npmjs.org/@upstash/context7-mcp/latest"
+      ]
+    },
+    {
+      "id": "fetch-mcp-server",
+      "name": "Fetch MCP server",
+      "vendor": "Model Context Protocol",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "mcp_server",
+      "confidence": 85,
+      "enforcement": [
+        "mcp_gateway"
+      ],
+      "python": [
+        "mcp-server-fetch"
+      ],
+      "process": [
+        "fetch-mcp-server"
+      ],
+      "sources": [
+        "https://pypi.org/pypi/mcp-server-fetch/json"
+      ]
+    },
+    {
+      "id": "filesystem-mcp-server",
+      "name": "Filesystem MCP server",
+      "vendor": "Model Context Protocol",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "mcp_server",
+      "confidence": 85,
+      "enforcement": [
+        "mcp_gateway"
+      ],
+      "npm": [
+        "@modelcontextprotocol/server-filesystem"
+      ],
+      "process": [
+        "filesystem-mcp-server"
+      ],
+      "sources": [
+        "https://registry.npmjs.org/@modelcontextprotocol/server-filesystem/latest"
+      ]
+    },
+    {
+      "id": "git-mcp-server",
+      "name": "Git MCP server",
+      "vendor": "Model Context Protocol",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "mcp_server",
+      "confidence": 85,
+      "enforcement": [
+        "mcp_gateway"
+      ],
+      "python": [
+        "mcp-server-git"
+      ],
+      "process": [
+        "git-mcp-server"
+      ],
+      "sources": [
+        "https://pypi.org/pypi/mcp-server-git/json"
+      ]
+    },
+    {
+      "id": "github-mcp-server",
+      "name": "GitHub MCP server",
+      "vendor": "Model Context Protocol",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "mcp_server",
+      "confidence": 85,
+      "enforcement": [
+        "mcp_gateway"
+      ],
+      "npm": [
+        "@modelcontextprotocol/server-github"
+      ],
+      "process": [
+        "github-mcp-server"
+      ],
+      "sources": [
+        "https://registry.npmjs.org/@modelcontextprotocol/server-github/latest"
+      ],
+      "note": "Deprecated on npm: archived and unmaintained. GitHub's own github-mcp-server is the maintained one."
+    },
+    {
+      "id": "mcp-remote",
+      "name": "mcp-remote bridge",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "mcp_server",
+      "confidence": 85,
+      "enforcement": [
+        "mcp_gateway"
+      ],
+      "npm": [
+        "mcp-remote"
+      ],
+      "process": [
+        "mcp-remote"
+      ],
+      "sources": [
+        "https://registry.npmjs.org/mcp-remote/latest"
+      ]
+    },
+    {
+      "id": "memory-mcp-server",
+      "name": "Memory MCP server",
+      "vendor": "Model Context Protocol",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "mcp_server",
+      "confidence": 85,
+      "enforcement": [
+        "mcp_gateway"
+      ],
+      "npm": [
+        "@modelcontextprotocol/server-memory"
+      ],
+      "process": [
+        "memory-mcp-server"
+      ],
+      "sources": [
+        "https://registry.npmjs.org/@modelcontextprotocol/server-memory/latest"
+      ]
+    },
+    {
+      "id": "notion-mcp-server",
+      "name": "Notion MCP server",
+      "vendor": "Notion",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "mcp_server",
+      "confidence": 85,
+      "enforcement": [
+        "mcp_gateway"
+      ],
+      "npm": [
+        "@notionhq/notion-mcp-server"
+      ],
+      "process": [
+        "notion-mcp-server"
+      ],
+      "sources": [
+        "https://registry.npmjs.org/@notionhq/notion-mcp-server/latest"
+      ]
+    },
+    {
+      "id": "playwright-mcp-server",
+      "name": "Playwright MCP server",
+      "vendor": "Microsoft",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "mcp_server",
+      "confidence": 85,
+      "enforcement": [
+        "mcp_gateway"
+      ],
+      "npm": [
+        "@playwright/mcp"
+      ],
+      "process": [
+        "playwright-mcp-server"
+      ],
+      "sources": [
+        "https://registry.npmjs.org/@playwright/mcp/latest"
+      ]
+    },
+    {
+      "id": "postgres-mcp-server",
+      "name": "PostgreSQL MCP server",
+      "vendor": "Model Context Protocol",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "mcp_server",
+      "confidence": 85,
+      "enforcement": [
+        "mcp_gateway"
+      ],
+      "npm": [
+        "@modelcontextprotocol/server-postgres"
+      ],
+      "process": [
+        "postgres-mcp-server"
+      ],
+      "sources": [
+        "https://registry.npmjs.org/@modelcontextprotocol/server-postgres/latest"
+      ],
+      "note": "Deprecated on npm: archived and unmaintained."
+    },
+    {
+      "id": "puppeteer-mcp-server",
+      "name": "Puppeteer MCP server",
+      "vendor": "Model Context Protocol",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "mcp_server",
+      "confidence": 85,
+      "enforcement": [
+        "mcp_gateway"
+      ],
+      "npm": [
+        "@modelcontextprotocol/server-puppeteer"
+      ],
+      "process": [
+        "puppeteer-mcp-server"
+      ],
+      "sources": [
+        "https://registry.npmjs.org/@modelcontextprotocol/server-puppeteer/latest"
+      ],
+      "note": "Deprecated on npm: archived and unmaintained."
+    },
+    {
+      "id": "sentry-mcp-server",
+      "name": "Sentry MCP server",
+      "vendor": "Sentry",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "mcp_server",
+      "confidence": 85,
+      "enforcement": [
+        "mcp_gateway"
+      ],
+      "npm": [
+        "@sentry/mcp-server"
+      ],
+      "process": [
+        "sentry-mcp-server"
+      ],
+      "sources": [
+        "https://registry.npmjs.org/@sentry/mcp-server/latest"
+      ]
+    },
+    {
+      "id": "sequential-thinking-mcp-server",
+      "name": "Sequential Thinking MCP server",
+      "vendor": "Model Context Protocol",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "mcp_server",
+      "confidence": 85,
+      "enforcement": [
+        "mcp_gateway"
+      ],
+      "npm": [
+        "@modelcontextprotocol/server-sequential-thinking"
+      ],
+      "process": [
+        "sequential-thinking-mcp-server"
+      ],
+      "sources": [
+        "https://registry.npmjs.org/@modelcontextprotocol/server-sequential-thinking/latest"
+      ]
+    },
+    {
+      "id": "slack-mcp-server",
+      "name": "Slack MCP server",
+      "vendor": "Model Context Protocol",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "mcp_server",
+      "confidence": 85,
+      "enforcement": [
+        "mcp_gateway"
+      ],
+      "npm": [
+        "@modelcontextprotocol/server-slack"
+      ],
+      "process": [
+        "slack-mcp-server"
+      ],
+      "sources": [
+        "https://registry.npmjs.org/@modelcontextprotocol/server-slack/latest"
+      ],
+      "note": "Deprecated on npm: the package is no longer supported."
+    }
+  ],
+  "personal_agents": [
+    {
+      "id": "claude",
+      "name": "Claude",
+      "vendor": "Anthropic",
+      "lead_signatures": [
+        "claude-desktop"
+      ],
+      "client_ids": {
+        "entra": [
+          "08ad6f98-a4f8-4635-bb8d-f1a3044760f0",
+          "07c030f6-5743-41b7-ba00-0a6e85f37c17"
+        ],
+        "slack": [
+          "A08SF47R6P4"
+        ]
+      },
+      "names": [
+        "Claude",
+        "M365 MCP Client for Claude",
+        "M365 MCP Server for Claude",
+        "Claude for Google Drive"
+      ],
+      "words": [
+        "claude",
+        "anthropic"
+      ],
+      "enforcement": [
+        "identity"
+      ],
+      "sources": [
+        "https://support.claude.com/en/articles/12542951-enable-and-use-the-microsoft-365-connector",
+        "https://slack.com/help/articles/53532192117267-Use-Claude-in-Slack"
+      ]
+    },
+    {
+      "id": "chatgpt",
+      "name": "ChatGPT",
+      "vendor": "OpenAI",
+      "lead_signatures": [
+        "chatgpt-desktop"
+      ],
+      "names": [
+        "ChatGPT",
+        "OpenAI"
+      ],
+      "words": [
+        "chatgpt",
+        "openai"
+      ],
+      "enforcement": [
+        "identity"
+      ],
+      "sources": [
+        "https://help.openai.com/en/articles/10468051-sso-overview",
+        "https://help.openai.com/en/articles/12462158-chatgpt-app-in-slack"
+      ],
+      "note": "ChatGPT's connected apps and its desktop app show up under this one agent: as its grants, and as the chatgpt-desktop product."
+    },
+    {
+      "id": "grok",
+      "name": "Grok",
+      "vendor": "xAI",
+      "lead_signatures": [
+        "grok-desktop"
+      ],
+      "names": [
+        "Grok",
+        "xAI Grok"
+      ],
+      "words": [
+        "grok",
+        "xai"
+      ],
+      "enforcement": [
+        "identity"
+      ],
+      "sources": [
+        "https://cursor.com/help/grok-bot/connect-apps",
+        "https://docs.x.ai/grok-bot"
+      ],
+      "note": "Grok Bot signs in to Google, Microsoft 365 and Slack with each provider's OAuth, and for a site with no connector it uses the person's own signed-in browser on its cloud computer, which leaves no grant to find. The grok-desktop product is Grok's own desktop app; Grok Bot's desktop app has no published process name."
+    },
+    {
+      "id": "muse",
+      "name": "Muse",
+      "vendor": "Meta",
+      "lead_signatures": [
+        "muse-desktop"
+      ],
+      "enforcement": [
+        "identity"
+      ],
+      "sources": [
+        "https://siliconangle.com/2026/09/08/meta-debuts-its-secure-by-design-personal-ai-agent-muse/"
+      ],
+      "note": "Meta publishes no name or client id for Muse's connectors, and Muse alone is a common app name, so no grant is matched to it yet."
+    },
+    {
+      "id": "perplexity",
+      "name": "Perplexity",
+      "vendor": "Perplexity",
+      "lead_signatures": [],
+      "names": [
+        "Perplexity",
+        "Perplexity Enterprise"
+      ],
+      "words": [
+        "perplexity"
+      ],
+      "enforcement": [
+        "identity"
+      ],
+      "sources": [
+        "https://www.perplexity.ai/help-center/en/articles/12844186-setting-up-sso-with-okta"
+      ]
+    }
+  ],
+  "frameworks": [
+    {
+      "id": "openai-agents",
+      "name": "OpenAI Agents SDK",
+      "vendor": "OpenAI",
+      "kind": "agent_framework",
+      "packages": {
+        "npm": [
+          "@openai/agents",
+          "@openai/agents-core"
+        ],
+        "pypi": [
+          "openai-agents"
+        ]
+      },
+      "imports": {
+        "python": [
+          "^\\s*from\\s+agents\\s+import\\s+[^#]*\\b(?:Runner|function_tool|RunConfig|ModelSettings|RunContextWrapper|handoff|input_guardrail|output_guardrail|set_default_openai_key|set_default_openai_client|set_default_openai_api)\\b",
+          "^\\s*(?:from|import)\\s+agents\\.(?:extensions|mcp|realtime|voice|tracing)\\b"
+        ],
+        "javascript": [
+          "(?:from\\s+|require\\(\\s*|import\\s*\\(\\s*|^\\s*import\\s+)['\"](?:@openai/agents(?:-[a-z]+)?)(?:/[^'\"]*)?['\"]"
+        ]
+      },
+      "enforcement": [
+        "agt"
+      ],
+      "sources": [
+        "https://openai.github.io/openai-agents-python/",
+        "https://github.com/openai/openai-agents-js",
+        "https://github.com/microsoft/agent-governance-toolkit"
+      ],
+      "note": "The Python module name agents is generic, so other projects can match."
+    },
+    {
+      "id": "claude-agent-sdk",
+      "name": "Claude Agent SDK",
+      "vendor": "Anthropic",
+      "kind": "agent_framework",
+      "packages": {
+        "npm": [
+          "@anthropic-ai/claude-agent-sdk"
+        ],
+        "pypi": [
+          "claude-agent-sdk"
+        ]
+      },
+      "imports": {
+        "python": [
+          "^\\s*(?:from|import)\\s+(?:claude_agent_sdk)\\b"
+        ],
+        "javascript": [
+          "(?:from\\s+|require\\(\\s*|import\\s*\\(\\s*|^\\s*import\\s+)['\\\"](?:@anthropic-ai/claude-agent-sdk)(?:/[^'\\\"]*)?['\\\"]"
+        ]
+      },
+      "sources": [
+        "https://github.com/anthropics/claude-agent-sdk-python",
+        "https://code.claude.com/docs/en/agent-sdk/typescript"
+      ],
+      "note": "Earlier name was Claude Code SDK; its import names are not listed."
+    },
+    {
+      "id": "google-adk",
+      "name": "Google Agent Development Kit (ADK)",
+      "vendor": "Google",
+      "kind": "agent_framework",
+      "packages": {
+        "npm": [
+          "@google/adk",
+          "@google/adk-devtools"
+        ],
+        "pypi": [
+          "google-adk"
+        ],
+        "go": [
+          "google.golang.org/adk",
+          "google.golang.org/adk/v2"
+        ],
+        "maven": [
+          "com.google.adk:google-adk",
+          "com.google.adk:google-adk-dev",
+          "com.google.adk:google-adk-kotlin-core"
+        ]
+      },
+      "imports": {
+        "python": [
+          "^\\s*(?:from|import)\\s+(?:google\\.adk)\\b"
+        ],
+        "javascript": [
+          "(?:from\\s+|require\\(\\s*|import\\s*\\(\\s*|^\\s*import\\s+)['\"](?:@google/adk(?:-devtools)?)(?:/[^'\"]*)?['\"]"
+        ],
+        "go": [
+          "\"(?:google\\.golang\\.org/adk)(?:/[^\"]*)?\""
+        ],
+        "java": [
+          "^\\s*import\\s+(?:static\\s+)?(?:com\\.google\\.adk\\.)"
+        ]
+      },
+      "enforcement": [
+        "agt"
+      ],
+      "sources": [
+        "https://adk.dev/get-started/installation/",
+        "https://github.com/google/adk-java",
+        "https://github.com/microsoft/agent-governance-toolkit"
+      ]
+    },
+    {
+      "id": "strands-agents",
+      "name": "Strands Agents",
+      "vendor": "Amazon Web Services",
+      "kind": "agent_framework",
+      "packages": {
+        "npm": [
+          "@strands-agents/sdk"
+        ],
+        "pypi": [
+          "strands-agents",
+          "strands-harness"
+        ]
+      },
+      "imports": {
+        "python": [
+          "^\\s*(?:from|import)\\s+(?:strands|strands_harness)\\b"
+        ],
+        "javascript": [
+          "(?:from\\s+|require\\(\\s*|import\\s*\\(\\s*|^\\s*import\\s+)['\"](?:@strands-agents/[\\w.-]+)(?:/[^'\"]*)?['\"]"
+        ]
+      },
+      "sources": [
+        "https://github.com/strands-agents/sdk-python",
+        "https://github.com/strands-agents/sdk-typescript"
+      ],
+      "note": "The TypeScript SDK lives in the strands-agents/harness-sdk repository."
+    },
+    {
+      "id": "langgraph",
+      "name": "LangGraph",
+      "vendor": "LangChain",
+      "kind": "agent_framework",
+      "packages": {
+        "npm": [
+          "@langchain/langgraph"
+        ],
+        "pypi": [
+          "langgraph"
+        ]
+      },
+      "imports": {
+        "python": [
+          "^\\s*(?:from|import)\\s+(?:langgraph(?:_\\w+)?)\\b"
+        ],
+        "javascript": [
+          "(?:from\\s+|require\\(\\s*|import\\s*\\(\\s*|^\\s*import\\s+)['\"](?:@langchain/langgraph)(?:/[^'\"]*)?['\"]"
+        ]
+      },
+      "enforcement": [
+        "agt"
+      ],
+      "sources": [
+        "https://docs.langchain.com/oss/python/langgraph/install",
+        "https://docs.langchain.com/oss/javascript/langgraph/install",
+        "https://github.com/microsoft/agent-governance-toolkit"
+      ]
+    },
+    {
+      "id": "langchain",
+      "name": "LangChain",
+      "vendor": "LangChain",
+      "kind": "agent_framework",
+      "packages": {
+        "npm": [
+          "langchain",
+          "@langchain/core",
+          "@langchain/openai",
+          "@langchain/anthropic"
+        ],
+        "pypi": [
+          "langchain",
+          "langchain-openai",
+          "langchain-anthropic"
+        ]
+      },
+      "imports": {
+        "python": [
+          "^\\s*(?:from|import)\\s+(?:langchain(?:_\\w+)?)\\b"
+        ],
+        "javascript": [
+          "(?:from\\s+|require\\(\\s*|import\\s*\\(\\s*|^\\s*import\\s+)['\"](?:langchain|@langchain/[\\w.-]+)(?:/[^'\"]*)?['\"]"
+        ]
+      },
+      "enforcement": [
+        "agt"
+      ],
+      "sources": [
+        "https://docs.langchain.com/oss/python/langchain/install",
+        "https://docs.langchain.com/oss/javascript/langchain/install",
+        "https://github.com/microsoft/agent-governance-toolkit"
+      ],
+      "note": "The JavaScript pattern also matches @langchain/langgraph; langgraph is listed first and wins."
+    },
+    {
+      "id": "crewai",
+      "name": "CrewAI",
+      "vendor": "CrewAI",
+      "kind": "agent_framework",
+      "packages": {
+        "pypi": [
+          "crewai"
+        ]
+      },
+      "imports": {
+        "python": [
+          "^\\s*(?:from|import)\\s+(?:crewai)\\b"
+        ]
+      },
+      "enforcement": [
+        "agt"
+      ],
+      "sources": [
+        "https://github.com/crewAIInc/crewAI",
+        "https://docs.crewai.com/en/installation",
+        "https://github.com/microsoft/agent-governance-toolkit"
+      ]
+    },
+    {
+      "id": "autogen",
+      "name": "Microsoft AutoGen",
+      "vendor": "Microsoft",
+      "kind": "agent_framework",
+      "packages": {
+        "pypi": [
+          "autogen-core",
+          "autogen-agentchat",
+          "autogen-ext",
+          "autogenstudio"
+        ],
+        "nuget": [
+          "Microsoft.AutoGen.Contracts",
+          "Microsoft.AutoGen.Core",
+          "Microsoft.AutoGen.Core.Grpc",
+          "Microsoft.AutoGen.RuntimeGateway.Grpc"
+        ]
+      },
+      "imports": {
+        "python": [
+          "^\\s*(?:from|import)\\s+(?:autogen_(?:agentchat|core|ext)|autogenstudio)\\b"
+        ],
+        "csharp": [
+          "^\\s*(?:global\\s+)?using\\s+(?:static\\s+)?(?:Microsoft\\.AutoGen)\\b"
+        ]
+      },
+      "enforcement": [
+        "agt"
+      ],
+      "sources": [
+        "https://github.com/microsoft/autogen",
+        "https://github.com/microsoft/agent-governance-toolkit"
+      ],
+      "note": "Archived by Microsoft, which points to Microsoft Agent Framework."
+    },
+    {
+      "id": "ag2",
+      "name": "AG2 (AutoGen community fork)",
+      "vendor": "AG2AI",
+      "kind": "agent_framework",
+      "packages": {
+        "pypi": [
+          "ag2",
+          "ag2-classic"
+        ]
+      },
+      "imports": {
+        "python": [
+          "^\\s*(?:from|import)\\s+(?:autogen)\\b"
+        ]
+      },
+      "sources": [
+        "https://github.com/ag2ai/ag2"
+      ],
+      "note": "Community fork of AutoGen that keeps the autogen import name."
+    },
+    {
+      "id": "microsoft-agent-framework",
+      "name": "Microsoft Agent Framework",
+      "vendor": "Microsoft",
+      "kind": "agent_framework",
+      "packages": {
+        "pypi": [
+          "agent-framework",
+          "agent-framework-core",
+          "agent-framework-foundry",
+          "agent-framework-lab"
+        ],
+        "go": [
+          "github.com/microsoft/agent-framework-go"
+        ],
+        "nuget": [
+          "Microsoft.Agents.AI",
+          "Microsoft.Agents.AI.Foundry"
+        ]
+      },
+      "imports": {
+        "python": [
+          "^\\s*(?:from|import)\\s+(?:agent_framework)\\b"
+        ],
+        "go": [
+          "\"(?:github\\.com/microsoft/agent-framework-go)(?:/[^\"]*)?\""
+        ],
+        "csharp": [
+          "^\\s*(?:global\\s+)?using\\s+(?:static\\s+)?(?:Microsoft\\.Agents\\.AI)\\b"
+        ]
+      },
+      "enforcement": [
+        "agt"
+      ],
+      "sources": [
+        "https://learn.microsoft.com/en-us/agent-framework/get-started/your-first-agent",
+        "https://github.com/microsoft/agent-framework",
+        "https://github.com/microsoft/agent-governance-toolkit"
+      ],
+      "note": "Python, .NET and Go packages."
+    },
+    {
+      "id": "semantic-kernel",
+      "name": "Semantic Kernel",
+      "vendor": "Microsoft",
+      "kind": "agent_framework",
+      "packages": {
+        "pypi": [
+          "semantic-kernel"
+        ],
+        "nuget": [
+          "Microsoft.SemanticKernel",
+          "Microsoft.SemanticKernel.Agents.Core"
+        ]
+      },
+      "imports": {
+        "python": [
+          "^\\s*(?:from|import)\\s+(?:semantic_kernel)\\b"
+        ],
+        "csharp": [
+          "^\\s*(?:global\\s+)?using\\s+(?:static\\s+)?(?:Microsoft\\.SemanticKernel)\\b"
+        ]
+      },
+      "enforcement": [
+        "agt"
+      ],
+      "sources": [
+        "https://github.com/microsoft/semantic-kernel",
+        "https://github.com/microsoft/semantic-kernel-java",
+        "https://github.com/microsoft/agent-governance-toolkit"
+      ]
+    },
+    {
+      "id": "llamaindex",
+      "name": "LlamaIndex",
+      "vendor": "LlamaIndex",
+      "kind": "agent_framework",
+      "packages": {
+        "npm": [
+          "llamaindex",
+          "@llamaindex/openai"
+        ],
+        "pypi": [
+          "llama-index",
+          "llama-index-core",
+          "llama-index-llms-openai"
+        ]
+      },
+      "imports": {
+        "python": [
+          "^\\s*(?:from|import)\\s+(?:llama_index)\\b"
+        ],
+        "javascript": [
+          "(?:from\\s+|require\\(\\s*|import\\s*\\(\\s*|^\\s*import\\s+)['\"](?:llamaindex|@llamaindex/[\\w-]+)(?:/[^'\"]*)?['\"]"
+        ]
+      },
+      "enforcement": [
+        "agt"
+      ],
+      "sources": [
+        "https://github.com/run-llama/llama_index",
+        "https://github.com/run-llama/LlamaIndexTS",
+        "https://github.com/microsoft/agent-governance-toolkit"
+      ],
+      "note": "The LlamaIndexTS repository is archived."
+    },
+    {
+      "id": "pydantic-ai",
+      "name": "Pydantic AI",
+      "vendor": "Pydantic",
+      "kind": "agent_framework",
+      "packages": {
+        "pypi": [
+          "pydantic-ai",
+          "pydantic-ai-slim",
+          "pydantic-ai-examples"
+        ]
+      },
+      "imports": {
+        "python": [
+          "^\\s*(?:from|import)\\s+(?:pydantic_ai)\\b"
+        ]
+      },
+      "sources": [
+        "https://pydantic.dev/docs/ai/overview/install/",
+        "https://pydantic.dev/docs/ai/overview/"
+      ]
+    },
+    {
+      "id": "smolagents",
+      "name": "smolagents",
+      "vendor": "Hugging Face",
+      "kind": "agent_framework",
+      "packages": {
+        "pypi": [
+          "smolagents"
+        ]
+      },
+      "imports": {
+        "python": [
+          "^\\s*(?:from|import)\\s+(?:smolagents)\\b"
+        ]
+      },
+      "sources": [
+        "https://github.com/huggingface/smolagents"
+      ]
+    },
+    {
+      "id": "agno",
+      "name": "Agno",
+      "vendor": "Agno",
+      "kind": "agent_framework",
+      "packages": {
+        "pypi": [
+          "agno"
+        ]
+      },
+      "imports": {
+        "python": [
+          "^\\s*(?:from|import)\\s+(?:agno)\\b"
+        ]
+      },
+      "sources": [
+        "https://docs.agno.com/basics/agents/building-agents"
+      ],
+      "note": "Formerly named Phidata."
+    },
+    {
+      "id": "haystack",
+      "name": "Haystack",
+      "vendor": "deepset",
+      "kind": "agent_framework",
+      "packages": {
+        "pypi": [
+          "haystack-ai"
+        ]
+      },
+      "imports": {
+        "python": [
+          "^\\s*(?:from|import)\\s+(?:haystack)\\b"
+        ]
+      },
+      "enforcement": [
+        "agt"
+      ],
+      "sources": [
+        "https://docs.haystack.deepset.ai/docs/installation",
+        "https://docs.haystack.deepset.ai/docs/agent",
+        "https://github.com/microsoft/agent-governance-toolkit"
+      ],
+      "note": "The import name haystack is also used by an unrelated Django package."
+    },
+    {
+      "id": "mastra",
+      "name": "Mastra",
+      "vendor": "Mastra",
+      "kind": "agent_framework",
+      "packages": {
+        "npm": [
+          "@mastra/core",
+          "mastra",
+          "create-mastra"
+        ]
+      },
+      "imports": {
+        "javascript": [
+          "(?:from\\s+|require\\(\\s*|import\\s*\\(\\s*|^\\s*import\\s+)['\"](?:@mastra/[\\w.-]+|mastra)(?:/[^'\"]*)?['\"]"
+        ]
+      },
+      "enforcement": [
+        "agt"
+      ],
+      "sources": [
+        "https://mastra.ai/docs/getting-started/installation",
+        "https://github.com/mastra-ai/mastra",
+        "https://github.com/microsoft/agent-governance-toolkit"
+      ]
+    },
+    {
+      "id": "vercel-ai-sdk",
+      "name": "Vercel AI SDK",
+      "vendor": "Vercel",
+      "kind": "agent_framework",
+      "packages": {
+        "npm": [
+          "ai",
+          "@ai-sdk/openai",
+          "@ai-sdk/gateway"
+        ]
+      },
+      "imports": {
+        "javascript": [
+          "(?:from\\s+|require\\(\\s*|import\\s*\\(\\s*|^\\s*import\\s+)['\"](?:ai|@ai-sdk/[\\w.-]+)(?:/[^'\"]*)?['\"]"
+        ]
+      },
+      "sources": [
+        "https://ai-sdk.dev/docs/getting-started/nodejs"
+      ]
+    },
+    {
+      "id": "bedrock-agentcore",
+      "name": "Amazon Bedrock AgentCore SDK",
+      "vendor": "Amazon Web Services",
+      "kind": "agent_framework",
+      "packages": {
+        "npm": [
+          "bedrock-agentcore"
+        ],
+        "pypi": [
+          "bedrock-agentcore"
+        ]
+      },
+      "imports": {
+        "python": [
+          "^\\s*(?:from|import)\\s+(?:bedrock_agentcore)\\b"
+        ],
+        "javascript": [
+          "(?:from\\s+|require\\(\\s*|import\\s*\\(\\s*|^\\s*import\\s+)['\"](?:bedrock-agentcore)(?:/[^'\"]*)?['\"]"
+        ]
+      },
+      "sources": [
+        "https://github.com/aws/bedrock-agentcore-sdk-python",
+        "https://github.com/aws/bedrock-agentcore-sdk-typescript"
+      ]
+    },
+    {
+      "id": "langchain4j",
+      "name": "LangChain4j",
+      "vendor": "LangChain4j",
+      "kind": "agent_framework",
+      "packages": {
+        "maven": [
+          "dev.langchain4j:langchain4j",
+          "dev.langchain4j:langchain4j-open-ai",
+          "dev.langchain4j:langchain4j-ollama",
+          "dev.langchain4j:langchain4j-bom"
+        ]
+      },
+      "imports": {
+        "java": [
+          "^\\s*import\\s+(?:static\\s+)?(?:dev\\.langchain4j\\.)"
+        ]
+      },
+      "sources": [
+        "https://docs.langchain4j.dev/get-started",
+        "https://github.com/langchain4j/langchain4j"
+      ]
+    },
+    {
+      "id": "spring-ai",
+      "name": "Spring AI",
+      "vendor": "VMware Tanzu (Broadcom)",
+      "kind": "agent_framework",
+      "packages": {
+        "maven": [
+          "org.springframework.ai:spring-ai-bom",
+          "org.springframework.ai:spring-ai-starter-model-openai",
+          "org.springframework.ai:spring-ai-openai"
+        ]
+      },
+      "imports": {
+        "java": [
+          "^\\s*import\\s+(?:static\\s+)?(?:org\\.springframework\\.ai\\.)"
+        ]
+      },
+      "sources": [
+        "https://docs.spring.io/spring-ai/reference/getting-started.html",
+        "https://docs.spring.io/spring-ai/reference/api/chatclient.html"
+      ]
+    },
+    {
+      "id": "eino",
+      "name": "Eino",
+      "vendor": "CloudWeGo (ByteDance)",
+      "kind": "agent_framework",
+      "packages": {
+        "go": [
+          "github.com/cloudwego/eino"
+        ]
+      },
+      "imports": {
+        "go": [
+          "\"(?:github\\.com/cloudwego/eino)(?:/[^\"]*)?\""
+        ]
+      },
+      "sources": [
+        "https://pkg.go.dev/github.com/cloudwego/eino"
+      ]
+    },
+    {
+      "id": "langchaingo",
+      "name": "LangChainGo",
+      "vendor": "tmc (community)",
+      "kind": "agent_framework",
+      "packages": {
+        "go": [
+          "github.com/tmc/langchaingo"
+        ]
+      },
+      "imports": {
+        "go": [
+          "\"(?:github\\.com/tmc/langchaingo)(?:/[^\"]*)?\""
+        ]
+      },
+      "sources": [
+        "https://pkg.go.dev/github.com/tmc/langchaingo"
+      ]
+    },
+    {
+      "id": "genkit",
+      "name": "Genkit",
+      "vendor": "Google / Firebase",
+      "kind": "agent_framework",
+      "packages": {
+        "npm": [
+          "genkit",
+          "@genkit-ai/google-genai",
+          "genkit-cli"
+        ],
+        "pypi": [
+          "genkit-fastapi",
+          "genkit-flask",
+          "genkit-django"
+        ],
+        "go": [
+          "github.com/firebase/genkit/go"
+        ]
+      },
+      "imports": {
+        "javascript": [
+          "(?:from\\s+|require\\(\\s*|import\\s*\\(\\s*|^\\s*import\\s+)['\\\"](?:genkit|@genkit-ai/[\\w.-]+)(?:/[^'\\\"]*)?['\\\"]"
+        ],
+        "go": [
+          "\"(?:github\\.com/firebase/genkit/go)(?:/[^\"]*)?\""
+        ]
+      },
+      "sources": [
+        "https://github.com/firebase/genkit",
+        "https://pkg.go.dev/github.com/firebase/genkit/go/genkit"
+      ]
+    },
+    {
+      "id": "agent-governance-toolkit",
+      "name": "Microsoft Agent Governance Toolkit (AGT)",
+      "vendor": "Microsoft",
+      "kind": "agent_framework",
+      "packages": {
+        "npm": [
+          "@microsoft/agent-governance-sdk"
+        ],
+        "pypi": [
+          "agent-governance-toolkit"
+        ],
+        "go": [
+          "github.com/microsoft/agent-governance-toolkit/agent-governance-golang"
+        ],
+        "nuget": [
+          "Microsoft.AgentGovernance",
+          "Microsoft.AgentGovernance.Extensions.ModelContextProtocol"
+        ]
+      },
+      "imports": {
+        "python": [
+          "^\\s*(?:from|import)\\s+(?:agentmesh|agent_os)\\b"
+        ],
+        "javascript": [
+          "(?:from\\s+|require\\(\\s*|import\\s*\\(\\s*|^\\s*import\\s+)['\"](?:@microsoft/agent-governance-[\\w.-]+)(?:/[^'\"]*)?['\"]"
+        ],
+        "go": [
+          "\"(?:github\\.com/microsoft/agent-governance-toolkit)(?:/[^\"]*)?\""
+        ],
+        "csharp": [
+          "^\\s*(?:global\\s+)?using\\s+(?:static\\s+)?(?:AgentGovernance)\\b"
+        ]
+      },
+      "sources": [
+        "https://github.com/microsoft/agent-governance-toolkit"
+      ],
+      "note": "Microsoft governance toolkit for agents. The agent_os module is deprecated."
+    },
+    {
+      "id": "mcp-python",
+      "name": "MCP Python SDK",
+      "vendor": "Model Context Protocol",
+      "kind": "mcp_sdk",
+      "packages": {
+        "pypi": [
+          "mcp"
+        ]
+      },
+      "imports": {
+        "python": [
+          "^\\s*(?:from|import)\\s+(?:mcp)\\b"
+        ]
+      },
+      "sources": [
+        "https://github.com/modelcontextprotocol/python-sdk"
+      ]
+    },
+    {
+      "id": "fastmcp",
+      "name": "FastMCP",
+      "vendor": "Prefect / jlowin",
+      "kind": "mcp_sdk",
+      "packages": {
+        "pypi": [
+          "fastmcp"
+        ]
+      },
+      "imports": {
+        "python": [
+          "^\\s*(?:from|import)\\s+(?:fastmcp)\\b"
+        ]
+      },
+      "sources": [
+        "https://gofastmcp.com/getting-started/installation"
+      ]
+    },
+    {
+      "id": "mcp-typescript",
+      "name": "MCP TypeScript SDK",
+      "vendor": "Model Context Protocol",
+      "kind": "mcp_sdk",
+      "packages": {
+        "npm": [
+          "@modelcontextprotocol/sdk",
+          "@modelcontextprotocol/server",
+          "@modelcontextprotocol/client"
+        ]
+      },
+      "imports": {
+        "javascript": [
+          "(?:from\\s+|require\\(\\s*|import\\s*\\(\\s*|^\\s*import\\s+)['\"](?:@modelcontextprotocol/[\\w.-]+)(?:/[^'\"]*)?['\"]"
+        ]
+      },
+      "sources": [
+        "https://github.com/modelcontextprotocol/typescript-sdk"
+      ]
+    },
+    {
+      "id": "mcp-go-sdk",
+      "name": "MCP Go SDK (official)",
+      "vendor": "Model Context Protocol",
+      "kind": "mcp_sdk",
+      "packages": {
+        "go": [
+          "github.com/modelcontextprotocol/go-sdk"
+        ]
+      },
+      "imports": {
+        "go": [
+          "\"(?:github\\.com/modelcontextprotocol/go-sdk)(?:/[^\"]*)?\""
+        ]
+      },
+      "sources": [
+        "https://github.com/modelcontextprotocol/go-sdk",
+        "https://pkg.go.dev/github.com/modelcontextprotocol/go-sdk"
+      ]
+    },
+    {
+      "id": "mcp-go-mark3labs",
+      "name": "mcp-go (community Go SDK)",
+      "vendor": "mark3labs",
+      "kind": "mcp_sdk",
+      "packages": {
+        "go": [
+          "github.com/mark3labs/mcp-go"
+        ]
+      },
+      "imports": {
+        "go": [
+          "\"(?:github\\.com/mark3labs/mcp-go)(?:/[^\"]*)?\""
+        ]
+      },
+      "sources": [
+        "https://pkg.go.dev/github.com/mark3labs/mcp-go"
+      ]
+    },
+    {
+      "id": "mcp-java",
+      "name": "MCP Java SDK",
+      "vendor": "Model Context Protocol",
+      "kind": "mcp_sdk",
+      "packages": {
+        "maven": [
+          "io.modelcontextprotocol.sdk:mcp",
+          "io.modelcontextprotocol.sdk:mcp-core"
+        ]
+      },
+      "imports": {
+        "java": [
+          "^\\s*import\\s+(?:static\\s+)?(?:io\\.modelcontextprotocol\\.)"
+        ]
+      },
+      "sources": [
+        "https://github.com/modelcontextprotocol/java-sdk",
+        "https://java.sdk.modelcontextprotocol.io/latest/"
+      ]
+    },
+    {
+      "id": "mcp-csharp",
+      "name": "MCP C# SDK",
+      "vendor": "Model Context Protocol",
+      "kind": "mcp_sdk",
+      "packages": {
+        "nuget": [
+          "ModelContextProtocol",
+          "ModelContextProtocol.Core",
+          "ModelContextProtocol.AspNetCore"
+        ]
+      },
+      "imports": {
+        "csharp": [
+          "^\\s*(?:global\\s+)?using\\s+(?:static\\s+)?(?:ModelContextProtocol)\\b"
+        ]
+      },
+      "sources": [
+        "https://github.com/modelcontextprotocol/csharp-sdk",
+        "https://raw.githubusercontent.com/modelcontextprotocol/csharp-sdk/main/docs/concepts/getting-started.md"
+      ]
+    },
+    {
+      "id": "dspy",
+      "name": "DSPy",
+      "vendor": "Stanford NLP",
+      "kind": "agent_framework",
+      "packages": {
+        "pypi": [
+          "dspy"
+        ]
+      },
+      "imports": {
+        "python": [
+          "^\\s*(?:from|import)\\s+(?:dspy)\\b"
+        ]
+      },
+      "sources": [
+        "https://github.com/stanfordnlp/dspy"
+      ]
+    },
+    {
+      "id": "camel-ai",
+      "name": "CAMEL",
+      "vendor": "CAMEL-AI",
+      "kind": "agent_framework",
+      "packages": {
+        "pypi": [
+          "camel-ai"
+        ]
+      },
+      "imports": {
+        "python": [
+          "^\\s*(?:from|import)\\s+(?:camel)\\b"
+        ]
+      },
+      "sources": [
+        "https://github.com/camel-ai/camel"
+      ]
+    },
+    {
+      "id": "livekit-agents",
+      "name": "LiveKit Agents",
+      "vendor": "LiveKit",
+      "kind": "agent_framework",
+      "packages": {
+        "pypi": [
+          "livekit-agents"
+        ]
+      },
+      "imports": {
+        "python": [
+          "^\\s*(?:from|import)\\s+livekit\\.(?:agents|plugins)\\b",
+          "^\\s*from\\s+livekit\\s+import\\s+[^#]*\\bagents\\b"
+        ]
+      },
+      "sources": [
+        "https://github.com/livekit/agents"
+      ]
+    },
+    {
+      "id": "beeai-framework",
+      "name": "BeeAI Framework",
+      "vendor": "IBM / Linux Foundation",
+      "kind": "agent_framework",
+      "packages": {
+        "npm": [
+          "beeai-framework"
+        ],
+        "pypi": [
+          "beeai-framework"
+        ]
+      },
+      "imports": {
+        "python": [
+          "^\\s*(?:from|import)\\s+(?:beeai_framework)\\b"
+        ],
+        "javascript": [
+          "(?:from\\s+|require\\(\\s*|import\\s*\\(\\s*|^\\s*import\\s+)['\"](?:beeai-framework)(?:/[^'\"]*)?['\"]"
+        ]
+      },
+      "sources": [
+        "https://github.com/i-am-bee/beeai-framework"
+      ]
+    },
+    {
+      "id": "koog",
+      "name": "Koog",
+      "vendor": "JetBrains",
+      "kind": "agent_framework",
+      "packages": {
+        "maven": [
+          "ai.koog:koog-agents-jvm",
+          "ai.koog:koog-agents-additions-jvm"
+        ]
+      },
+      "imports": {
+        "java": [
+          "^\\s*import\\s+(?:static\\s+)?(?:ai\\.koog\\.)"
+        ]
+      },
+      "sources": [
+        "https://github.com/JetBrains/koog"
+      ]
+    },
+    {
+      "id": "voltagent",
+      "name": "VoltAgent",
+      "vendor": "VoltAgent",
+      "kind": "agent_framework",
+      "packages": {
+        "npm": [
+          "@voltagent/core",
+          "@voltagent/libsql",
+          "@voltagent/logger",
+          "@voltagent/server-hono",
+          "create-voltagent-app"
+        ]
+      },
+      "imports": {
+        "javascript": [
+          "(?:from\\s+|require\\(\\s*|import\\s*\\(\\s*|^\\s*import\\s+)['\"](?:@voltagent/[\\w.-]+)(?:/[^'\"]*)?['\"]"
+        ]
+      },
+      "sources": [
+        "https://github.com/VoltAgent/voltagent"
+      ]
+    },
+    {
+      "id": "cloudflare-agents",
+      "name": "Cloudflare Agents SDK",
+      "vendor": "Cloudflare",
+      "kind": "agent_framework",
+      "packages": {
+        "npm": [
+          "agents"
+        ]
+      },
+      "imports": {
+        "javascript": [
+          "(?:from\\s+|require\\(\\s*|import\\s*\\(\\s*|^\\s*import\\s+)['\"](?:agents)(?:/[^'\"]*)?['\"]"
+        ]
+      },
+      "sources": [
+        "https://github.com/cloudflare/agents"
+      ],
+      "note": "The npm name agents is generic."
+    }
+  ],
+  "mcp_configs": [
+    {
+      "client": "claude",
+      "scope": "user",
+      "path": "~/.claude.json",
+      "format": "json",
+      "key": "mcpServers",
+      "sources": [
+        "https://code.claude.com/docs/en/mcp"
+      ]
+    },
+    {
+      "client": "claude",
+      "scope": "user",
+      "path": "~/.claude.json",
+      "format": "json",
+      "key": "projects.*.mcpServers",
+      "sources": [
+        "https://code.claude.com/docs/en/mcp"
+      ]
+    },
+    {
+      "client": "claude",
+      "scope": "project",
+      "path": ".mcp.json",
+      "format": "json",
+      "key": "mcpServers",
+      "sources": [
+        "https://code.claude.com/docs/en/mcp",
+        "https://code.claude.com/docs/en/claude-directory"
+      ]
+    },
+    {
+      "client": "claude",
+      "scope": "managed",
+      "os": [
+        "darwin"
+      ],
+      "path": "/Library/Application Support/ClaudeCode/managed-mcp.json",
+      "format": "json",
+      "key": "mcpServers",
+      "sources": [
+        "https://code.claude.com/docs/en/managed-mcp"
+      ]
+    },
+    {
+      "client": "claude",
+      "scope": "managed",
+      "os": [
+        "linux"
+      ],
+      "path": "/etc/claude-code/managed-mcp.json",
+      "format": "json",
+      "key": "mcpServers",
+      "sources": [
+        "https://code.claude.com/docs/en/managed-mcp"
+      ]
+    },
+    {
+      "client": "claude",
+      "scope": "managed",
+      "os": [
+        "windows"
+      ],
+      "path": "%ProgramFiles%/ClaudeCode/managed-mcp.json",
+      "format": "json",
+      "key": "mcpServers",
+      "sources": [
+        "https://code.claude.com/docs/en/managed-mcp"
+      ]
+    },
+    {
+      "client": "claude-desktop",
+      "scope": "user",
+      "os": [
+        "darwin"
+      ],
+      "path": "~/Library/Application Support/Claude/claude_desktop_config.json",
+      "format": "json",
+      "key": "mcpServers",
+      "sources": [
+        "https://modelcontextprotocol.io/docs/develop/connect-local-servers"
+      ]
+    },
+    {
+      "client": "claude-desktop",
+      "scope": "user",
+      "os": [
+        "windows"
+      ],
+      "path": "~/AppData/Roaming/Claude/claude_desktop_config.json",
+      "format": "json",
+      "key": "mcpServers",
+      "sources": [
+        "https://modelcontextprotocol.io/docs/develop/connect-local-servers"
+      ]
+    },
+    {
+      "client": "claude-desktop",
+      "scope": "user",
+      "os": [
+        "linux"
+      ],
+      "path": "~/.config/Claude/claude_desktop_config.json",
+      "format": "json",
+      "key": "mcpServers",
+      "sources": [
+        "https://modelcontextprotocol.io/docs/develop/connect-local-servers"
+      ]
+    },
+    {
+      "client": "codex",
+      "scope": "user",
+      "path": "~/.codex/config.toml",
+      "format": "toml",
+      "key": "mcp_servers.*",
+      "sources": [
+        "https://learn.chatgpt.com/docs/extend/mcp?surface=cli",
+        "https://learn.chatgpt.com/docs/config-file/config-basic"
+      ]
+    },
+    {
+      "client": "codex",
+      "scope": "user",
+      "path": "~/.codex/*.config.toml",
+      "format": "toml",
+      "key": "mcp_servers.*",
+      "sources": [
+        "https://learn.chatgpt.com/docs/config-file/config-basic"
+      ]
+    },
+    {
+      "client": "codex",
+      "scope": "project",
+      "path": ".codex/config.toml",
+      "format": "toml",
+      "key": "mcp_servers.*",
+      "sources": [
+        "https://learn.chatgpt.com/docs/extend/mcp?surface=cli"
+      ]
+    },
+    {
+      "client": "codex",
+      "scope": "managed",
+      "os": [
+        "darwin",
+        "linux"
+      ],
+      "path": "/etc/codex/config.toml",
+      "format": "toml",
+      "key": "mcp_servers.*",
+      "sources": [
+        "https://learn.chatgpt.com/docs/config-file/config-basic"
+      ]
+    },
+    {
+      "client": "cursor",
+      "scope": "user",
+      "path": "~/.cursor/mcp.json",
+      "format": "json",
+      "key": "mcpServers",
+      "sources": [
+        "https://docs.grok.com/build/agents-window/mcp"
+      ]
+    },
+    {
+      "client": "cursor",
+      "scope": "project",
+      "path": ".cursor/mcp.json",
+      "format": "json",
+      "key": "mcpServers",
+      "sources": [
+        "https://docs.grok.com/build/agents-window/mcp"
+      ]
+    },
+    {
+      "client": "github-copilot",
+      "scope": "user",
+      "path": "~/.copilot/mcp-config.json",
+      "format": "json",
+      "key": "mcpServers",
+      "sources": [
+        "https://code.visualstudio.com/docs/agents/reference/mcp-configuration",
+        "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/configure-copilot-cli"
+      ]
+    },
+    {
+      "client": "github-copilot",
+      "scope": "project",
+      "path": ".vscode/mcp.json",
+      "format": "jsonc",
+      "key": "servers",
+      "sources": [
+        "https://code.visualstudio.com/docs/agents/reference/mcp-configuration"
+      ]
+    },
+    {
+      "client": "github-copilot",
+      "scope": "project",
+      "path": ".mcp.json",
+      "format": "json",
+      "key": "mcpServers",
+      "sources": [
+        "https://code.visualstudio.com/docs/agents/reference/mcp-configuration",
+        "https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers"
+      ]
+    },
+    {
+      "client": "github-copilot",
+      "scope": "project",
+      "path": ".github/mcp.json",
+      "format": "json",
+      "key": "mcpServers",
+      "sources": [
+        "https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers"
+      ]
+    },
+    {
+      "client": "gemini-cli",
+      "scope": "user",
+      "path": "~/.gemini/settings.json",
+      "format": "json",
+      "key": "mcpServers",
+      "sources": [
+        "https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md"
+      ]
+    },
+    {
+      "client": "gemini-cli",
+      "scope": "project",
+      "path": ".gemini/settings.json",
+      "format": "json",
+      "key": "mcpServers",
+      "sources": [
+        "https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md"
+      ]
+    },
+    {
+      "client": "gemini-cli",
+      "scope": "managed",
+      "os": [
+        "linux"
+      ],
+      "path": "/etc/gemini-cli/settings.json",
+      "format": "json",
+      "key": "mcpServers",
+      "sources": [
+        "https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md"
+      ]
+    },
+    {
+      "client": "gemini-cli",
+      "scope": "managed",
+      "os": [
+        "darwin"
+      ],
+      "path": "/Library/Application Support/GeminiCli/settings.json",
+      "format": "json",
+      "key": "mcpServers",
+      "sources": [
+        "https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md"
+      ]
+    },
+    {
+      "client": "gemini-cli",
+      "scope": "managed",
+      "os": [
+        "windows"
+      ],
+      "path": "%ProgramData%/gemini-cli/settings.json",
+      "format": "json",
+      "key": "mcpServers",
+      "sources": [
+        "https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md"
+      ]
+    },
+    {
+      "client": "cline",
+      "scope": "user",
+      "path": "~/.cline/data/settings/cline_mcp_settings.json",
+      "format": "json",
+      "key": "mcpServers",
+      "sources": [
+        "https://docs.cline.bot/mcp/configuring-mcp-servers"
+      ]
+    },
+    {
+      "client": "roo-code",
+      "scope": "project",
+      "path": ".roo/mcp.json",
+      "format": "json",
+      "key": "mcpServers",
+      "sources": [
+        "https://roocodeinc.github.io/Roo-Code/features/mcp/using-mcp-in-roo"
+      ]
+    },
+    {
+      "client": "continue",
+      "scope": "user",
+      "path": "~/.continue/config.yaml",
+      "format": "yaml",
+      "key": "mcpServers",
+      "sources": [
+        "https://docs.continue.dev/customize/deep-dives/configuration",
+        "https://docs.continue.dev/customize/deep-dives/mcp"
+      ]
+    },
+    {
+      "client": "continue",
+      "scope": "project",
+      "path": ".continue/mcpServers/*.yaml",
+      "format": "yaml",
+      "key": "mcpServers",
+      "sources": [
+        "https://docs.continue.dev/customize/deep-dives/mcp"
+      ]
+    },
+    {
+      "client": "continue",
+      "scope": "project",
+      "path": ".continue/mcpServers/*.json",
+      "format": "json",
+      "key": "mcpServers",
+      "sources": [
+        "https://docs.continue.dev/customize/deep-dives/mcp"
+      ]
+    }
+  ],
+  "ai_hosts": [
+    {
+      "host": "api.openai.com",
+      "provider": "openai",
+      "sources": [
+        "https://developers.openai.com/api/reference/overview"
+      ]
+    },
+    {
+      "host": "api.anthropic.com",
+      "provider": "anthropic",
+      "sources": [
+        "https://platform.claude.com/docs/en/api/overview"
+      ]
+    },
+    {
+      "host": "generativelanguage.googleapis.com",
+      "provider": "google-gemini",
+      "sources": [
+        "https://aistudio.google.com/docs/get-started"
+      ]
+    },
+    {
+      "host": "aiplatform.googleapis.com",
+      "provider": "google-vertex-ai",
+      "sources": [
+        "https://docs.cloud.google.com/vertex-ai/docs/reference/rest"
+      ]
+    },
+    {
+      "host": "*-aiplatform.googleapis.com",
+      "provider": "google-vertex-ai",
+      "sources": [
+        "https://docs.cloud.google.com/vertex-ai/docs/reference/rest"
+      ]
+    },
+    {
+      "host": "claude.googleapis.com",
+      "provider": "anthropic",
+      "sources": [
+        "https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/anthropic-managed"
+      ]
+    },
+    {
+      "host": "*.openai.azure.com",
+      "provider": "azure-openai",
+      "sources": [
+        "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/endpoints",
+        "https://learn.microsoft.com/en-us/azure/ai-foundry/openai/reference"
+      ]
+    },
+    {
+      "host": "*.services.ai.azure.com",
+      "provider": "azure-ai-foundry",
+      "sources": [
+        "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/endpoints",
+        "https://platform.claude.com/docs/en/build-with-claude/claude-in-microsoft-foundry"
+      ]
+    },
+    {
+      "host": "bedrock-runtime.*.amazonaws.com",
+      "provider": "amazon-bedrock",
+      "sources": [
+        "https://docs.aws.amazon.com/general/latest/gr/bedrock.html",
+        "https://docs.aws.amazon.com/bedrock/latest/userguide/endpoints.html"
+      ]
+    },
+    {
+      "host": "bedrock-runtime-fips.*.amazonaws.com",
+      "provider": "amazon-bedrock",
+      "sources": [
+        "https://docs.aws.amazon.com/general/latest/gr/bedrock.html"
+      ]
+    },
+    {
+      "host": "bedrock.*.amazonaws.com",
+      "provider": "amazon-bedrock",
+      "sources": [
+        "https://docs.aws.amazon.com/general/latest/gr/bedrock.html"
+      ]
+    },
+    {
+      "host": "bedrock-agent-runtime.*.amazonaws.com",
+      "provider": "amazon-bedrock",
+      "sources": [
+        "https://docs.aws.amazon.com/general/latest/gr/bedrock.html"
+      ]
+    },
+    {
+      "host": "bedrock-agent-runtime-fips.*.amazonaws.com",
+      "provider": "amazon-bedrock",
+      "sources": [
+        "https://docs.aws.amazon.com/general/latest/gr/bedrock.html"
+      ]
+    },
+    {
+      "host": "bedrock-agent.*.amazonaws.com",
+      "provider": "amazon-bedrock",
+      "sources": [
+        "https://docs.aws.amazon.com/general/latest/gr/bedrock.html"
+      ]
+    },
+    {
+      "host": "bedrock-mantle.*.api.aws",
+      "provider": "amazon-bedrock",
+      "sources": [
+        "https://docs.aws.amazon.com/bedrock/latest/userguide/endpoints.html",
+        "https://platform.claude.com/docs/en/build-with-claude/claude-in-amazon-bedrock"
+      ]
+    },
+    {
+      "host": "aws-external-anthropic.*.api.aws",
+      "provider": "anthropic",
+      "sources": [
+        "https://platform.claude.com/docs/en/build-with-claude/claude-platform-on-aws"
+      ]
+    },
+    {
+      "host": "api.mistral.ai",
+      "provider": "mistral",
+      "sources": [
+        "https://docs.mistral.ai/capabilities/code_generation/"
+      ]
+    },
+    {
+      "host": "api.cohere.com",
+      "provider": "cohere",
+      "sources": [
+        "https://docs.cohere.com/reference/chat"
+      ]
+    },
+    {
+      "host": "api.groq.com",
+      "provider": "groq",
+      "sources": [
+        "https://console.groq.com/docs/api-reference"
+      ]
+    },
+    {
+      "host": "api.together.ai",
+      "provider": "together-ai",
+      "sources": [
+        "https://docs.together.ai/reference/chat-completions-1"
+      ]
+    },
+    {
+      "host": "api-inference.together.ai",
+      "provider": "together-ai",
+      "sources": [
+        "https://docs.together.ai/reference/chat-completions-1"
+      ]
+    },
+    {
+      "host": "api.fireworks.ai",
+      "provider": "fireworks-ai",
+      "sources": [
+        "https://docs.fireworks.ai/api-reference/post-chatcompletions"
+      ]
+    },
+    {
+      "host": "api.x.ai",
+      "provider": "xai",
+      "sources": [
+        "https://docs.grok.com/docs/api-reference"
+      ]
+    },
+    {
+      "host": "api.deepseek.com",
+      "provider": "deepseek",
+      "sources": [
+        "https://api-docs.deepseek.com/"
+      ]
+    },
+    {
+      "host": "api.perplexity.ai",
+      "provider": "perplexity",
+      "sources": [
+        "https://docs.perplexity.ai/api-reference/chat-completions-post"
+      ]
+    },
+    {
+      "host": "openrouter.ai",
+      "provider": "openrouter",
+      "sources": [
+        "https://openrouter.ai/docs/api-reference/overview"
+      ]
+    },
+    {
+      "host": "router.huggingface.co",
+      "provider": "hugging-face",
+      "sources": [
+        "https://huggingface.co/docs/inference-providers/index"
+      ]
+    },
+    {
+      "host": "api.replicate.com",
+      "provider": "replicate",
+      "sources": [
+        "https://replicate.com/docs/reference/http"
+      ]
+    },
+    {
+      "host": "api.cerebras.ai",
+      "provider": "cerebras",
+      "sources": [
+        "https://inference-docs.cerebras.ai/api-reference/chat-completions"
+      ]
+    },
+    {
+      "host": "api.ai21.com",
+      "provider": "ai21",
+      "sources": [
+        "https://docs.ai21.com/reference/jamba-1-6-api-ref"
+      ]
+    },
+    {
+      "host": "integrate.api.nvidia.com",
+      "provider": "nvidia",
+      "sources": [
+        "https://docs.api.nvidia.com/nim/reference/llm-apis"
+      ]
+    },
+    {
+      "host": "ollama.com",
+      "provider": "ollama",
+      "sources": [
+        "https://docs.ollama.com/cloud"
+      ]
+    },
+    {
+      "host": "gateway.ai.cloudflare.com",
+      "provider": "cloudflare",
+      "sources": [
+        "https://developers.cloudflare.com/ai-gateway/usage/chat-completion/"
+      ]
+    },
+    {
+      "host": "ai-gateway.vercel.sh",
+      "provider": "vercel",
+      "sources": [
+        "https://vercel.com/docs/ai-gateway"
+      ]
+    },
+    {
+      "host": "api.moonshot.ai",
+      "provider": "moonshot",
+      "sources": [
+        "https://platform.kimi.ai/docs/guide/start-using-kimi-api"
+      ]
+    },
+    {
+      "host": "api.z.ai",
+      "provider": "zhipu-z-ai",
+      "sources": [
+        "https://docs.z.ai/guides/overview/quick-start"
+      ]
+    },
+    {
+      "host": "api.deepinfra.com",
+      "provider": "deepinfra",
+      "sources": [
+        "https://docs.deepinfra.com/"
+      ]
+    },
+    {
+      "host": "api.tokenfactory.nebius.com",
+      "provider": "nebius",
+      "sources": [
+        "https://docs.tokenfactory.nebius.com/"
+      ]
+    },
+    {
+      "host": "api.novita.ai",
+      "provider": "novita",
+      "sources": [
+        "https://docs.novita.ai/guides/llm-api"
+      ]
+    },
+    {
+      "host": "api.siliconflow.com",
+      "provider": "siliconflow",
+      "sources": [
+        "https://docs.siliconflow.com/en/api-reference/chat-completions/chat-completions"
+      ]
+    },
+    {
+      "host": "inference.baseten.co",
+      "provider": "baseten",
+      "sources": [
+        "https://docs.baseten.co/inference/model-apis/overview"
+      ]
+    },
+    {
+      "host": "api.voyageai.com",
+      "provider": "voyage-ai",
+      "sources": [
+        "https://docs.voyageai.com/reference/embeddings-api"
+      ]
+    },
+    {
+      "host": "api.jina.ai",
+      "provider": "jina-ai",
+      "sources": [
+        "https://docs.jina.ai/"
+      ]
+    },
+    {
+      "host": "r.jina.ai",
+      "provider": "jina-ai",
+      "sources": [
+        "https://docs.jina.ai/"
+      ]
+    },
+    {
+      "host": "s.jina.ai",
+      "provider": "jina-ai",
+      "sources": [
+        "https://docs.jina.ai/"
+      ]
+    },
+    {
+      "host": "*.ml.cloud.ibm.com",
+      "provider": "ibm-watsonx",
+      "sources": [
+        "https://cloud.ibm.com/apidocs/watsonx-ai"
+      ]
+    },
+    {
+      "host": "*.maas.aliyuncs.com",
+      "provider": "alibaba-model-studio",
+      "sources": [
+        "https://www.alibabacloud.com/help/en/model-studio/first-api-call-to-qwen"
+      ]
+    }
+  ],
+  "enforcement_programs": [
+    {
+      "id": "cupcake",
+      "name": "Cupcake",
+      "vendor": "EQTY Lab",
+      "trustabl": false,
+      "programs": [
+        "cupcake"
+      ],
+      "agents": [
+        "claude",
+        "cursor",
+        "opencode"
+      ],
+      "sources": [
+        "https://cupcake.eqtylab.io/reference/harnesses/claude-code/",
+        "https://github.com/eqtylab/cupcake"
+      ]
+    },
+    {
+      "id": "dcg",
+      "name": "destructive_command_guard (dcg)",
+      "trustabl": false,
+      "programs": [
+        "dcg"
+      ],
+      "agents": [
+        "claude",
+        "codex",
+        "gemini-cli",
+        "cursor",
+        "opencode"
+      ],
+      "sources": [
+        "https://raw.githubusercontent.com/Dicklesworthstone/destructive_command_guard/main/README.md"
+      ]
+    },
+    {
+      "id": "ptuf",
+      "name": "ptuf",
+      "trustabl": false,
+      "programs": [
+        "ptuf"
+      ],
+      "agents": [
+        "claude",
+        "codex",
+        "github-copilot",
+        "cline",
+        "cursor",
+        "opencode"
+      ],
+      "sources": [
+        "https://docs.rs/crate/ptuf"
+      ]
+    },
+    {
+      "id": "claw-hooks",
+      "name": "claw-hooks",
+      "trustabl": false,
+      "programs": [
+        "claw-hooks"
+      ],
+      "agents": [
+        "claude",
+        "cursor",
+        "codex"
+      ],
+      "sources": [
+        "https://github.com/owayo/claw-hooks"
+      ]
+    },
+    {
+      "id": "ggshield",
+      "name": "GitGuardian ggshield AI Hooks",
+      "vendor": "GitGuardian",
+      "trustabl": false,
+      "programs": [
+        "ggshield"
+      ],
+      "agents": [
+        "cursor",
+        "claude",
+        "codex"
+      ],
+      "sources": [
+        "https://docs.gitguardian.com/ggshield-docs/integrations/ai-coding-tools/secret-scanning-for-ai-coding-tools",
+        "https://docs.gitguardian.com/ggshield-docs/reference/secret/scan/ai-hook"
+      ]
+    },
+    {
+      "id": "sondera",
+      "name": "Sondera coding agent hooks",
+      "vendor": "Sondera",
+      "trustabl": false,
+      "programs": [
+        "sondera"
+      ],
+      "agents": [
+        "claude",
+        "gemini-cli",
+        "github-copilot",
+        "cursor",
+        "codex",
+        "opencode"
+      ],
+      "sources": [
+        "https://github.com/sondera-ai/sondera-coding-agent-hooks"
+      ]
+    },
+    {
+      "id": "gryph",
+      "name": "Gryph",
+      "vendor": "SafeDep",
+      "trustabl": false,
+      "programs": [
+        "gryph"
+      ],
+      "agents": [
+        "claude",
+        "codex",
+        "cursor",
+        "gemini-cli",
+        "opencode"
+      ],
+      "sources": [
+        "https://github.com/safedep/gryph"
+      ]
+    },
+    {
+      "id": "numbat",
+      "name": "Numbat",
+      "vendor": "Perplexity",
+      "trustabl": false,
+      "programs": [
+        "numbat"
+      ],
+      "agents": [
+        "codex",
+        "claude"
+      ],
+      "sources": [
+        "https://github.com/perplexityai/numbat"
+      ]
+    }
+  ],
+  "correlation": {
+    "junk_values": [
+      "Default string",
+      "To be filled by O.E.M.",
+      "System Serial Number",
+      "0",
+      "00000000-0000-0000-0000-000000000000"
+    ],
+    "key_cap": 20
+  },
+  "owner_fields": [
+    {
+      "id": "git",
+      "files": [
+        "~/.gitconfig",
+        "~/.config/git/config"
+      ],
+      "format": "gitconfig",
+      "key": "user.email",
+      "sources": [
+        "https://git-scm.com/docs/git-config"
+      ]
+    }
+  ]
+}
