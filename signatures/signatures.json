@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "version": "2026-12-15",
+  "products": [
+    {
+      "id": "claude",
+      "name": "Claude Code",
+      "vendor": "Anthropic",
+      "kind": "agent",
+      "layer": 2,
+      "agent_type": "coding_agent",
+      "confidence": 90,
+      "npm": ["@anthropic-ai/claude-code"],
+      "sources": ["https://www.npmjs.com/package/@anthropic-ai/claude-code"]
+    }
+  ],
+  "personal_agents": [],
+  "frameworks": [],
+  "mcp_configs": [],
+  "ai_hosts": [],
+  "enforcement_programs": [],
+  "correlation": {
+    "junk_values": [
+      "Default string",
+      "To be filled by O.E.M.",
+      "System Serial Number",
+      "0",
+      "00000000-0000-0000-0000-000000000000"
+    ],
+    "key_cap": 20
+  },
+  "owner_fields": []
+}
