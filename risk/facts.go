@@ -59,7 +59,8 @@ const (
 )
 
 // Facts is everything the score needs to know about one agent. The caller
-// fills it in from what the sources saw.
+// fills it in from what the sources saw. The caller must set Confidence, since
+// its zero value scores 0.
 type Facts struct {
 	// Owner is how sure we are about the owner. The caller sets it from the
 	// owner sources.
@@ -76,7 +77,9 @@ type Facts struct {
 	// SensitiveReach says whether the agent reaches sensitive data or systems.
 	// The caller sets it the same way.
 	SensitiveReach Check
-	// Risks are the risk signals found for the agent. Sources set them.
+	// Risks are the risk signals found for the agent. Sources set them. A
+	// severity counts only when it is one of low, medium, high or critical,
+	// spelled exactly; any other adds nothing.
 	Risks []schema.Risk
 	// SignalsChecked lists the kinds of risk signal a source read in full, not
 	// the kinds it missed. A kind that cannot apply is listed too. The caller
@@ -102,7 +105,9 @@ type Facts struct {
 	EnforcementPoint bool
 	// RuntimeKnown is true when the agent's runtime is known.
 	RuntimeKnown bool
-	// Repo is the repository the agent was found in, such as github.com/acme/agents.
+	// Repo is the repository the agent was found in. Any repo address is taken
+	// (a URL, an ssh address or host/path) and written lowercase as host/path.
+	// A value that is not a repo address counts as no repo.
 	Repo string
 	// FrameworkDetected is true when the agent's framework was identified.
 	FrameworkDetected bool

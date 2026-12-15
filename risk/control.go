@@ -58,6 +58,8 @@ type Hook struct {
 type Managed struct {
 	// AllRead is true when every local managed source was read. A source that
 	// was not read can override one that was, so only then is a control claimed.
+	// When it is false and no control is in force from any source, the stage is
+	// not checked, even when Controls.Read is true.
 	AllRead bool
 	// Hooks are the hooks in the managed settings.
 	Hooks []Hook
@@ -138,7 +140,9 @@ func stageOf(strength int) string {
 }
 
 // controlOf works out the strongest control and the stage. When no source saw
-// the controls, the stage is empty and not_checked names it.
+// the controls, the stage is empty and not_checked names it. Managed settings
+// that were not all read could hide a control, so with none in force from any
+// source the stage is not checked either.
 func controlOf(c Controls) governance {
 	checked := c.Read
 	best, bestMech := 0, ""
@@ -159,7 +163,7 @@ func controlOf(c Controls) governance {
 		checked = true
 		consider(e.Strength, e.Mechanism)
 	}
-	if !checked {
+	if !checked || (c.Managed != nil && !c.Managed.AllRead && best == 0) {
 		return governance{notChecked: []string{NotCheckedStage}}
 	}
 	g := governance{strength: best, stage: stageOf(best)}

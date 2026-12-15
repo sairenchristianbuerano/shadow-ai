@@ -7,9 +7,10 @@ import (
 )
 
 // Fill writes the result into an agent entry. It sets the score, band,
-// factors, partial flag, stage, control, isolation and action, and merges the
-// unchecked names into the entry's not_checked as a sorted set. It touches no
-// other field and shares no memory with the result.
+// factors, partial flag, stage, control, isolation and action. In the entry's
+// not_checked it replaces the names this package writes and keeps the others,
+// then merges the result's names in as a sorted set. It touches no other field
+// and shares no memory with the result.
 func (r Result) Fill(a *schema.Agent) {
 	score := r.Score
 	a.Score = &score
@@ -32,7 +33,11 @@ func (r Result) Fill(a *schema.Agent) {
 	}
 	a.Action = r.Action
 
-	merged := append(slices.Clone(a.NotChecked), r.NotChecked...)
+	owned := []string{FactorPrivileged, FactorSensitiveReach, FactorActiveRisk, NotCheckedStage, NotCheckedServerPolicy}
+	merged := slices.DeleteFunc(slices.Clone(a.NotChecked), func(n string) bool {
+		return slices.Contains(owned, n)
+	})
+	merged = append(merged, r.NotChecked...)
 	slices.Sort(merged)
 	merged = slices.Compact(merged)
 	if len(merged) == 0 {

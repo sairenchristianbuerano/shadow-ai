@@ -52,15 +52,25 @@ func ConsoleStage(state string) (stage string, ok bool) {
 
 // Result is what the package works out about one agent.
 type Result struct {
-	Score      int
-	Band       string
-	Factors    []schema.Factor
-	Partial    bool
+	// Score is the risk score, 0 to 100.
+	Score int
+	// Band is the band the score falls in.
+	Band string
+	// Factors are the factors in the order written; their points sum to Score.
+	Factors []schema.Factor
+	// Partial means the score is a floor and could rise.
+	Partial bool
+	// NotChecked names the factors no source could check, plus stage and
+	// server_managed_policy.
 	NotChecked []string
-	Stage      string
-	Control    *schema.Control
-	Isolation  *schema.Isolation
-	Action     string
+	// Stage is empty when the stage was not checked (or the agent is retired).
+	Stage string
+	// Control is nil when no control is in force.
+	Control *schema.Control
+	// Isolation is nil only for a retired agent.
+	Isolation *schema.Isolation
+	// Action is empty only for a retired agent.
+	Action string
 }
 
 // Assess scores one agent. now is the time the run started, which is the
@@ -84,6 +94,7 @@ func assess(f Facts, now time.Time, withAge bool) Result {
 	var notChecked []string
 	notChecked = append(notChecked, s.unchecked...)
 	notChecked = append(notChecked, g.notChecked...)
+	repo, _ := schema.RepoName(f.Repo)
 	return Result{
 		Score:      s.score,
 		Band:       Band(s.score),
@@ -92,16 +103,22 @@ func assess(f Facts, now time.Time, withAge bool) Result {
 		NotChecked: notChecked,
 		Stage:      g.stage,
 		Control:    g.control,
-		Isolation:  &schema.Isolation{Level: readiness(f), Source: f.Repo},
+		Isolation:  &schema.Isolation{Level: readiness(f), Source: repo},
 		Action:     nextStep(f, g.strength, s.score),
 	}
+}
+
+// hasRepo is true when raw is a repo address.
+func hasRepo(raw string) bool {
+	_, ok := schema.RepoName(raw)
+	return ok
 }
 
 // readiness gives the isolation readiness: 3 when the source repo and the
 // framework are known, 2 when the runtime is known, else 1.
 func readiness(f Facts) int {
 	switch {
-	case f.Repo != "" && f.FrameworkDetected:
+	case hasRepo(f.Repo) && f.FrameworkDetected:
 		return ReadinessSource
 	case f.RuntimeKnown:
 		return ReadinessRuntime

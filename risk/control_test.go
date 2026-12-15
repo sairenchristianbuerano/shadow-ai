@@ -119,6 +119,26 @@ func TestControl_ManagedControlInForce(t *testing.T) {
 	}
 }
 
+func TestControl_UnreadManagedWithNothingInForceIsNotChecked(t *testing.T) {
+	g := controlOf(Controls{Managed: &Managed{}, Read: true})
+	if g.strength != 0 || g.stage != "" || g.control != nil ||
+		!reflect.DeepEqual(g.notChecked, []string{NotCheckedStage}) {
+		t.Errorf("got %+v", g)
+	}
+}
+
+func TestControl_UnreadManagedWithEnforcedControlKeepsStage(t *testing.T) {
+	g := controlOf(Controls{
+		Managed:  &Managed{},
+		Read:     true,
+		Enforced: []schema.Control{{Mechanism: "agt", Strength: 2}},
+	})
+	if g.stage != StageConstrained || len(g.notChecked) != 0 ||
+		g.control == nil || *g.control != (schema.Control{Mechanism: "agt", Strength: 2}) {
+		t.Errorf("got %+v", g)
+	}
+}
+
 func TestControl_ReadWithNothingInForce(t *testing.T) {
 	g := controlOf(Controls{Read: true})
 	if g.strength != 0 || g.stage != StageUnconstrained || g.control != nil || len(g.notChecked) != 0 {

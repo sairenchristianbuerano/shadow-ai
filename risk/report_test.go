@@ -292,3 +292,65 @@ func TestFill_SameFactsSameBytes(t *testing.T) {
 		}
 	}
 }
+
+func TestFill_RepoAddressesAreNormalized(t *testing.T) {
+	cases := []struct {
+		name, repo, source string
+		level              int
+		runtime            bool
+	}{
+		{"mixed case", "GitHub.com/Acme/Agents", "github.com/acme/agents", 3, false},
+		{"url with git suffix", "https://github.com/acme/agents.git", "github.com/acme/agents", 3, false},
+		{"not a repo", "not a repo", "", 2, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := Facts{Confidence: 90, Repo: c.repo, FrameworkDetected: true, RuntimeKnown: c.runtime}
+			res := Assess(f, testNow)
+			if res.Isolation == nil || res.Isolation.Source != c.source || res.Isolation.Level != c.level {
+				t.Fatalf("isolation = %+v, want level %d source %q", res.Isolation, c.level, c.source)
+			}
+			a := baseAgent()
+			res.Fill(&a)
+			if _, refusals := schema.ParseReport(reportAround(t, a), testNow); len(refusals) != 0 {
+				t.Errorf("refusals: %v", refusals)
+			}
+		})
+	}
+}
+
+func TestFill_EveryMechanismParses(t *testing.T) {
+	mechanisms := []string{"agt", "hooks", "mcp-gateway", "openshell", "strands-box", "vendor-policy", "identity"}
+	if len(mechanisms) != len(reportMechanisms) {
+		t.Fatalf("test names %d mechanisms, the package lists %d", len(mechanisms), len(reportMechanisms))
+	}
+	for _, m := range mechanisms {
+		t.Run(m, func(t *testing.T) {
+			if !reportMechanisms[m] {
+				t.Fatalf("%s is not in the package's list", m)
+			}
+			f := Facts{Confidence: 90, Controls: Controls{Enforced: []schema.Control{{Mechanism: m, Strength: 2}}}}
+			res := Assess(f, testNow)
+			a := baseAgent()
+			res.Fill(&a)
+			rep, refusals := schema.ParseReport(reportAround(t, a), testNow)
+			if len(refusals) != 0 {
+				t.Fatalf("refusals: %v", refusals)
+			}
+			if rep == nil || len(rep.Agents) != 1 || rep.Agents[0].Control == nil ||
+				*rep.Agents[0].Control != (schema.Control{Mechanism: m, Strength: 2}) {
+				t.Errorf("control not kept: %+v", rep)
+			}
+		})
+	}
+}
+
+func TestFill_ReplacesItsOwnNotCheckedNames(t *testing.T) {
+	a := baseAgent()
+	a.NotChecked = []string{"touches"}
+	Result{Band: BandLow, NotChecked: []string{FactorActiveRisk, NotCheckedStage}}.Fill(&a)
+	Result{Band: BandLow, NotChecked: []string{FactorActiveRisk}}.Fill(&a)
+	if want := []string{FactorActiveRisk, "touches"}; !slices.Equal(a.NotChecked, want) {
+		t.Errorf("NotChecked = %v, want %v", a.NotChecked, want)
+	}
+}
