@@ -1,0 +1,368 @@
+package awsread_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+
+	"github.com/trustabl/shadow-ai/connector"
+	"github.com/trustabl/shadow-ai/connector/connectortest"
+	"github.com/trustabl/shadow-ai/connectors/internal/awsread"
+	"github.com/trustabl/shadow-ai/connectors/internal/awsread/awsreadtest"
+)
+
+const (
+	envKey    = "AKIAENVKEY0000000001"
+	envSecret = "env-secret-value-0001"
+)
+
+func wantCode(t *testing.T, err error, code string) {
+	t.Helper()
+	p, ok := err.(*connector.Problem)
+	if !ok {
+		t.Fatalf("error = %v, want a *connector.Problem with code %s", err, code)
+	}
+	if p.Code != code {
+		t.Fatalf("code = %s (%s), want %s", p.Code, p.Message, code)
+	}
+	for _, secret := range []string{envKey, envSecret} {
+		if strings.Contains(p.Message, secret) {
+			t.Fatalf("the problem holds a credential value")
+		}
+	}
+}
+
+func TestCredentials_DefaultChainValidatesWithSTS(t *testing.T) {
+	awsreadtest.Isolate(t)
+	t.Setenv("AWS_ACCESS_KEY_ID", envKey)
+	t.Setenv("AWS_SECRET_ACCESS_KEY", envSecret)
+	sts := awsreadtest.NewSTS(t)
+	creds, err := awsread.Credentials(context.Background(), awsread.Auth{Region: "us-east-1", STSEndpoint: sts.URL})
+	if err != nil {
+		t.Fatalf("Credentials: %v", err)
+	}
+	got, err := creds.Retrieve(context.Background())
+	if err != nil || got.AccessKeyID != envKey {
+		t.Fatalf("Retrieve = %q, %v; want the environment key", got.AccessKeyID, err)
+	}
+	if n := sts.CallerIdentityCalls(); n != 1 {
+		t.Errorf("GetCallerIdentity calls = %d, want 1", n)
+	}
+}
+
+func TestCredentials_FailedCallerIdentityIsNotConnected(t *testing.T) {
+	awsreadtest.Isolate(t)
+	t.Setenv("AWS_ACCESS_KEY_ID", envKey)
+	t.Setenv("AWS_SECRET_ACCESS_KEY", envSecret)
+	sts := awsreadtest.NewSTS(t)
+	sts.Refuse(http.StatusForbidden)
+	_, err := awsread.Credentials(context.Background(), awsread.Auth{Region: "us-east-1", STSEndpoint: sts.URL})
+	wantCode(t, err, connector.CodeNotConnected)
+}
+
+func TestCredentials_NoCredentialAnywhereIsNotConnected(t *testing.T) {
+	awsreadtest.Isolate(t)
+	sts := awsreadtest.NewSTS(t)
+	_, err := awsread.Credentials(context.Background(), awsread.Auth{Region: "us-east-1", STSEndpoint: sts.URL})
+	wantCode(t, err, connector.CodeNotConnected)
+	if n := sts.CallerIdentityCalls(); n != 0 {
+		t.Errorf("STS was called %d times with no credential", n)
+	}
+}
+
+func TestCredentials_CredentialProcessIsRefused(t *testing.T) {
+	paths := awsreadtest.Isolate(t)
+	marker := filepath.Join(t.TempDir(), "ran")
+	script := "touch " + filepath.ToSlash(marker)
+	cfg := "[default]\ncredential_process = " + script + "\nregion = us-east-1\n"
+	if err := os.WriteFile(paths.Config, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sts := awsreadtest.NewSTS(t)
+	_, err := awsread.Credentials(context.Background(), awsread.Auth{Region: "us-east-1", STSEndpoint: sts.URL})
+	wantCode(t, err, connector.CodeNotConnected)
+	if !strings.Contains(err.Error(), "aws configure export-credentials --format env") {
+		t.Errorf("the problem gives no hint: %v", err)
+	}
+	if _, statErr := os.Stat(marker); statErr == nil {
+		t.Fatal("the credential process ran")
+	}
+}
+
+func TestCredentials_CredentialProcessThroughSourceProfileIsRefused(t *testing.T) {
+	paths := awsreadtest.Isolate(t)
+	cfg := "[profile work]\nrole_arn = arn:aws:iam::111122223333:role/reader\nsource_profile = base\n\n[profile base]\ncredential_process = /nonexistent/tool\n"
+	if err := os.WriteFile(paths.Config, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := awsread.Credentials(context.Background(), awsread.Auth{Region: "us-east-1", Profile: "work", STSEndpoint: awsreadtest.NewSTS(t).URL})
+	wantCode(t, err, connector.CodeNotConnected)
+}
+
+func TestCredentials_AssumesTheRole(t *testing.T) {
+	awsreadtest.Isolate(t)
+	t.Setenv("AWS_ACCESS_KEY_ID", envKey)
+	t.Setenv("AWS_SECRET_ACCESS_KEY", envSecret)
+	sts := awsreadtest.NewSTS(t)
+	creds, err := awsread.Credentials(context.Background(), awsread.Auth{
+		Region: "us-east-1", STSEndpoint: sts.URL,
+		RoleARN: "arn:aws:iam::111122223333:role/reader", ExternalID: "ext-7",
+	})
+	if err != nil {
+		t.Fatalf("Credentials: %v", err)
+	}
+	got, err := creds.Retrieve(context.Background())
+	if err != nil || got.AccessKeyID != sts.RoleKeyID || got.SessionToken != sts.RoleToken {
+		t.Fatalf("Retrieve = %+v, %v; want the role's credentials", got.AccessKeyID, err)
+	}
+	calls := sts.AssumeCalls()
+	if len(calls) != 1 {
+		t.Fatalf("AssumeRole calls = %d, want 1 (the provider caches)", len(calls))
+	}
+	c := calls[0]
+	if c.SessionName != "trustabl-discover" || c.ExternalID != "ext-7" || c.RoleARN != "arn:aws:iam::111122223333:role/reader" || c.AccessKeyID != envKey {
+		t.Errorf("AssumeRole call = %+v", c)
+	}
+	if n := sts.CallerIdentityCalls(); n != 0 {
+		t.Errorf("GetCallerIdentity calls = %d, want 0 once a role is assumed", n)
+	}
+}
+
+func TestCredentials_AssumeRoleRefusedIsCredentialRefused(t *testing.T) {
+	awsreadtest.Isolate(t)
+	sts := awsreadtest.NewSTS(t)
+	sts.Refuse(http.StatusForbidden)
+	_, err := awsread.Credentials(context.Background(), awsread.Auth{
+		Region: "us-east-1", STSEndpoint: sts.URL, RoleARN: "arn:aws:iam::111122223333:role/reader",
+		AccessKeyID: envKey, SecretAccessKey: envSecret,
+	})
+	wantCode(t, err, connector.CodeCredentialRefused)
+}
+
+func TestCredentials_KeyNeedsNoSTS(t *testing.T) {
+	awsreadtest.Isolate(t)
+	sts := awsreadtest.NewSTS(t)
+	creds, err := awsread.Credentials(context.Background(), awsread.Auth{
+		Region: "eu-west-1", STSEndpoint: sts.URL, AccessKeyID: envKey, SecretAccessKey: envSecret, SessionToken: "tok",
+	})
+	if err != nil {
+		t.Fatalf("Credentials: %v", err)
+	}
+	got, err := creds.Retrieve(context.Background())
+	if err != nil || got.AccessKeyID != envKey || got.SessionToken != "tok" {
+		t.Fatalf("Retrieve = %q, %v", got.AccessKeyID, err)
+	}
+	if sts.CallerIdentityCalls() != 0 || len(sts.AssumeCalls()) != 0 {
+		t.Error("a given key called STS")
+	}
+}
+
+func TestAuthFrom_RefusesHalfAKey(t *testing.T) {
+	settings := map[string]string{awsread.SettingRegions: "us-west-2, eu-west-1", awsread.SettingProfile: "ops"}
+	for name, cred := range map[string]map[string]string{
+		"id only":     {awsread.FieldAccessKeyID: envKey},
+		"secret only": {awsread.FieldSecretAccessKey: envSecret},
+		"token only":  {awsread.FieldSessionToken: "tok"},
+	} {
+		_, err := awsread.AuthFrom(connectortest.Input(settings, cred))
+		if p, ok := err.(*connector.Problem); !ok || p.Code != connector.CodeNotConnected {
+			t.Errorf("%s: error = %v, want not_connected", name, err)
+		} else if strings.Contains(p.Message, envKey) || strings.Contains(p.Message, envSecret) {
+			t.Errorf("%s: the problem holds a value", name)
+		}
+	}
+	in := connectortest.Input(settings, map[string]string{awsread.FieldAccessKeyID: envKey, awsread.FieldSecretAccessKey: envSecret})
+	in.Endpoints = map[string]string{"sts": "http://127.0.0.1:1/"}
+	a, err := awsread.AuthFrom(in)
+	if err != nil || a.Region != "us-west-2" || a.Profile != "ops" || a.AccessKeyID != envKey || a.STSEndpoint != "http://127.0.0.1:1" {
+		t.Errorf("AuthFrom = %+v, %v", a, err)
+	}
+	if _, err := awsread.AuthFrom(connectortest.Input(map[string]string{}, nil)); err == nil {
+		t.Error("no regions was accepted")
+	}
+}
+
+// verifySigV4 recomputes the request's signature the way AWS would, from the
+// headers it lists as signed.
+func verifySigV4(t *testing.T, r *http.Request, body []byte, key, secret, service, region string) {
+	t.Helper()
+	auth := r.Header.Get("Authorization")
+	m := regexp.MustCompile(`^AWS4-HMAC-SHA256 Credential=([^/]+)/\d{8}/([^/]+)/([^/]+)/aws4_request, SignedHeaders=([^,]+), Signature=([0-9a-f]{64})$`).FindStringSubmatch(auth)
+	if m == nil {
+		t.Errorf("Authorization is not SigV4: %q", auth)
+		return
+	}
+	if m[1] != key || m[2] != region || m[3] != service {
+		t.Errorf("credential scope = %s %s %s", m[1], m[2], m[3])
+	}
+	when, err := time.Parse("20060102T150405Z", r.Header.Get("X-Amz-Date"))
+	if err != nil {
+		t.Errorf("X-Amz-Date: %v", err)
+		return
+	}
+	re, err := http.NewRequest(r.Method, "http://"+r.Host+r.URL.RequestURI(), bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range strings.Split(m[4], ";") {
+		if name == "host" || name == "content-length" {
+			continue
+		}
+		re.Header.Set(name, r.Header.Get(name))
+	}
+	sum := sha256.Sum256(body)
+	if err := v4.NewSigner().SignHTTP(context.Background(), aws.Credentials{AccessKeyID: key, SecretAccessKey: secret}, re, hex.EncodeToString(sum[:]), service, region, when); err != nil {
+		t.Fatal(err)
+	}
+	if got := regexp.MustCompile(`Signature=([0-9a-f]+)`).FindStringSubmatch(re.Header.Get("Authorization")); got == nil || got[1] != m[5] {
+		t.Errorf("the signature does not verify")
+	}
+}
+
+func TestClient_SignsEveryTry(t *testing.T) {
+	var tries atomic.Int32
+	var signatures []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		verifySigV4(t, r, body, envKey, envSecret, "bedrock-agentcore", "us-east-1")
+		signatures = append(signatures, r.Header.Get("Authorization"))
+		if r.URL.Path != "/runtimes/list" || r.URL.Query().Get("maxResults") != "5" || string(body) != `{"a":1}` || r.Header.Get("Content-Type") != "application/json" {
+			t.Errorf("request = %s %s %q", r.Method, r.URL.String(), body)
+		}
+		if tries.Add(1) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+	base, _ := url.Parse(srv.URL)
+	c := &awsread.Client{
+		HTTP:    connectortest.Client(),
+		Creds:   credentials.NewStaticCredentialsProvider(envKey, envSecret, ""),
+		Signer:  v4.NewSigner(),
+		Service: "bedrock-agentcore", Region: "us-east-1", API: "agentcore", Base: base,
+	}
+	var out struct{ OK bool }
+	err := c.Do(context.Background(), http.MethodPost, "/runtimes/list", url.Values{"maxResults": {"5"}}, []byte(`{"a":1}`), nil, &out)
+	if err != nil || !out.OK {
+		t.Fatalf("Do = %v, %+v", err, out)
+	}
+	if tries.Load() != 2 {
+		t.Errorf("requests = %d, want 2", tries.Load())
+	}
+	if len(signatures) == 2 && signatures[0] == "" {
+		t.Error("the first try was not signed")
+	}
+}
+
+func TestClient_RefusalIsAnAPIError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"__type":"AccessDeniedException"}`))
+	}))
+	defer srv.Close()
+	base, _ := url.Parse(srv.URL)
+	c := &awsread.Client{HTTP: connectortest.Client(), Creds: credentials.NewStaticCredentialsProvider(envKey, envSecret, ""),
+		Signer: v4.NewSigner(), Service: "ecs", Region: "us-east-1", API: "ecs", Base: base}
+	err := c.Do(context.Background(), http.MethodGet, "/x", nil, nil, nil, nil)
+	if !connector.IsStatus(err, http.StatusForbidden) {
+		t.Fatalf("error = %v, want a 403", err)
+	}
+}
+
+func TestDetect_RegionFromEnvAndConfig(t *testing.T) {
+	// A key from the vendor's variables, region from AWS_REGION.
+	av := awsread.Detect(connectortest.FakeEnv{Home: "/home/dana", Vars: map[string]string{
+		"AWS_ACCESS_KEY_ID": envKey, "AWS_SECRET_ACCESS_KEY": envSecret, "AWS_SESSION_TOKEN": "tok",
+		"AWS_REGION": "eu-central-1", "AWS_DEFAULT_REGION": "us-east-2", "AWS_PROFILE": "ops",
+	}}.Env())
+	if !av.Detected || av.From != "AWS_ACCESS_KEY_ID" || av.Credential[awsread.FieldAccessKeyID] != envKey ||
+		av.Credential[awsread.FieldSecretAccessKey] != envSecret || av.Credential[awsread.FieldSessionToken] != "tok" {
+		t.Errorf("Detect = %+v", av)
+	}
+	if av.Settings[awsread.SettingRegions] != "eu-central-1" || av.Settings[awsread.SettingProfile] != "ops" {
+		t.Errorf("settings = %v", av.Settings)
+	}
+	if strings.Contains(av.From, envKey) || strings.Contains(av.From, envSecret) {
+		t.Error("From holds a value")
+	}
+
+	// AWS_DEFAULT_REGION next.
+	av = awsread.Detect(connectortest.FakeEnv{Vars: map[string]string{"AWS_DEFAULT_REGION": "us-east-2"}}.Env())
+	if av.Settings[awsread.SettingRegions] != "us-east-2" || av.Credential != nil {
+		t.Errorf("Detect = %+v", av)
+	}
+
+	// The profile's region in the shared config file, no credential.
+	cfg := "[default]\nregion = ap-south-1\n\n[profile ops]\nregion = sa-east-1\noutput = json\n"
+	av = awsread.Detect(connectortest.FakeEnv{Home: "/home/dana", Vars: map[string]string{"AWS_PROFILE": "ops"},
+		Files: map[string][]byte{"/home/dana/.aws/config": []byte(cfg)}}.Env())
+	if av.Settings[awsread.SettingRegions] != "sa-east-1" || av.Credential != nil || !av.Detected {
+		t.Errorf("Detect = %+v", av)
+	}
+	av = awsread.Detect(connectortest.FakeEnv{Home: "/home/dana", Files: map[string][]byte{"/home/dana/.aws/config": []byte(cfg)}}.Env())
+	if av.Settings[awsread.SettingRegions] != "ap-south-1" {
+		t.Errorf("default profile: %+v", av)
+	}
+
+	// AWS_CONFIG_FILE moves the file; nothing anywhere detects nothing.
+	av = awsread.Detect(connectortest.FakeEnv{Vars: map[string]string{"AWS_CONFIG_FILE": "/etc/aws"}, Files: map[string][]byte{"/etc/aws": []byte(cfg)}}.Env())
+	if av.Settings[awsread.SettingRegions] != "ap-south-1" {
+		t.Errorf("AWS_CONFIG_FILE: %+v", av)
+	}
+	av = awsread.Detect(connectortest.FakeEnv{}.Env())
+	if av.Detected || av.Credential != nil || len(av.Settings) != 0 {
+		t.Errorf("empty machine: %+v", av)
+	}
+	// Half a key is no credential.
+	av = awsread.Detect(connectortest.FakeEnv{Vars: map[string]string{"AWS_ACCESS_KEY_ID": envKey}}.Env())
+	if av.Credential != nil {
+		t.Errorf("half a key was taken: %+v", av)
+	}
+}
+
+func TestSpec_FieldsCheck(t *testing.T) {
+	spec := connector.Spec{Settings: awsread.Settings(), Credentials: awsread.CredentialForms()}
+	ok := map[string]string{awsread.SettingRegions: "us-east-1,eu-west-1", awsread.SettingRoleARN: "arn:aws:iam::111122223333:role/path/reader",
+		awsread.SettingExternalID: "ext-7", awsread.SettingProfile: "ops"}
+	if f, why := connector.CheckSettings(spec, ok, map[string]string{}); why != "" {
+		t.Errorf("good settings refused: %s %s", f, why)
+	}
+	for name, bad := range map[string]map[string]string{
+		"region":          {awsread.SettingRegions: "nowhere"},
+		"role":            {awsread.SettingRegions: "us-east-1", awsread.SettingRoleARN: "role/reader"},
+		"missing":         {},
+		"short external":  {awsread.SettingRegions: "us-east-1", awsread.SettingExternalID: "x"},
+		"long external":   {awsread.SettingRegions: "us-east-1", awsread.SettingExternalID: strings.Repeat("x", 1225)},
+		"spaced external": {awsread.SettingRegions: "us-east-1", awsread.SettingExternalID: "ext 7"},
+	} {
+		if _, why := connector.CheckSettings(spec, bad, nil); why == "" {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	longest := map[string]string{awsread.SettingRegions: "us-east-1", awsread.SettingExternalID: strings.Repeat("x", 1224)}
+	if f, why := connector.CheckSettings(spec, longest, nil); why != "" {
+		t.Errorf("a 1224-character external id refused: %s %s", f, why)
+	}
+	if err := connector.CheckInfo(connector.Info{ID: "x-aws", Name: "X", Roles: []connector.Role{connector.RoleFound}, Category: connector.CategoryCloud,
+		Mode: connector.ModeSnapshot, Spec: spec, Probes: awsread.Probes()}); err != nil {
+		t.Errorf("CheckInfo: %v", err)
+	}
+}
