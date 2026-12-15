@@ -124,7 +124,7 @@ func parseObservationV2(raw json.RawMessage, report *Report, now time.Time) (obs
 		return obs, field, reason
 	}
 	if isAgent {
-		if field, reason = readPerson(o, &obs); reason != "" {
+		if field, reason = readPersonV2(o, &obs); reason != "" {
 			return obs, field, reason
 		}
 	}
@@ -143,6 +143,40 @@ func parseObservationV2(raw json.RawMessage, report *Report, now time.Time) (obs
 		}
 	}
 	return obs, "", ""
+}
+
+// readPersonV2 reads the person of a version 2 agent or lead. A lead needs one,
+// as in version 1, unless it is a candidate repo lead (candidateRepoLead).
+func readPersonV2(o object, obs *Observation) (string, string) {
+	field, reason := readPerson(o, obs)
+	if reason == ReasonLeadPerson && candidateRepoLead(o, obs) {
+		return "", ""
+	}
+	return field, reason
+}
+
+// candidateRepoLead reports whether a lead may go without a person: it comes
+// from a repo, and its keys name a candidate repo. Such a lead says a repo may
+// hold an agent before anyone is known to own it. Keys that would be refused
+// do not count.
+func candidateRepoLead(o object, obs *Observation) bool {
+	if obs.Kind != KindLead || !strings.HasPrefix(obs.Source, "repo:") {
+		return false
+	}
+	raw, present := o["keys"]
+	if !present {
+		return false
+	}
+	keys, reason := readKeys(raw)
+	if reason != "" {
+		return false
+	}
+	for _, k := range keys {
+		if form, _ := ParseKey(k); form == KeyRepoCandidate {
+			return true
+		}
+	}
+	return false
 }
 
 // readKeys reads an observation's keys: a list of at most maxKeys keys, none of

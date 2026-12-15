@@ -30,7 +30,7 @@ func newRootCommand(now func() time.Time) *cobra.Command {
 		Use:   "trustabl-discover",
 		Short: "Find the AI agents a company runs",
 		Long: "Trustabl Discover finds the AI agents a company runs.\n\n" +
-			"This build has the endpoint and version commands. The other discovery commands are not in it yet.",
+			"This build has the code, endpoint and version commands. The other discovery commands are not in it yet.",
 		// No Args validator here. Cobra's own check for a root command with
 		// subcommands rejects an unknown command and names the closest one.
 		SilenceUsage:  true,
@@ -53,6 +53,7 @@ func newRootCommand(now func() time.Time) *cobra.Command {
 	root.PersistentFlags().String("signatures", "", "use a newer signatures bundle from `FILE`, checked like a release")
 	root.SetHelpCommand(newHelpCommand(root))
 	root.AddCommand(newVersionCommand(now))
+	root.AddCommand(newCodeCommand(now))
 	root.AddCommand(newEndpointCommand(now))
 	return root
 }
