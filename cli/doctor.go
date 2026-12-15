@@ -1,0 +1,208 @@
+package cli
+
+import (
+	"fmt"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/trustabl/shadow-ai/connector"
+	"github.com/trustabl/shadow-ai/detect"
+)
+
+const unattendedRule = "No prompts; a borrowed credential is used only for a source named with --only."
+
+func newDoctorCommand(now func() time.Time, d deps) *cobra.Command {
+	var f sourceFlags
+	cmd := &cobra.Command{
+		Use:   "doctor",
+		Short: "Show which sources are found and which credential each would use",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			b, err := loadSignatures(cmd)
+			if err != nil {
+				return err
+			}
+			reg, err := d.registry()
+			if err != nil {
+				return err
+			}
+			st, err := openState(cmd, d)
+			if err != nil {
+				return err
+			}
+			defer st.Close()
+			plan, err := detect.Survey(cmd.Context(), detect.Options{
+				Registry: reg,
+				Machine:  d.machine(),
+				Keyring:  d.keyring(),
+				Store:    st,
+				Yes:      f.yes,
+				Only:     f.only,
+				Skip:     f.skip,
+				Named:    f.only,
+			})
+			if err != nil {
+				return err
+			}
+			if err := printDoctor(cmd, plan, signaturesLine(b, now())); err != nil {
+				return err
+			}
+			warnIfStale(cmd.ErrOrStderr(), b, now())
+			return nil
+		},
+	}
+	addSourceFlags(cmd, &f)
+	return cmd
+}
+
+func printDoctor(cmd *cobra.Command, plan *detect.Plan, sigLine string) error {
+	w := cmd.OutOrStdout()
+	var sb strings.Builder
+	sb.WriteString("Trustabl Discover doctor\n")
+	sb.WriteString(sigLine)
+	if plan.Keychain {
+		sb.WriteString("keychain: available\n")
+	} else {
+		fmt.Fprintf(&sb, "keychain: not available (%s). Credentials come from environment variables only.\n", plan.KeychainWhy)
+	}
+	if plan.CI != "" {
+		fmt.Fprintf(&sb, "CI: detected (%s). %s\n", plan.CI, unattendedRule)
+	} else {
+		sb.WriteString("CI: not detected\n")
+	}
+	if plan.Elevated {
+		sb.WriteString("elevated: yes. Programs on PATH are not run, so CLI sessions are not borrowed.\n")
+	}
+	if plan.Yes {
+		sb.WriteString("--yes: no prompts; a borrowed credential is used only for a source named with --only.\n")
+	}
+	if len(plan.Sources) == 0 {
+		sb.WriteString("\nNo connectors are built into this version.\n")
+		_, err := fmt.Fprint(w, sb.String())
+		return err
+	}
+	sb.WriteString("\n")
+	tw := tabwriter.NewWriter(&sb, 0, 8, 2, ' ', 0)
+	fmt.Fprintln(tw, "SOURCE\tSTATUS\tCREDENTIAL\tDETECTED BY\tFILLS\tTESTED")
+	var notes []string
+	untested := false
+	for _, s := range plan.Sources {
+		tested := s.Info.Tested.Status()
+		if s.Info.Tested.Live() {
+			tested += " " + s.Info.Tested.Date
+		} else {
+			untested = true
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", s.ID, s.Status, credentialCell(s),
+			signalsCell(s.Signals), rolesCell(s.Info.Roles), tested)
+		notes = append(notes, sourceNotes(s)...)
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	if len(notes) > 0 || untested {
+		sb.WriteString("\n")
+	}
+	for _, n := range notes {
+		sb.WriteString(n + "\n")
+	}
+	if untested {
+		sb.WriteString("Untested sources have never run against a real account. Use them at your own risk.\n")
+	}
+	_, err := fmt.Fprint(w, sb.String())
+	return err
+}
+
+func credentialCell(s detect.Source) string {
+	switch s.Status {
+	case detect.StatusRefused:
+		if s.From != "" {
+			return s.From + " (refused)"
+		}
+		return "none"
+	case detect.StatusIncomplete:
+		return "none"
+	}
+	if s.From == "" {
+		if s.Skipped {
+			return "none (prompt skipped)"
+		}
+		return "none"
+	}
+	if s.Borrowed() {
+		return s.From + " (borrowed)"
+	}
+	return s.From
+}
+
+func signalsCell(signals []connector.Probe) string {
+	var parts []string
+	for _, p := range signals {
+		switch p.Kind {
+		case connector.ProbeCommand:
+			parts = append(parts, p.Name+" on PATH")
+		case connector.ProbeApp:
+			parts = append(parts, p.Name+" app")
+		case connector.ProbeEnv:
+			parts = append(parts, p.Name+" set")
+		case connector.ProbeProcess:
+			parts = append(parts, p.Name+" running")
+		default:
+			parts = append(parts, p.Name)
+		}
+	}
+	if len(parts) == 0 {
+		return "-"
+	}
+	return strings.Join(parts, ", ")
+}
+
+func rolesCell(roles []connector.Role) string {
+	parts := make([]string, len(roles))
+	for i, r := range roles {
+		parts[i] = string(r)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// sourceNotes are the lines under the table for one source.
+func sourceNotes(s detect.Source) []string {
+	var out []string
+	switch {
+	case s.Why == "":
+	case s.Status == detect.StatusFailed:
+		out = append(out, fmt.Sprintf("%s: detection failed (%s)", s.ID, s.Why))
+	default:
+		out = append(out, fmt.Sprintf("%s: %s", s.ID, s.Why))
+	}
+	for _, n := range s.Notes {
+		out = append(out, fmt.Sprintf("%s: %s", s.ID, n))
+	}
+	if s.Access != "" || len(s.Scopes) > 0 {
+		level, scopes := string(s.Access), "none reported"
+		if level == "" {
+			level = "unknown"
+		}
+		if len(s.Scopes) > 0 {
+			scopes = strings.Join(s.Scopes, ", ")
+		}
+		out = append(out, fmt.Sprintf("%s: access: %s, scopes: %s.", s.ID, level, scopes))
+		verb := ""
+		switch s.Access {
+		case connector.AccessWrite:
+			verb = "can change data"
+		case connector.AccessAdmin:
+			verb = "has admin rights"
+		}
+		if verb != "" {
+			out = append(out, fmt.Sprintf("%s: this credential %s. Discover makes read-only calls only, but a read-only credential is safer: trustabl-discover connect %s", s.ID, verb, s.ID))
+		}
+	}
+	if s.Status == detect.StatusMissing {
+		out = append(out, fmt.Sprintf(`%s: run "trustabl-discover connect %s" to add a credential`, s.ID, s.ID))
+	}
+	return out
+}

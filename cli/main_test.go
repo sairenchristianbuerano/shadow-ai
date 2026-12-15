@@ -1,0 +1,55 @@
+package cli
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/zalando/go-keyring"
+
+	"github.com/trustabl/shadow-ai/connector"
+	"github.com/trustabl/shadow-ai/detect"
+	"github.com/trustabl/shadow-ai/detect/detecttest"
+	"github.com/trustabl/shadow-ai/signatures"
+)
+
+func TestMain(m *testing.M) {
+	keyring.MockInit()
+	os.Exit(m.Run())
+}
+
+// testDeps gives deps with a fake machine, an in-memory keychain, a terminal
+// that is off and a temporary state folder.
+func testDeps(t *testing.T, reg *connector.Registry, m detecttest.Machine) deps {
+	t.Helper()
+	dir := t.TempDir()
+	kr := detecttest.MockKeyring(t)
+	return deps{
+		registry: func() (*connector.Registry, error) { return reg, nil },
+		machine:  func() detect.Machine { return m.Machine() },
+		keyring:  func() detect.Keyring { return kr },
+		terminal: func(io.Writer) detect.Terminal {
+			return &detecttest.Terminal{Off: true}
+		},
+		stateDir: func() (string, error) { return dir, nil },
+	}
+}
+
+// runDeps runs the command three days after the built-in bundle's date.
+func runDeps(d deps, args ...string) (int, string, string) {
+	return runDepsAt(3, d, args...)
+}
+
+func runDepsAt(days int, d deps, args ...string) (int, string, string) {
+	b, err := signatures.Embedded()
+	if err != nil {
+		panic(err)
+	}
+	date, _ := time.Parse("2006-01-02", b.Version)
+	now := date.AddDate(0, 0, days)
+	var stdout, stderr bytes.Buffer
+	code := runWith(args, &stdout, &stderr, func() time.Time { return now }, d)
+	return code, stdout.String(), stderr.String()
+}

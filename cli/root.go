@@ -25,11 +25,17 @@ func NewRootCommand() *cobra.Command {
 // newRootCommand builds the command tree with an injected clock, so the age of
 // the signatures does not depend on today's date in tests.
 func newRootCommand(now func() time.Time) *cobra.Command {
+	return newRootWith(now, defaultDeps())
+}
+
+// newRootWith builds the command tree with injected dependencies, so tests
+// replace the registry, machine, keychain, terminal and state folder.
+func newRootWith(now func() time.Time, d deps) *cobra.Command {
 	root := &cobra.Command{
 		Use:   "trustabl-discover",
 		Short: "Find the AI agents a company runs",
 		Long: "Trustabl Discover finds the AI agents a company runs.\n\n" +
-			"This build has one command, version. The discovery commands are not in it yet.",
+			"The discovery run itself is not in this build yet.",
 		// No Args validator here. Cobra's own check for a root command with
 		// subcommands rejects an unknown command and names the closest one.
 		SilenceUsage:  true,
@@ -50,8 +56,10 @@ func newRootCommand(now func() time.Time) *cobra.Command {
 	root.CompletionOptions.DisableDefaultCmd = true
 	root.Flags().Bool("version", false, "print the version and exit")
 	root.PersistentFlags().String("signatures", "", "use a newer signatures bundle from `FILE`, checked like a release")
+	root.PersistentFlags().String("state-dir", "", "keep state in `DIR` (default: trustabl-discover in your user config folder)")
 	root.SetHelpCommand(newHelpCommand(root))
 	root.AddCommand(newVersionCommand(now))
+	root.AddCommand(newDoctorCommand(now, d))
 	return root
 }
 
@@ -85,7 +93,12 @@ func Run(args []string, stdout, stderr io.Writer) int {
 }
 
 func run(args []string, stdout, stderr io.Writer, now func() time.Time) int {
-	root := newRootCommand(now)
+	return runWith(args, stdout, stderr, now, defaultDeps())
+}
+
+// runWith is run with injected dependencies.
+func runWith(args []string, stdout, stderr io.Writer, now func() time.Time, d deps) int {
+	root := newRootWith(now, d)
 	root.SetArgs(args)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
