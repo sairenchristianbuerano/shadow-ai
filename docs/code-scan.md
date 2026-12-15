@@ -1,8 +1,8 @@
 # Code scan
 
 The `code` command looks through local repos for AI agents and prints one
-report on stdout. It reads files on your machine only. It makes no network
-calls.
+report on stdout. It reads files on your machine only. Discover makes no
+network calls itself and runs the Analyzer with `--no-rules-update`.
 
 ```
 trustabl-discover code --repo ./agents --repo ./tools
@@ -33,7 +33,11 @@ A repo is worth a closer look when the finder sees any of these:
 - an A2A agent card.
 
 Deploy files (for example Bedrock or AgentCore settings) are read for image
-digests and ARNs. They do not make a repo a candidate on their own.
+digests and ARNs. They do not make a repo a candidate on their own. Image
+digests come from deploy files only (YAML, JSON and Terraform), not from
+Dockerfiles: a digest in a Dockerfile is a base or build image, not the image
+the repo deploys. ARNs in a Dockerfile still count. A shared sidecar image
+named in a deploy file can link repos, since image keys only link rows.
 
 The finder uses the signatures bundle for what to look for. It matches
 setup files and MCP configs at the repo root only. Limits:
@@ -66,7 +70,8 @@ trustabl scan --format json --no-rules-update <absolute repo path>
 
 - It runs in the repo folder, with your environment plus `CI=1` and
   `TRUSTABL_TELEMETRY=disabled`, and with standard input closed.
-- It has 10 minutes. After that it is stopped.
+- It has 10 minutes. After that it is stopped. Only the Analyzer process
+  itself is stopped, not any program it started.
 - Standard output is read up to 256 MiB. Standard error is kept only to
   tell failures apart. It is never reported.
 - Exit 0 and exit 1 are read as results. Exit 2 is sorted by its message:
@@ -86,7 +91,8 @@ When the Analyzer is missing, too old, skipped or failed, a repo where the
 finder saw something becomes a candidate (a `lead`). With `--no-analyze`
 every such repo is a candidate. When the cause is a missing, old or skipped
 Analyzer, the command prints one note on stderr that recommends installing
-it.
+it. It also prints one note each, after the report, when a repo
+has `analyzer_rules_not_cached`, `analyzer_wrong_binary` or `repo_no_remote`.
 
 ## The agent id
 
@@ -104,7 +110,9 @@ remote read with `git config --get remote.origin.url`, cleaned. User info
 and an ssh port are dropped, so `https://user:secret@github.com/acme/agents.git`
 and `ssh://git@github.com:22/acme/agents.git` both give
 `github.com/acme/agents`. The raw URL is never stored or printed. A repo with
-no usable name gives no rows, only its gaps (`repo_no_remote`).
+no usable name gives no rows, only its gaps (`repo_no_remote`). The Analyzer
+still runs on such a repo if the finder saw something, even though the repo
+gives no rows. The command prints a note on stderr for it.
 
 A folder that is not inside a git work tree (no `.git` in it or any parent)
 is a plain folder. Git is not run for it, it gets `repo_no_remote`, and no
@@ -135,12 +143,15 @@ Keys:
 - a part row carries the repo key;
 - ARNs found in deploy files stay out of the report. An ARN is a strong key,
   and on every agent row of a repo it would merge them;
-- at most 30 link keys per repo (`skipped_cap` past that).
+- at most 30 image keys and 30 ARNs per repo (`skipped_cap` past that), so
+  ARNs cannot push image keys out.
 
 A report holds at most 1000 observations. Past that, the rest are left out
 and `skipped_cap` is named.
 
-Each agent also carries findings counts (info is not counted). They are the
+Each agent also has findings counts, a privileged mark and tools (info is not
+counted). These are in the scan's typed result only, since the version 2
+report has no agent field for them yet. The findings counts are the
 agent-scope findings on its file within its line range, plus the tool-scope
 findings for tools it references by name. An agent is marked privileged when
 it references a tool of kind `shell_invocation`, a tool whose
@@ -185,7 +196,10 @@ Each agent and each candidate gets an owner claim:
   owner, never a wrong one.
 
 The claim also records whether every lookup that applies could run. At most
-200 committer lookups are made for a repo.
+200 committer lookups are made for a repo, and the result is kept by path, so
+several agents in one file make one lookup. A repo with no commits yet has no
+committers to look up; that is not a git failure. A path that is absolute or
+climbs out of the repo (`..`) gets no committer lookup.
 
 In the report, `person` on an agent row comes only from CODEOWNERS. A lead
 takes either claim. When no address is known, `person` is left out.
@@ -247,4 +261,4 @@ The Analyzer's JSON does not hold:
 The report holds no file contents, rule strings, commands, URLs or
 environment values. Git remote URLs, MCP server names and ARNs are used to
 work out names and keys, and are not printed as they are. Git runs with a
-fixed, minimal environment and only reads (`config`, `log`).
+fixed, minimal environment and only reads (`config`, `log`, `rev-parse`).

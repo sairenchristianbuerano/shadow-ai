@@ -4,10 +4,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/trustabl/shadow-ai/code"
 	"github.com/trustabl/shadow-ai/schema"
 	"github.com/trustabl/shadow-ai/signatures"
 )
@@ -109,6 +111,9 @@ func TestCode_AnalyzerNotInstalled(t *testing.T) {
 	if err != nil {
 		t.Skip("git not installed")
 	}
+	if tp, err := exec.LookPath("trustabl"); err == nil && filepath.Dir(tp) == filepath.Dir(gitPath) {
+		t.Skip("trustabl is installed in the same folder as git, so it cannot be hidden from the PATH")
+	}
 	t.Setenv("PATH", t.TempDir()+string(os.PathListSeparator)+filepath.Dir(gitPath))
 	code, out, errOut := runCLI("code", "--repo", dir)
 	if code != 0 {
@@ -133,5 +138,56 @@ func TestCode_BadRepo(t *testing.T) {
 	}
 	if !strings.HasPrefix(errOut, "trustabl-discover:") {
 		t.Errorf("stderr %q lacks the prefix", errOut)
+	}
+}
+
+func TestCode_NoRemoteNote(t *testing.T) {
+	root := t.TempDir()
+	for d := filepath.Dir(root); ; d = filepath.Dir(d) {
+		if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
+			t.Skip("a parent of the temp folder holds .git, so it is not a plain folder")
+		}
+		if filepath.Dir(d) == d {
+			break
+		}
+	}
+	body := "[project]\nname = \"demo\"\ndependencies = [\"openai-agents\"]\n"
+	if err := os.WriteFile(filepath.Join(root, "pyproject.toml"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	exit, out, errOut := runCLI("code", "--repo", root, "--no-analyze")
+	if exit != 0 {
+		t.Fatalf("exit %d, stderr %q", exit, errOut)
+	}
+	parseCodeReport(t, out)
+	if strings.Count(errOut, noteNoRemote) != 1 {
+		t.Errorf("stderr lacks the no-remote note exactly once: %q", errOut)
+	}
+}
+
+func TestStderrNotes(t *testing.T) {
+	repo := func(analyzer string, gaps ...string) code.RepoResult {
+		return code.RepoResult{Analyzer: analyzer, Gaps: gaps}
+	}
+	cases := []struct {
+		name string
+		res  *code.Result
+		want []string
+	}{
+		{"none", &code.Result{Repos: []code.RepoResult{repo(code.AnalyzerOK)}}, nil},
+		{"rules not cached once", &code.Result{Repos: []code.RepoResult{
+			repo(code.AnalyzerFailed, code.GapAnalyzerRulesNotCached),
+			repo(code.AnalyzerFailed, code.GapAnalyzerRulesNotCached)}}, []string{noteNoRuleCache}},
+		{"wrong binary", &code.Result{Repos: []code.RepoResult{
+			repo(code.AnalyzerFailed, code.GapAnalyzerWrongBinary)}}, []string{noteWrongBinary}},
+		{"all, in order", &code.Result{Repos: []code.RepoResult{
+			repo(code.AnalyzerFailed, code.GapRepoNoRemote, code.GapAnalyzerWrongBinary),
+			repo(code.AnalyzerFailed, code.GapAnalyzerRulesNotCached)}},
+			[]string{noteNoRuleCache, noteWrongBinary, noteNoRemote}},
+	}
+	for _, c := range cases {
+		if got := stderrNotes(c.res, false); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
 	}
 }

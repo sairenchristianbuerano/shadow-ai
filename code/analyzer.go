@@ -116,6 +116,13 @@ func locateAnalyzer(ctx context.Context, path string, timeout time.Duration) (an
 		}
 		path = p
 	}
+	// Run the same program whatever a call's folder is: a relative path would
+	// be resolved against the scanned repo by the scan call.
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return analyzer{}, GapAnalyzerNotInstalled
+	}
+	path = abs
 	vctx, cancel := context.WithTimeout(ctx, versionCallTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(vctx, path, "version")

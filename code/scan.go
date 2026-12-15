@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/trustabl/shadow-ai/schema"
@@ -137,6 +138,11 @@ func scanRepo(ctx context.Context, opt Options, in RepoInput, az *analyzerState)
 	if _, err := os.ReadDir(abs); err != nil {
 		return nil, fmt.Errorf("repo path %q is not a readable folder", in.Path)
 	}
+	// The walker does not follow a link at its root, so resolve it once, before
+	// git, the finder and the Analyzer use the folder.
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = real
+	}
 	g := gaps{}
 	r := &RepoResult{Path: in.Path}
 
@@ -262,7 +268,11 @@ type ownerLookup struct {
 	gitOK     bool
 	broken    bool
 	lookups   int
-	g         gaps
+	cache     map[string]committerResult
+	// rev-parse result, asked once per repo.
+	headChecked, head bool
+	headErr           error
+	g                 gaps
 }
 
 func newOwnerLookup(ctx context.Context, opt Options, in RepoInput, abs string, f *Finding, git gitRunner, useGit, gitOK bool, g gaps) *ownerLookup {
@@ -282,6 +292,87 @@ func newOwnerLookup(ctx context.Context, opt Options, in RepoInput, abs string, 
 	return o
 }
 
+// plainRepoPath reports whether p is a path inside the repo: not absolute and
+// without a ".." part. Only such a path gets a committer lookup.
+func plainRepoPath(p string) bool {
+	if p == "" || strings.HasPrefix(p, "/") || strings.HasPrefix(p, `\`) || filepath.IsAbs(filepath.FromSlash(p)) ||
+		(len(p) >= 2 && p[1] == ':') {
+		return false
+	}
+	for _, part := range strings.FieldsFunc(p, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if part == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// committerResult is one cached committer lookup.
+type committerResult struct {
+	person string
+	looked bool
+}
+
+// hasCommits reports whether the repo has a commit, asking git once. Git
+// exits 1, with no output, when HEAD names no commit yet; its text is never
+// read. The error is non-nil only when git failed some other way.
+func (o *ownerLookup) hasCommits() (bool, error) {
+	if o.headChecked {
+		return o.head, o.headErr
+	}
+	o.headChecked = true
+	_, err := o.git.output(o.ctx, o.repo, "rev-parse", "--verify", "-q", "HEAD")
+	if err != nil {
+		var ee *gitExitError
+		if errors.As(err, &ee) && ee.Code == 1 {
+			return false, nil
+		}
+		o.headErr = err
+		return false, err
+	}
+	o.head = true
+	return true, nil
+}
+
+// committerOf gives the committer claim for a path and whether the lookup ran
+// (or did not apply). Results are cached by path.
+func (o *ownerLookup) committerOf(path string) (string, bool) {
+	if r, ok := o.cache[path]; ok {
+		return r.person, r.looked
+	}
+	person, looked := "", false
+	switch {
+	case !plainRepoPath(path):
+		// A path git cannot be asked about is that lookup's failure only.
+	case !o.gitOK || o.broken:
+	case o.lookups >= maxCommitterLookups:
+		o.g.add(schema.GapSkippedCap)
+	default:
+		o.lookups++
+		has, err := o.hasCommits()
+		if err == nil && !has {
+			// No commits yet: nothing to look up, and not a failure.
+			looked = true
+			break
+		}
+		if err == nil {
+			person, err = topCommitter(o.ctx, o.git, o.repo, path, o.now)
+		}
+		if err != nil {
+			o.broken = true
+			o.g.add(GapGitFailed)
+			person = ""
+		} else {
+			looked = true
+		}
+	}
+	if o.cache == nil {
+		o.cache = map[string]committerResult{}
+	}
+	o.cache[path] = committerResult{person, looked}
+	return person, looked
+}
+
 // claim gives the owner claim for a repo path (slash form).
 func (o *ownerLookup) claim(path string) OwnerClaim {
 	if path != "" {
@@ -291,24 +382,11 @@ func (o *ownerLookup) claim(path string) OwnerClaim {
 	}
 	looked := o.coRead
 	if o.committer && path != "" {
-		switch {
-		case !o.gitOK || o.broken:
-			looked = false
-		case o.lookups >= maxCommitterLookups:
-			o.g.add(schema.GapSkippedCap)
-			looked = false
-		default:
-			o.lookups++
-			p, err := topCommitter(o.ctx, o.git, o.repo, path, o.now)
-			switch {
-			case err != nil:
-				o.broken = true
-				o.g.add(GapGitFailed)
-				looked = false
-			case p != "":
-				return OwnerClaim{Via: ViaCommitter, Person: p, OwnerLooked: true}
-			}
+		person, ran := o.committerOf(path)
+		if person != "" {
+			return OwnerClaim{Via: ViaCommitter, Person: person, OwnerLooked: true}
 		}
+		looked = looked && ran
 	}
 	return OwnerClaim{OwnerLooked: looked}
 }

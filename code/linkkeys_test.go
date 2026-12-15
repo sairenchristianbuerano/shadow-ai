@@ -12,9 +12,9 @@ func TestLinkKeys(t *testing.T) {
 	hex := strings.Repeat("ab", 32)
 	acArn := "arn:aws:bedrock-agentcore:us-east-1:123456789012:runtime/support_agent-AbCdE12345"
 	agArn := "arn:aws:bedrock:us-east-1:123456789012:agent/ABCDE12345"
-	data := "FROM python@sha256:" + hex + "\nagent_arn: " + acArn + ".\n" + agArn + "\narn:aws:s3:::bucket\n" +
+	data := "image: x@sha256:" + hex + "\nagent_arn: " + acArn + ".\n" + agArn + "\narn:aws:s3:::bucket\n" +
 		"arn:aws:bedrock:us-east-1:123456789012:agent/user:pass@host\n"
-	got := linkKeys([]byte(data))
+	got := linkKeys([]byte(data), true)
 	want := []string{agArn, acArn, "image:sha256:" + hex}
 	if !reflect.DeepEqual(got, sortedCopy(want)) {
 		t.Fatalf("got %v want %v", got, sortedCopy(want))
@@ -23,6 +23,15 @@ func TestLinkKeys(t *testing.T) {
 		if _, ok := schema.ParseKey(k); !ok {
 			t.Errorf("%q refused by ParseKey", k)
 		}
+	}
+}
+
+func TestLinkKeys_NoImages(t *testing.T) {
+	hex := strings.Repeat("ab", 32)
+	agArn := "arn:aws:bedrock:us-east-1:123456789012:agent/ABCDE12345"
+	got := linkKeys([]byte("FROM python@sha256:"+hex+"\n"+agArn+"\n"), false)
+	if !reflect.DeepEqual(got, []string{agArn}) {
+		t.Fatalf("got %v", got)
 	}
 }
 

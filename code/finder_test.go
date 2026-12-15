@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -27,7 +28,7 @@ func TestFind_FixtureRepo(t *testing.T) {
 		".cursor/mcp.json":                         `{"mcpServers":{"docs":{}}}`,
 		".github/CODEOWNERS":                       "* dana@corp.test\n",
 		"public/.well-known/agent.json":            `{"name":"x"}`,
-		"deploy/Dockerfile":                        "FROM python@sha256:" + hexA + "\n",
+		"deploy/k8s.yaml":                          "image: ghcr.io/acme/agents@sha256:" + hexA + "\n",
 		".bedrock_agentcore.yaml":                  "agent_arn: " + acArn + "\n",
 		"package-lock.json":                        `{"x":"@sha256:` + hexB + `"}`,
 	})
@@ -72,8 +73,8 @@ func TestFind_FixtureRepo(t *testing.T) {
 
 func TestFind_NotACandidate(t *testing.T) {
 	root := writeRepo(t, map[string]string{
-		"README.md":         "hi\n",
-		"deploy/Dockerfile": "FROM python@sha256:" + hexA + "\n",
+		"README.md":       "hi\n",
+		"deploy/k8s.yaml": "image: ghcr.io/acme/agents@sha256:" + hexA + "\n",
 	})
 	f, err := find(context.Background(), root, embeddedBundle(t), DefaultLimits())
 	if err != nil {
@@ -171,5 +172,42 @@ func TestFind_LargeSourceFileReadsItsHead(t *testing.T) {
 	}
 	if len(f.Frameworks) != 1 || len(f.Gaps) != 0 {
 		t.Fatalf("frameworks=%+v gaps=%v", f.Frameworks, f.Gaps)
+	}
+}
+
+func TestFind_DockerfileGivesNoImageKey(t *testing.T) {
+	root := writeRepo(t, map[string]string{
+		"deploy/Dockerfile": "FROM python@sha256:" + hexA + "\nCOPY --from=x@sha256:" + hexB + " /a /a\n# " + acArn + "\n",
+	})
+	f, err := find(context.Background(), root, embeddedBundle(t), DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(f.LinkKeys, []string{acArn}) {
+		t.Fatalf("keys %v", f.LinkKeys)
+	}
+}
+
+func TestFind_ARNsDoNotPushImageKeysOut(t *testing.T) {
+	var sb strings.Builder
+	for i := 0; i < 40; i++ {
+		fmt.Fprintf(&sb, "arn:aws:bedrock:us-east-1:123456789012:agent/AGENT%05d\n", i)
+	}
+	fmt.Fprintf(&sb, "image: x@sha256:%064x\n", 1)
+	root := writeRepo(t, map[string]string{"deploy/app.yaml": sb.String()})
+	f, err := find(context.Background(), root, embeddedBundle(t), DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	images, arns := 0, 0
+	for _, k := range f.LinkKeys {
+		if strings.HasPrefix(k, "image:") {
+			images++
+		} else {
+			arns++
+		}
+	}
+	if images != 1 || arns != 30 || !reflect.DeepEqual(f.Gaps, []string{"skipped_cap"}) || !sort.StringsAreSorted(f.LinkKeys) {
+		t.Fatalf("images=%d arns=%d gaps=%v", images, arns, f.Gaps)
 	}
 }

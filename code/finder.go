@@ -10,7 +10,8 @@ import (
 	"github.com/trustabl/shadow-ai/signatures"
 )
 
-// maxLinkKeys is how many link keys one repo keeps; an observation holds 32.
+// maxLinkKeys is how many image keys, and how many ARNs, one repo keeps; an
+// observation holds 32 and only image keys are reported.
 const maxLinkKeys = 30
 
 // Finding is what the light finder saw in one repo: names, paths and keys
@@ -106,13 +107,18 @@ func isA2ACard(rel string) bool {
 		path.Base(rel) == "agent-card.json"
 }
 
+func isDockerfile(rel string) bool {
+	base := strings.ToLower(path.Base(rel))
+	return base == "dockerfile" || base == "containerfile" ||
+		strings.HasPrefix(base, "dockerfile.") || strings.HasSuffix(base, ".dockerfile")
+}
+
 func isDeployFile(rel string) bool {
 	base := strings.ToLower(path.Base(rel))
 	if lockFiles[base] {
 		return false
 	}
-	if base == "dockerfile" || base == "containerfile" ||
-		strings.HasPrefix(base, "dockerfile.") || strings.HasSuffix(base, ".dockerfile") {
+	if isDockerfile(rel) {
 		return true
 	}
 	switch path.Ext(base) {
@@ -212,7 +218,9 @@ func find(ctx context.Context, root string, b *signatures.Bundle, lim Limits) (*
 			f.MCPConfigs = append(f.MCPConfigs, mc)
 		}
 		if ok && isDeployFile(rel) {
-			for _, k := range linkKeys(data) {
+			// A digest in a Dockerfile names a base or build image, never the
+			// image the repo deploys, so only deploy files give image keys.
+			for _, k := range linkKeys(data, !isDockerfile(rel)) {
 				keys[k] = true
 			}
 		}
@@ -242,14 +250,25 @@ func find(ctx context.Context, root string, b *signatures.Bundle, lim Limits) (*
 	}
 	sort.Slice(f.Setups, func(i, j int) bool { return f.Setups[i].Client < f.Setups[j].Client })
 	sort.Strings(f.A2ACards)
+	// Images and ARNs are capped apart, so ARNs (never reported) cannot push
+	// image keys out.
+	var images, arns []string
 	for k := range keys {
-		f.LinkKeys = append(f.LinkKeys, k)
+		if strings.HasPrefix(k, "image:") {
+			images = append(images, k)
+		} else {
+			arns = append(arns, k)
+		}
+	}
+	for _, list := range []*[]string{&images, &arns} {
+		sort.Strings(*list)
+		if len(*list) > maxLinkKeys {
+			*list = (*list)[:maxLinkKeys]
+			g.add(schema.GapSkippedCap)
+		}
+		f.LinkKeys = append(f.LinkKeys, *list...)
 	}
 	sort.Strings(f.LinkKeys)
-	if len(f.LinkKeys) > maxLinkKeys {
-		f.LinkKeys = f.LinkKeys[:maxLinkKeys]
-		g.add(schema.GapSkippedCap)
-	}
 	for _, c := range codeOwnersOrder {
 		if owners[c] {
 			f.CodeOwnersPath = c

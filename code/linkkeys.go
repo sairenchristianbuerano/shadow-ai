@@ -12,12 +12,15 @@ var (
 	awsARN      = regexp.MustCompile(`arn:aws[a-z-]*:(?:bedrock|bedrock-agentcore):[a-z0-9-]*:[0-9]{12}:[A-Za-z0-9_+=,.@:/-]+`)
 )
 
-// linkKeys returns the sorted set of image digest and Bedrock or AgentCore ARN
-// keys named in data. Only keys the schema accepts are kept.
-func linkKeys(data []byte) []string {
+// linkKeys returns the sorted set of Bedrock or AgentCore ARN keys named in
+// data, and image digest keys too when images is true. Only keys the schema
+// accepts are kept.
+func linkKeys(data []byte, images bool) []string {
 	set := map[string]bool{}
-	for _, m := range imageDigest.FindAllSubmatch(data, -1) {
-		set["image:sha256:"+string(m[1])] = true
+	if images {
+		for _, m := range imageDigest.FindAllSubmatch(data, -1) {
+			set["image:sha256:"+string(m[1])] = true
+		}
 	}
 	for _, m := range awsARN.FindAll(data, -1) {
 		s := string(m)

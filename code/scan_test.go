@@ -25,7 +25,7 @@ func fixtureFiles() map[string]string {
 		".cursor/mcp.json":                         `{"mcpServers":{"docs":{}}}`,
 		".github/CODEOWNERS":                       "* @acme/platform\n/src/agents/ dana@corp.test\n",
 		"public/.well-known/agent.json":            `{"name":"x"}`,
-		"deploy/Dockerfile":                        "FROM python@sha256:" + hexA + "\n",
+		"deploy/k8s.yaml":                          "image: ghcr.io/acme/agents@sha256:" + hexA + "\n",
 		".bedrock_agentcore.yaml":                  "agent_arn: " + acArn + "\n",
 		"package-lock.json":                        `{"x":"@sha256:` + hexB + `"}`,
 		"agents/review.ts":                         "export const reviewer = {}\n",
@@ -317,5 +317,88 @@ func TestScan_Errors(t *testing.T) {
 	cancel()
 	if _, err := Scan(ctx, Options{Bundle: b, Repos: []RepoInput{{Path: dir}}}); err == nil {
 		t.Error("cancelled: no error")
+	}
+}
+
+func TestScan_SymlinkedRepoRoot(t *testing.T) {
+	repo := writeRepo(t, map[string]string{"pyproject.toml": fixtureFiles()["pyproject.toml"]})
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(repo, link); err != nil {
+		t.Skip("symlinks are not available: " + err.Error())
+	}
+	scan := func(p string) *RepoResult {
+		o := scanOpts(t, "", RepoInput{Path: p, Name: "github.com/acme/agents"})
+		o.NoAnalyze = true
+		res, err := Scan(context.Background(), o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &res.Repos[0]
+	}
+	direct, viaLink := scan(repo), scan(link)
+	if direct.Candidate == nil || !reflect.DeepEqual(direct.Candidate, viaLink.Candidate) {
+		t.Fatalf("direct %+v, via link %+v", direct.Candidate, viaLink.Candidate)
+	}
+	if viaLink.Path != link {
+		t.Errorf("Path %q, want the input path %q", viaLink.Path, link)
+	}
+}
+
+func TestScan_RepoWithNoCommitsIsNotAGitFailure(t *testing.T) {
+	repo := gitRepo(t, fixtureFiles(), "https://github.com/acme/agents.git", nil)
+	o := scanOpts(t, "", RepoInput{Path: repo, Local: true})
+	o.NoAnalyze = true
+	res, err := Scan(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := res.Repos[0]
+	if contains(r.Gaps, GapGitFailed) || r.Candidate == nil || r.Candidate.Owner != (OwnerClaim{OwnerLooked: true}) {
+		t.Fatalf("gaps %v candidate %+v", r.Gaps, r.Candidate)
+	}
+}
+
+func TestOwnerLookup_BadPathDoesNotBreakGit(t *testing.T) {
+	repo := gitRepo(t, nil, "", []testCommit{
+		{"dana@corp.test", "2026-11-20T00:00:00Z", map[string]string{"a.py": "x = 1\n"}},
+	})
+	g := gaps{}
+	git, ok := lookGit()
+	if !ok {
+		t.Skip("git not installed")
+	}
+	o := newOwnerLookup(context.Background(), Options{Now: scanNow, Limits: DefaultLimits()},
+		RepoInput{Path: repo, Local: true}, repo, &Finding{}, git, true, true, g)
+	for _, bad := range []string{"../a.py", "/etc/passwd", "x/../../a.py", `C:\a.py`} {
+		if c := o.claim(bad); c != (OwnerClaim{}) {
+			t.Errorf("%q: claim %+v", bad, c)
+		}
+	}
+	if contains(g.list(), GapGitFailed) || o.broken {
+		t.Fatalf("a bad path marked git as broken: %v", g.list())
+	}
+	want := OwnerClaim{Via: ViaCommitter, Person: "dana@corp.test", OwnerLooked: true}
+	if c := o.claim("a.py"); c != want {
+		t.Fatalf("claim %+v, want %+v", c, want)
+	}
+}
+
+func TestOwnerLookup_CachesByPath(t *testing.T) {
+	repo := gitRepo(t, nil, "", []testCommit{
+		{"dana@corp.test", "2026-11-20T00:00:00Z", map[string]string{"a.py": "x = 1\n"}},
+	})
+	git, ok := lookGit()
+	if !ok {
+		t.Skip("git not installed")
+	}
+	o := newOwnerLookup(context.Background(), Options{Now: scanNow, Limits: DefaultLimits()},
+		RepoInput{Path: repo, Local: true}, repo, &Finding{}, git, true, true, gaps{})
+	for i := 0; i < 10; i++ {
+		if c := o.claim("a.py"); c.Person != "dana@corp.test" {
+			t.Fatalf("claim %+v", c)
+		}
+	}
+	if o.lookups != 1 {
+		t.Fatalf("%d lookups for one path", o.lookups)
 	}
 }

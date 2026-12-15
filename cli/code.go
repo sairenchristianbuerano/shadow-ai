@@ -19,6 +19,10 @@ const (
 		"Install it and fill its rule cache with \"trustabl rules pull\" to list each agent."
 	noteNoAnalyze = "note: --no-analyze was set, so " + noteTail
 	noteMissing   = "note: " + noteTail
+
+	noteNoRuleCache = "note: the Analyzer has no rule cache; run \"trustabl rules pull\" once, then scan again."
+	noteWrongBinary = "note: the trustabl program on PATH is not the open-source Analyzer, so these repos are listed as candidates."
+	noteNoRemote    = "note: a repo with no usable origin remote gives no rows; add an origin remote to list its agents."
 )
 
 func newCodeCommand(now func() time.Time) *cobra.Command {
@@ -91,15 +95,46 @@ func runCode(cmd *cobra.Command, now func() time.Time) error {
 		return err
 	}
 
-	for _, r := range res.Repos {
-		if r.Candidate != nil && (r.Analyzer == code.AnalyzerUnavailable || r.Analyzer == code.AnalyzerSkipped) {
-			note := noteMissing
-			if noAnalyze {
-				note = noteNoAnalyze
-			}
-			fmt.Fprintln(cmd.ErrOrStderr(), note)
-			break
-		}
+	for _, note := range stderrNotes(res, noAnalyze) {
+		fmt.Fprintln(cmd.ErrOrStderr(), note)
 	}
 	return nil
+}
+
+// stderrNotes picks the notes printed after the report, each at most once.
+func stderrNotes(res *code.Result, noAnalyze bool) []string {
+	var missing, noCache, wrongBinary, noRemote bool
+	for _, r := range res.Repos {
+		if r.Candidate != nil && (r.Analyzer == code.AnalyzerUnavailable || r.Analyzer == code.AnalyzerSkipped) {
+			missing = true
+		}
+		for _, g := range r.Gaps {
+			switch g {
+			case code.GapAnalyzerRulesNotCached:
+				noCache = true
+			case code.GapAnalyzerWrongBinary:
+				wrongBinary = true
+			case code.GapRepoNoRemote:
+				noRemote = true
+			}
+		}
+	}
+	var notes []string
+	if missing {
+		if noAnalyze {
+			notes = append(notes, noteNoAnalyze)
+		} else {
+			notes = append(notes, noteMissing)
+		}
+	}
+	if noCache {
+		notes = append(notes, noteNoRuleCache)
+	}
+	if wrongBinary {
+		notes = append(notes, noteWrongBinary)
+	}
+	if noRemote {
+		notes = append(notes, noteNoRemote)
+	}
+	return notes
 }

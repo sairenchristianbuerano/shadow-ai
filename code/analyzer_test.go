@@ -102,7 +102,7 @@ func TestAnalyzerScan_Exits(t *testing.T) {
 		{"exit0", map[string]string{"CODE_FAKE_STDOUT_FILE": fx}, "", true},
 		{"exit1", map[string]string{"CODE_FAKE_STDOUT_FILE": fx, "CODE_FAKE_EXIT": "1"}, "", true},
 		{"rules not cached", map[string]string{"CODE_FAKE_EXIT": "2", "CODE_FAKE_STDERR": "No usable rules found: none cached locally and none could be fetched."}, GapAnalyzerRulesNotCached, false},
-		{"wrong binary", map[string]string{"CODE_FAKE_EXIT": "2", "CODE_FAKE_STDERR": "the Trustabl commercial scanner requires a valid license to run `scan`"}, GapAnalyzerWrongBinary, false},
+		{"wrong binary", map[string]string{"CODE_FAKE_EXIT": "2", "CODE_FAKE_STDERR": "this program requires a valid license to run `scan`"}, GapAnalyzerWrongBinary, false},
 		{"exit2 other", map[string]string{"CODE_FAKE_EXIT": "2", "CODE_FAKE_STDERR": "boom"}, GapAnalyzerFailed, false},
 		{"exit3", map[string]string{"CODE_FAKE_EXIT": "3"}, GapAnalyzerFailed, false},
 		{"not json", map[string]string{"CODE_FAKE_STDOUT_FILE": bad}, GapAnalyzerBadOutput, false},
@@ -163,5 +163,47 @@ func TestVersionAtLeast(t *testing.T) {
 		if got := versionAtLeast(c.v, "0.1.13"); got != c.want {
 			t.Errorf("versionAtLeast(%q) = %v, want %v", c.v, got, c.want)
 		}
+	}
+}
+
+func TestLocateAnalyzer_RelativePathRunsTheSameProgram(t *testing.T) {
+	logf := filepath.Join(t.TempDir(), "calls.log")
+	fx, _ := fixture(t)
+	exe := fakeAnalyzer(t, map[string]string{"CODE_FAKE_LOG": logf, "CODE_FAKE_STDOUT_FILE": fx})
+	raw, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cwd := t.TempDir()
+	name := "trustabl" + filepath.Ext(exe)
+	if err := os.WriteFile(filepath.Join(cwd, name), raw, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A decoy with the same relative name inside the scanned repo.
+	repo := t.TempDir()
+	decoy := filepath.Join(repo, name)
+	if err := os.WriteFile(decoy, []byte("not a program"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(cwd)
+	a, gap := locateAnalyzer(context.Background(), "."+string(filepath.Separator)+name, time.Minute)
+	if gap != "" {
+		t.Fatal(gap)
+	}
+	if !filepath.IsAbs(a.path) {
+		t.Fatalf("path %q is not absolute", a.path)
+	}
+	if _, gap := a.scan(context.Background(), repo); gap != "" {
+		t.Fatalf("scan gap %q: the decoy ran, or the relative path broke", gap)
+	}
+	log, err := os.ReadFile(logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(log), "scan|--format|json|--no-rules-update|"+repo) {
+		t.Fatalf("the fake did not run the scan:\n%s", log)
+	}
+	if b, _ := os.ReadFile(decoy); string(b) != "not a program" {
+		t.Fatal("decoy changed")
 	}
 }
