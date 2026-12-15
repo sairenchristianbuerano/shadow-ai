@@ -28,7 +28,7 @@ func endpointScanInfo() connector.Info {
 	return connector.Info{
 		ID:       "endpoint",
 		Name:     "This machine",
-		Roles:    []connector.Role{connector.RoleFound, connector.RoleControl},
+		Roles:    []connector.Role{connector.RoleFound, connector.RoleIdentity, connector.RoleAccess, connector.RoleControl},
 		Category: connector.CategoryEndpoint,
 		Free:     true,
 		Mode:     connector.ModeSnapshot,

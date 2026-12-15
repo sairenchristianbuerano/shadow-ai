@@ -57,7 +57,7 @@ func TestSources_ListsEveryCatalogEntry(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"Zeta Cloud", "live 2026-12-20, developer", "Code scan", "This machine",
-		"found, identity, access, risk", "found, control",
+		"found, identity, access, risk", "found, identity, access, control",
 		"\nSetup pages: https://github.com/trustabl/shadow-ai/tree/main/docs/connectors\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q", want)
