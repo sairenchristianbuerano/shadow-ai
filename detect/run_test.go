@@ -90,11 +90,16 @@ func TestRunProgram_TimesOut(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	if _, err := runProgram(ctx, "helper"); err == nil {
-		t.Fatal("no error")
+	_, err := runProgram(ctx, "helper")
+	if err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Fatalf("err = %v, want a timeout", err)
 	}
-	if time.Since(start) > 5*time.Second {
-		t.Error("took too long")
+	// The helper sleeps 30s, so returning well before that shows that
+	// runProgram stopped it at the timeout. The margin is for a slow start:
+	// the helper is a fresh copy of the test binary, and a loaded machine or
+	// an antivirus scan can hold it for seconds before it runs.
+	if d := time.Since(start); d > 20*time.Second {
+		t.Errorf("took %s, so runProgram waited for the helper", d)
 	}
 }
 
