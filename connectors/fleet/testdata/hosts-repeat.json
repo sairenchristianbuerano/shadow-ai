@@ -1,0 +1,41 @@
+{
+  "token": "fleet-test-token",
+  "exchanges": [
+    {
+      "method": "GET",
+      "path": "/api/v1/fleet/hosts",
+      "status": 200,
+      "body": {
+        "hosts": [
+          {
+            "id": 106,
+            "hostname": "mac-0400",
+            "display_name": "mac-0400",
+            "computer_name": "mac-0400",
+            "uuid": "",
+            "hardware_serial": "",
+            "platform": "darwin",
+            "os_version": "macOS 15.2.0",
+            "status": "online",
+            "team_id": null,
+            "seen_time": "2026-01-15T08:00:00Z",
+            "software_updated_at": "2026-01-15T07:00:00Z",
+            "software": [
+              {
+                "id": 30,
+                "name": "Cursor",
+                "version": "0.45.0",
+                "source": "apps",
+                "generated_cpe": "",
+                "vulnerabilities": [],
+                "installed_paths": [
+                  "/Applications/Cursor.app"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

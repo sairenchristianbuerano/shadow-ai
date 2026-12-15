@@ -1,0 +1,613 @@
+{
+  "connector": "google-workspace",
+  "now": "2026-01-15T09:30:00Z",
+  "settings": {
+    "admin_email": "admin@corp.test"
+  },
+  "credential_form": "service_account_key",
+  "endpoints": [
+    "google-oauth",
+    "google-admin"
+  ],
+  "recording": {
+    "exchanges": [
+      {
+        "method": "POST",
+        "path": "/token",
+        "status": 200,
+        "body": {
+          "access_token": "fake-token-1",
+          "expires_in": 3599,
+          "scope": "https://www.googleapis.com/auth/admin.directory.user.readonly https://www.googleapis.com/auth/admin.directory.user.security",
+          "token_type": "Bearer"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/directory/v1/users",
+        "query": "customer=my_customer\u0026maxResults=500\u0026orderBy=email\u0026projection=basic",
+        "status": 200,
+        "body": {
+          "kind": "admin#directory#users",
+          "users": [
+            {
+              "id": "100001",
+              "primaryEmail": "dana@corp.test",
+              "suspended": false
+            },
+            {
+              "id": "100002",
+              "primaryEmail": "sam@corp.test",
+              "suspended": false
+            },
+            {
+              "id": "100003",
+              "primaryEmail": "gone@corp.test",
+              "suspended": true
+            }
+          ]
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/directory/v1/users/100001/tokens",
+        "status": 200,
+        "body": {
+          "items": [
+            {
+              "anonymous": false,
+              "clientId": "123456789012-chatgptdemo0abcdef.apps.googleusercontent.com",
+              "displayText": "ChatGPT",
+              "kind": "admin#directory#token",
+              "nativeApp": false,
+              "scopes": [
+                "https://www.googleapis.com/auth/drive.readonly",
+                "openid",
+                "https://www.googleapis.com/auth/userinfo.email"
+              ]
+            },
+            {
+              "clientId": "555555555555-zoomdemo.apps.googleusercontent.com",
+              "displayText": "Zoom",
+              "kind": "admin#directory#token",
+              "nativeApp": false,
+              "scopes": [
+                "https://www.googleapis.com/auth/calendar.readonly"
+              ]
+            }
+          ],
+          "kind": "admin#directory#tokenList"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/directory/v1/users/100002/tokens",
+        "status": 200,
+        "body": {
+          "items": [],
+          "kind": "admin#directory#tokenList"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/token",
+        "status": 200,
+        "body": {
+          "access_token": "fake-token-2",
+          "expires_in": 3599,
+          "scope": "https://www.googleapis.com/auth/admin.reports.audit.readonly",
+          "token_type": "Bearer"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/reports/v1/activity/users/all/applications/token",
+        "query": "endTime=2025-07-26T09%3A30%3A00Z\u0026eventName=authorize\u0026maxResults=1000\u0026startTime=2025-07-19T09%3A30%3A00Z",
+        "status": 200,
+        "body": {
+          "items": [],
+          "kind": "reports#activities"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/reports/v1/activity/users/all/applications/token",
+        "query": "endTime=2025-08-02T09%3A30%3A00Z\u0026eventName=authorize\u0026maxResults=1000\u0026startTime=2025-07-26T09%3A30%3A00Z",
+        "status": 200,
+        "body": {
+          "items": [],
+          "kind": "reports#activities"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/reports/v1/activity/users/all/applications/token",
+        "query": "endTime=2025-08-09T09%3A30%3A00Z\u0026eventName=authorize\u0026maxResults=1000\u0026startTime=2025-08-02T09%3A30%3A00Z",
+        "status": 200,
+        "body": {
+          "items": [],
+          "kind": "reports#activities"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/reports/v1/activity/users/all/applications/token",
+        "query": "endTime=2025-08-16T09%3A30%3A00Z\u0026eventName=authorize\u0026maxResults=1000\u0026startTime=2025-08-09T09%3A30%3A00Z",
+        "status": 200,
+        "body": {
+          "items": [],
+          "kind": "reports#activities"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/reports/v1/activity/users/all/applications/token",
+        "query": "endTime=2025-08-23T09%3A30%3A00Z\u0026eventName=authorize\u0026maxResults=1000\u0026startTime=2025-08-16T09%3A30%3A00Z",
+        "status": 200,
+        "body": {
+          "items": [],
+          "kind": "reports#activities"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/reports/v1/activity/users/all/applications/token",
+        "query": "endTime=2025-08-30T09%3A30%3A00Z\u0026eventName=authorize\u0026maxResults=1000\u0026startTime=2025-08-23T09%3A30%3A00Z",
+        "status": 200,
+        "body": {
+          "items": [],
+          "kind": "reports#activities"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/reports/v1/activity/users/all/applications/token",
+        "query": "endTime=2025-09-06T09%3A30%3A00Z\u0026eventName=authorize\u0026maxResults=1000\u0026startTime=2025-08-30T09%3A30%3A00Z",
+        "status": 200,
+        "body": {
+          "items": [],
+          "kind": "reports#activities"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/reports/v1/activity/users/all/applications/token",
+        "query": "endTime=2025-09-13T09%3A30%3A00Z\u0026eventName=authorize\u0026maxResults=1000\u0026startTime=2025-09-06T09%3A30%3A00Z",
+        "status": 200,
+        "body": {
+          "items": [],
+          "kind": "reports#activities"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/reports/v1/activity/users/all/applications/token",
+        "query": "endTime=2025-09-20T09%3A30%3A00Z\u0026eventName=authorize\u0026maxResults=1000\u0026startTime=2025-09-13T09%3A30%3A00Z",
+        "status": 200,
+        "body": {
+          "items": [],
+          "kind": "reports#activities"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/reports/v1/activity/users/all/applications/token",
+        "query": "endTime=2025-09-27T09%3A30%3A00Z\u0026eventName=authorize\u0026maxResults=1000\u0026startTime=2025-09-20T09%3A30%3A00Z",
+        "status": 200,
+        "body": {
+          "items": [],
+          "kind": "reports#activities"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/reports/v1/activity/users/all/applications/token",
+        "query": "endTime=2025-10-04T09%3A30%3A00Z\u0026eventName=authorize\u0026maxResults=1000\u0026startTime=2025-09-27T09%3A30%3A00Z",
+        "status": 200,
+        "body": {
+          "items": [],
+          "kind": "reports#activities"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/reports/v1/activity/users/all/applications/token",
+        "query": "endTime=2025-10-11T09%3A30%3A00Z\u0026eventName=authorize\u0026maxResults=1000\u0026startTime=2025-10-04T09%3A30%3A00Z",
+        "status": 200,
+        "body": {
+          "items": [],
+          "kind": "reports#activities"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/reports/v1/activity/users/all/applications/token",
+        "query": "endTime=2025-10-18T09%3A30%3A00Z\u0026eventName=authorize\u0026maxResults=1000\u0026startTime=2025-10-11T09%3A30%3A00Z",
+        "status": 200,
+        "body": {
+          "items": [],
+          "kind": "reports#activities"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/reports/v1/activity/users/all/applications/token",
+        "query": "endTime=2025-10-25T09%3A30%3A00Z\u0026eventName=authorize\u0026maxResults=1000\u0026startTime=2025-10-18T09%3A30%3A00Z",
+        "status": 200,
+        "body": {
+          "items": [],
+          "kind": "reports#activities"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/reports/v1/activity/users/all/applications/token",
+        "query": "endTime=2025-11-01T09%3A30%3A00Z\u0026eventName=authorize\u0026maxResults=1000\u0026startTime=2025-10-25T09%3A30%3A00Z",
+        "status": 200,
+        "body": {
+          "items": [],
+          "kind": "reports#activities"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/reports/v1/activity/users/all/applications/token",
+        "query": "endTime=2025-11-08T09%3A30%3A00Z\u0026eventName=authorize\u0026maxResults=1000\u0026startTime=2025-11-01T09%3A30%3A00Z",
+        "status": 200,
+        "body": {
+          "items": [],
+          "kind": "reports#activities"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/reports/v1/activity/users/all/applications/token",
+        "query": "endTime=2025-11-15T09%3A30%3A00Z\u0026eventName=authorize\u0026maxResults=1000\u0026startTime=2025-11-08T09%3A30%3A00Z",
+        "status": 200,
+        "body": {
+          "items": [],
+          "kind": "reports#activities"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/reports/v1/activity/users/all/applications/token",
+        "query": "endTime=2025-11-22T09%3A30%3A00Z\u0026eventName=authorize\u0026maxResults=1000\u0026startTime=2025-11-15T09%3A30%3A00Z",
+        "status": 200,
+        "body": {
+          "items": [],
+          "kind": "reports#activities"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/reports/v1/activity/users/all/applications/token",
+        "query": "endTime=2025-11-29T09%3A30%3A00Z\u0026eventName=authorize\u0026maxResults=1000\u0026startTime=2025-11-22T09%3A30%3A00Z",
+        "status": 200,
+        "body": {
+          "items": [],
+          "kind": "reports#activities"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/reports/v1/activity/users/all/applications/token",
+        "query": "endTime=2025-12-06T09%3A30%3A00Z\u0026eventName=authorize\u0026maxResults=1000\u0026startTime=2025-11-29T09%3A30%3A00Z",
+        "status": 200,
+        "body": {
+          "items": [],
+          "kind": "reports#activities"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/reports/v1/activity/users/all/applications/token",
+        "query": "endTime=2025-12-13T09%3A30%3A00Z\u0026eventName=authorize\u0026maxResults=1000\u0026startTime=2025-12-06T09%3A30%3A00Z",
+        "status": 200,
+        "body": {
+          "items": [],
+          "kind": "reports#activities"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/reports/v1/activity/users/all/applications/token",
+        "query": "endTime=2025-12-20T09%3A30%3A00Z\u0026eventName=authorize\u0026maxResults=1000\u0026startTime=2025-12-13T09%3A30%3A00Z",
+        "status": 200,
+        "body": {
+          "items": [],
+          "kind": "reports#activities"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/reports/v1/activity/users/all/applications/token",
+        "query": "endTime=2025-12-27T09%3A30%3A00Z\u0026eventName=authorize\u0026maxResults=1000\u0026startTime=2025-12-20T09%3A30%3A00Z",
+        "status": 200,
+        "body": {
+          "items": [],
+          "kind": "reports#activities"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/reports/v1/activity/users/all/applications/token",
+        "query": "endTime=2026-01-03T09%3A30%3A00Z\u0026eventName=authorize\u0026maxResults=1000\u0026startTime=2025-12-27T09%3A30%3A00Z",
+        "status": 200,
+        "body": {
+          "items": [],
+          "kind": "reports#activities"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/reports/v1/activity/users/all/applications/token",
+        "query": "endTime=2026-01-10T09%3A30%3A00Z\u0026eventName=authorize\u0026maxResults=1000\u0026startTime=2026-01-03T09%3A30%3A00Z",
+        "status": 200,
+        "body": {
+          "items": [],
+          "kind": "reports#activities"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/admin/reports/v1/activity/users/all/applications/token",
+        "query": "endTime=2026-01-15T09%3A30%3A00Z\u0026eventName=authorize\u0026maxResults=1000\u0026startTime=2026-01-10T09%3A30%3A00Z",
+        "status": 200,
+        "body": {
+          "items": [
+            {
+              "actor": {
+                "email": "sam@corp.test",
+                "profileId": "100002"
+              },
+              "events": [
+                {
+                  "name": "authorize",
+                  "parameters": [
+                    {
+                      "name": "client_id",
+                      "value": "210987654321-grokdemo0fedcba987.apps.googleusercontent.com"
+                    },
+                    {
+                      "name": "app_name",
+                      "value": "Grok"
+                    },
+                    {
+                      "name": "client_type",
+                      "value": "WEB"
+                    },
+                    {
+                      "multiValue": [
+                        "https://www.googleapis.com/auth/gmail.readonly",
+                        "https://www.googleapis.com/auth/calendar.readonly"
+                      ],
+                      "name": "scope"
+                    }
+                  ],
+                  "type": "auth"
+                }
+              ],
+              "id": {
+                "applicationName": "token",
+                "time": "2026-01-14T07:30:00.000Z",
+                "uniqueQualifier": "1"
+              },
+              "kind": "admin#reports#activity"
+            },
+            {
+              "actor": {
+                "email": "dana@corp.test",
+                "profileId": "100001"
+              },
+              "events": [
+                {
+                  "name": "authorize",
+                  "parameters": [
+                    {
+                      "name": "client_id",
+                      "value": "555555555555-zoomdemo.apps.googleusercontent.com"
+                    },
+                    {
+                      "name": "app_name",
+                      "value": "Zoom"
+                    },
+                    {
+                      "multiValue": [
+                        "https://www.googleapis.com/auth/calendar.readonly"
+                      ],
+                      "name": "scope"
+                    }
+                  ],
+                  "type": "auth"
+                }
+              ],
+              "id": {
+                "applicationName": "token",
+                "time": "2026-01-14T03:30:00.000Z",
+                "uniqueQualifier": "2"
+              },
+              "kind": "admin#reports#activity"
+            }
+          ],
+          "kind": "reports#activities"
+        }
+      }
+    ]
+  },
+  "want": {
+    "observations": [
+      {
+        "schema_version": "",
+        "kind": "agent",
+        "collector": "",
+        "source": "saas:google-workspace",
+        "observed_at": "2026-01-15T09:30:00Z",
+        "layer": 4,
+        "agent_type": "personal_agent",
+        "name": "ChatGPT",
+        "fingerprint": "oauth:123456789012-chatgptdemo0abcdef.apps.googleusercontent.com:dana@corp.test",
+        "confidence": 85,
+        "evidence": {
+          "client_id": "123456789012-chatgptdemo0abcdef.apps.googleusercontent.com",
+          "kind": "oauth_grant",
+          "provider": "google-workspace",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.readonly",
+            "https://www.googleapis.com/auth/userinfo.email",
+            "openid"
+          ]
+        },
+        "person": "dana@corp.test",
+        "role": "found",
+        "keys": [
+          "oauth-client:google-workspace:123456789012-chatgptdemo0abcdef.apps.googleusercontent.com",
+          "oauth:123456789012-chatgptdemo0abcdef.apps.googleusercontent.com:dana@corp.test"
+        ]
+      },
+      {
+        "schema_version": "",
+        "kind": "grant",
+        "collector": "",
+        "source": "saas:google-workspace",
+        "observed_at": "2026-01-15T09:30:00Z",
+        "confidence": 85,
+        "evidence": {
+          "client_id": "123456789012-chatgptdemo0abcdef.apps.googleusercontent.com",
+          "kind": "oauth_grant",
+          "provider": "google-workspace",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.readonly",
+            "https://www.googleapis.com/auth/userinfo.email",
+            "openid"
+          ]
+        },
+        "role": "access",
+        "keys": [
+          "oauth-client:google-workspace:123456789012-chatgptdemo0abcdef.apps.googleusercontent.com",
+          "oauth:123456789012-chatgptdemo0abcdef.apps.googleusercontent.com:dana@corp.test"
+        ],
+        "attributes": {
+          "app": "ChatGPT",
+          "client_id": "123456789012-chatgptdemo0abcdef.apps.googleusercontent.com",
+          "person": "dana@corp.test",
+          "provider": "google-workspace",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.readonly",
+            "https://www.googleapis.com/auth/userinfo.email",
+            "openid"
+          ]
+        }
+      },
+      {
+        "schema_version": "",
+        "kind": "principal",
+        "collector": "",
+        "source": "saas:google-workspace",
+        "observed_at": "2026-01-15T09:30:00Z",
+        "confidence": 90,
+        "evidence": {
+          "endpoint": "/admin/directory/v1/users/{userKey}/tokens",
+          "kind": "api_record",
+          "provider": "google-workspace"
+        },
+        "role": "identity",
+        "keys": [
+          "email:dana@corp.test"
+        ],
+        "attributes": {
+          "address": "dana@corp.test",
+          "principal_type": "person",
+          "provider": "google-workspace"
+        }
+      },
+      {
+        "schema_version": "",
+        "kind": "agent",
+        "collector": "",
+        "source": "saas:google-workspace",
+        "observed_at": "2026-01-14T07:30:00Z",
+        "layer": 4,
+        "agent_type": "personal_agent",
+        "name": "Grok",
+        "fingerprint": "oauth:210987654321-grokdemo0fedcba987.apps.googleusercontent.com:sam@corp.test",
+        "confidence": 85,
+        "evidence": {
+          "client_id": "210987654321-grokdemo0fedcba987.apps.googleusercontent.com",
+          "granted_at": "2026-01-14T07:30:00Z",
+          "kind": "oauth_grant",
+          "provider": "google-workspace",
+          "scopes": [
+            "https://www.googleapis.com/auth/calendar.readonly",
+            "https://www.googleapis.com/auth/gmail.readonly"
+          ]
+        },
+        "person": "sam@corp.test",
+        "role": "found",
+        "keys": [
+          "oauth-client:google-workspace:210987654321-grokdemo0fedcba987.apps.googleusercontent.com",
+          "oauth:210987654321-grokdemo0fedcba987.apps.googleusercontent.com:sam@corp.test"
+        ]
+      },
+      {
+        "schema_version": "",
+        "kind": "grant",
+        "collector": "",
+        "source": "saas:google-workspace",
+        "observed_at": "2026-01-14T07:30:00Z",
+        "confidence": 85,
+        "evidence": {
+          "client_id": "210987654321-grokdemo0fedcba987.apps.googleusercontent.com",
+          "granted_at": "2026-01-14T07:30:00Z",
+          "kind": "oauth_grant",
+          "provider": "google-workspace",
+          "scopes": [
+            "https://www.googleapis.com/auth/calendar.readonly",
+            "https://www.googleapis.com/auth/gmail.readonly"
+          ]
+        },
+        "role": "access",
+        "keys": [
+          "oauth-client:google-workspace:210987654321-grokdemo0fedcba987.apps.googleusercontent.com",
+          "oauth:210987654321-grokdemo0fedcba987.apps.googleusercontent.com:sam@corp.test"
+        ],
+        "attributes": {
+          "app": "Grok",
+          "client_id": "210987654321-grokdemo0fedcba987.apps.googleusercontent.com",
+          "granted_at": "2026-01-14T07:30:00Z",
+          "person": "sam@corp.test",
+          "provider": "google-workspace",
+          "scopes": [
+            "https://www.googleapis.com/auth/calendar.readonly",
+            "https://www.googleapis.com/auth/gmail.readonly"
+          ]
+        }
+      },
+      {
+        "schema_version": "",
+        "kind": "principal",
+        "collector": "",
+        "source": "saas:google-workspace",
+        "observed_at": "2026-01-14T07:30:00Z",
+        "confidence": 90,
+        "evidence": {
+          "at": "2026-01-14T07:30:00Z",
+          "event": "authorize",
+          "kind": "log_event",
+          "provider": "google-workspace"
+        },
+        "role": "identity",
+        "keys": [
+          "email:sam@corp.test"
+        ],
+        "attributes": {
+          "address": "sam@corp.test",
+          "principal_type": "person",
+          "provider": "google-workspace"
+        }
+      }
+    ],
+    "gaps": null,
+    "unattributed": 0
+  }
+}

@@ -1,0 +1,182 @@
+{
+  "token": "fleet-test-token",
+  "exchanges": [
+    {
+      "method": "GET",
+      "path": "/api/v1/fleet/hosts",
+      "query": "disable_issues=true&order_direction=asc&order_key=id&page=0&per_page=25&populate_software=without_vulnerability_details",
+      "status": 200,
+      "body": {
+        "hosts": [
+          {
+            "id": 101,
+            "hostname": "mac-0142",
+            "display_name": "mac-0142",
+            "computer_name": "mac-0142",
+            "uuid": "11111111-2222-4333-8444-555555555555",
+            "hardware_serial": "TESTSERIAL0142",
+            "platform": "darwin",
+            "os_version": "macOS 15.2.0",
+            "status": "online",
+            "team_id": null,
+            "seen_time": "2026-01-15T08:00:00Z",
+            "software_updated_at": "2026-01-15T07:00:00Z",
+            "software": [
+              {
+                "id": 1,
+                "name": "Cursor",
+                "version": "0.45.0",
+                "source": "apps",
+                "generated_cpe": "",
+                "vulnerabilities": [],
+                "installed_paths": [
+                  "/Applications/Cursor.app"
+                ]
+              },
+              {
+                "id": 2,
+                "name": "Claude",
+                "version": "0.9.0",
+                "source": "apps",
+                "generated_cpe": "",
+                "vulnerabilities": [],
+                "installed_paths": [
+                  "/Applications/Claude.app"
+                ]
+              },
+              {
+                "id": 3,
+                "name": "Google Chrome",
+                "version": "131.0",
+                "source": "apps",
+                "generated_cpe": "",
+                "vulnerabilities": [],
+                "installed_paths": [
+                  "/Applications/Google Chrome.app"
+                ]
+              },
+              {
+                "id": 4,
+                "name": "@anthropic-ai/claude-code",
+                "version": "2.1.0",
+                "source": "npm_packages",
+                "generated_cpe": "",
+                "vulnerabilities": [],
+                "installed_paths": [
+                  "/Users/dana/.npm-global/lib/node_modules/@anthropic-ai/claude-code"
+                ]
+              },
+              {
+                "id": 5,
+                "name": "codex",
+                "version": "0.40.0",
+                "source": "homebrew_packages",
+                "generated_cpe": "",
+                "vulnerabilities": []
+              },
+              {
+                "id": 6,
+                "name": "anthropic.claude-code",
+                "version": "2.0.1",
+                "source": "vscode_extensions",
+                "generated_cpe": "",
+                "vulnerabilities": [],
+                "extension_for": "vscode"
+              },
+              {
+                "id": 7,
+                "name": "Claude",
+                "version": "1.0.0",
+                "source": "chrome_extensions",
+                "generated_cpe": "",
+                "vulnerabilities": [],
+                "extension_id": "fcoeoabgfenejglbffodgkkbkcdhcgfn",
+                "extension_for": "chrome"
+              }
+            ]
+          },
+          {
+            "id": 102,
+            "hostname": "WIN-0077",
+            "display_name": "WIN-0077",
+            "computer_name": "WIN-0077",
+            "uuid": "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF",
+            "hardware_serial": "To be filled by O.E.M.",
+            "platform": "windows",
+            "os_version": "Windows 11 Enterprise 23H2 10.0.22631.3880",
+            "status": "online",
+            "team_id": null,
+            "seen_time": "2026-01-15T08:00:00Z",
+            "software_updated_at": "2026-01-15T07:00:00Z",
+            "software": [
+              {
+                "id": 8,
+                "name": "Cursor (User)",
+                "version": "0.45.0",
+                "source": "programs",
+                "generated_cpe": "",
+                "vulnerabilities": [],
+                "vendor": "Anysphere",
+                "installed_paths": [
+                  "C:\\Users\\lee\\AppData\\Local\\Programs\\cursor\\"
+                ]
+              },
+              {
+                "id": 9,
+                "name": "aider-chat",
+                "version": "0.70.0",
+                "source": "python_packages",
+                "generated_cpe": "",
+                "vulnerabilities": []
+              }
+            ]
+          },
+          {
+            "id": 103,
+            "hostname": "srv-0012",
+            "display_name": "srv-0012",
+            "computer_name": "srv-0012",
+            "uuid": "4c4c4544-0000-1000-8000-b7c04f4d4c33",
+            "hardware_serial": "",
+            "platform": "ubuntu",
+            "os_version": "Ubuntu 24.04.1 LTS",
+            "status": "online",
+            "team_id": null,
+            "seen_time": "2026-01-15T08:00:00Z",
+            "software_updated_at": "2026-01-15T07:00:00Z",
+            "software": [
+              {
+                "id": 10,
+                "name": "cursor",
+                "version": "0.45.0",
+                "source": "deb_packages",
+                "generated_cpe": "",
+                "vulnerabilities": []
+              },
+              {
+                "id": 11,
+                "name": "github-mcp-server",
+                "version": "",
+                "source": "go_binaries",
+                "generated_cpe": "",
+                "vulnerabilities": [],
+                "installed_paths": [
+                  "/usr/local/bin/github-mcp-server"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/fleet/hosts",
+      "query": "disable_issues=true&order_direction=asc&order_key=id&page=1&per_page=25&populate_software=without_vulnerability_details",
+      "status": 200,
+      "body": {
+        "hosts": []
+      }
+    }
+  ]
+}
