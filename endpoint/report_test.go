@@ -256,6 +256,15 @@ func TestReport_ValidAgainstSchema(t *testing.T) {
 	if !strings.Contains(nc, "jetbrains") || !strings.Contains(nc, "parts.cursor") || !strings.Contains(nc, "flatpak") {
 		t.Errorf("not_covered %s", nc)
 	}
+	// A clean build names no count it never made.
+	if strings.Contains(nc, GapLabel) || strings.Contains(nc, GapInvalid) {
+		t.Errorf("not_covered names an empty count: %s", nc)
+	}
+	for code, n := range out.Summary.Gaps {
+		if n == 0 {
+			t.Errorf("summary holds %s=0", code)
+		}
+	}
 	if out.Report.Observations[0].Kind != schema.KindDevice {
 		t.Errorf("first is %s", out.Report.Observations[0].Kind)
 	}

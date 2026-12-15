@@ -125,7 +125,9 @@ func BuildReport(res *Result, o ReportOptions) (Output, error) {
 	seen := map[string]bool{}
 	for _, c := range b.cands {
 		fitted, removed, ok := fit(c.obs, res.Machine.Name, now)
-		counts[GapLabel] += removed
+		if removed > 0 {
+			counts[GapLabel] += removed
+		}
 		if !ok {
 			counts[GapInvalid]++
 			continue
