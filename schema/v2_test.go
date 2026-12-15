@@ -267,6 +267,70 @@ func TestV2Observation_CheckOrder(t *testing.T) {
 	}
 }
 
+// candidateLeadV2 is a lead that says a repo may hold an agent, with no person.
+func candidateLeadV2() map[string]any {
+	o := goodV2(KindLead)
+	delete(o, "person")
+	o["source"] = "repo:github.com/acme/agents"
+	o["layer"] = 1
+	o["agent_type"] = "code_agent"
+	o["name"] = "github.com/acme/agents"
+	o["fingerprint"] = "repo:github.com/acme/agents:pyproject.toml"
+	o["evidence"] = map[string]any{"kind": "repo_file", "path": "pyproject.toml", "sdk": "openai-agents", "language": "python"}
+	o["keys"] = []any{"repo:github.com/acme/agents"}
+	return o
+}
+
+// In version 2 a lead may go without a person only when it comes from a repo
+// and its keys name a candidate repo. Every other lead still needs one, and
+// version 1 does not change.
+func TestV2_CandidateRepoLeadMayGoWithoutPerson(t *testing.T) {
+	lead := parsedV2(t, candidateLeadV2())
+	assertEqual(t, KindLead, lead.Kind)
+	assertEqual(t, "", lead.Person)
+	assertEqual(t, []string{"repo:github.com/acme/agents"}, lead.Keys)
+
+	withPerson := candidateLeadV2()
+	withPerson["person"] = "dana@corp.test"
+	assertEqual(t, "dana@corp.test", parsedV2(t, withPerson).Person)
+
+	moreKeys := candidateLeadV2()
+	moreKeys["keys"] = []any{"image:sha256:" + strings.Repeat("9f", 32), "repo:github.com/acme/agents"}
+	assertEqual(t, "", parsedV2(t, moreKeys).Person)
+
+	refused := []struct {
+		name   string
+		change func(o map[string]any)
+	}{
+		{"a source that is not a repo", func(o map[string]any) { o["source"] = "device:lp-0142" }},
+		{"no keys", func(o map[string]any) { delete(o, "keys") }},
+		{"no candidate repo key", func(o map[string]any) { o["keys"] = []any{"image:sha256:" + strings.Repeat("9f", 32)} }},
+		{"a repo key with a file, not a candidate", func(o map[string]any) {
+			o["keys"] = []any{"repo:github.com/acme/agents:src/agents/support.py#agt_1a2b3c4d"}
+		}},
+		{"a candidate key among keys that are refused", func(o map[string]any) { o["keys"] = []any{"repo:github.com/acme/agents", "nonsense"} }},
+	}
+	for _, c := range refused {
+		t.Run(c.name, func(t *testing.T) {
+			o := candidateLeadV2()
+			c.change(o)
+			assertRefusedV2(t, o, "person", ReasonLeadPerson)
+		})
+	}
+
+	t.Run("version 1 still needs the person", func(t *testing.T) {
+		v1 := goodObservation()
+		v1["kind"] = KindLead
+		v1["source"] = "repo:github.com/acme/agents"
+		v1["fingerprint"] = "repo:github.com/acme/agents:pyproject.toml"
+		v1["layer"] = 1
+		v1["agent_type"] = "code_agent"
+		delete(v1, "person")
+		_, refused := ParseReport(reportBody(t, v1), testNow)
+		assertEqual(t, []Refusal{{Index: 0, Field: "person", Reason: ReasonLeadPerson}}, refused)
+	})
+}
+
 func TestV2_DraftKindsRefused(t *testing.T) {
 	for _, kind := range []string{"credential_use", "finding"} {
 		o := goodV2(KindDevice)

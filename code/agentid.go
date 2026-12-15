@@ -1,0 +1,63 @@
+package code
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/trustabl/shadow-ai/schema"
+)
+
+// Agent is one agent the Analyzer found, reduced to allow-listed facts.
+// Lists are sorted sets and Path uses forward slashes.
+type Agent struct {
+	ID          string
+	SDK         string
+	Class       string
+	Language    string
+	Path        string
+	Name        string
+	StartLine   int
+	EndLine     int
+	Tools       []string
+	HostedTools []string
+	MCPServers  []string
+	Opaque      bool
+	Privileged  bool
+	Findings    schema.Findings
+	Rules       []string
+	Owner       OwnerClaim
+}
+
+// AgentID returns the Analyzer's agent id: "agt_" plus the first 8 hex digits
+// of the SHA-256 of "sdk|class|path|name", with every backslash in path
+// turned into a slash.
+func AgentID(sdk, class, path, name string) string {
+	path = strings.ReplaceAll(path, `\`, "/")
+	sum := sha256.Sum256([]byte(sdk + "|" + class + "|" + path + "|" + name))
+	return "agt_" + hex.EncodeToString(sum[:])[:8]
+}
+
+// assignIDs sorts agents in place (stable) by path, start line and id, then
+// gives the second agent with an id the suffix -2, the third -3, and so on.
+func assignIDs(agents []Agent) {
+	sort.SliceStable(agents, func(i, j int) bool {
+		a, b := agents[i], agents[j]
+		if a.Path != b.Path {
+			return a.Path < b.Path
+		}
+		if a.StartLine != b.StartLine {
+			return a.StartLine < b.StartLine
+		}
+		return a.ID < b.ID
+	})
+	seen := map[string]int{}
+	for i := range agents {
+		seen[agents[i].ID]++
+		if n := seen[agents[i].ID]; n > 1 {
+			agents[i].ID += "-" + strconv.Itoa(n)
+		}
+	}
+}
