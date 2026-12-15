@@ -1,0 +1,722 @@
+{
+ "data": [
+  {
+   "active": true,
+   "activeVersion": {
+    "authors": "Sample Owner",
+    "autosaved": false,
+    "connections": {
+     "Anthropic Chat Model": {
+      "ai_languageModel": [
+       [
+        {
+         "index": 0,
+         "node": "Supervisor",
+         "type": "ai_languageModel"
+        }
+       ]
+      ]
+     },
+     "Currency rates": {
+      "ai_tool": [
+       [
+        {
+         "index": 0,
+         "node": "Policy checker",
+         "type": "ai_tool"
+        }
+       ]
+      ]
+     },
+     "OpenAI Chat Model": {
+      "ai_languageModel": [
+       [
+        {
+         "index": 0,
+         "node": "Policy checker",
+         "type": "ai_languageModel"
+        }
+       ]
+      ]
+     },
+     "Policy checker": {
+      "ai_tool": [
+       [
+        {
+         "index": 0,
+         "node": "Supervisor",
+         "type": "ai_tool"
+        }
+       ]
+      ]
+     },
+     "Webhook": {
+      "main": [
+       [
+        {
+         "index": 0,
+         "node": "Supervisor",
+         "type": "main"
+        }
+       ]
+      ]
+     }
+    },
+    "createdAt": "2026-11-07T17:49:00.307Z",
+    "description": null,
+    "name": null,
+    "nodeGroups": [],
+    "nodes": [
+     {
+      "id": "c4848d04-a59a-4097-8640-88ca9ec523c4",
+      "name": "Webhook",
+      "parameters": {
+       "options": {},
+       "path": "expense"
+      },
+      "position": [
+       0,
+       0
+      ],
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "5472766c-796e-4a84-98ea-f0f418aaa8b2"
+     },
+     {
+      "id": "0685113c-eea4-4222-ba09-7f8c5632dab1",
+      "name": "Supervisor",
+      "parameters": {
+       "options": {},
+       "promptType": "define",
+       "text": "={{ $json.body }}"
+      },
+      "position": [
+       200,
+       0
+      ],
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2
+     },
+     {
+      "credentials": {
+       "anthropicApi": {
+        "id": "KrgQt2GfzjdulDuF",
+        "name": "Anthropic account"
+       }
+      },
+      "id": "3ad07835-44c6-4d69-a2f6-1eaf03de9ada",
+      "name": "Anthropic Chat Model",
+      "parameters": {
+       "options": {}
+      },
+      "position": [
+       100,
+       200
+      ],
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.3
+     },
+     {
+      "id": "a8862c14-7156-424a-9257-fef39c57c65a",
+      "name": "Policy checker",
+      "parameters": {
+       "options": {},
+       "text": "={{ $fromAI('expense') }}",
+       "toolDescription": "Checks an expense against the policy"
+      },
+      "position": [
+       300,
+       200
+      ],
+      "type": "@n8n/n8n-nodes-langchain.agentTool",
+      "typeVersion": 2.2
+     },
+     {
+      "credentials": {
+       "openAiApi": {
+        "id": "yi6HjyRUmiia5HzD",
+        "name": "OpenAI account"
+       }
+      },
+      "id": "3bf463d4-33d6-46f1-9c1f-4535b36144ed",
+      "name": "OpenAI Chat Model",
+      "parameters": {
+       "model": {
+        "__rl": true,
+        "mode": "list",
+        "value": "gpt-4.1-mini"
+       },
+       "options": {}
+      },
+      "position": [
+       300,
+       400
+      ],
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2
+     },
+     {
+      "id": "673b68e4-3bb4-4729-be04-b97425dca2d0",
+      "name": "Old reviewer",
+      "parameters": {
+       "options": {}
+      },
+      "position": [
+       500,
+       0
+      ],
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2
+     },
+     {
+      "id": "cbdfeaec-4529-4a7f-91b2-6e0ffa55cc9c",
+      "name": "Currency rates",
+      "parameters": {
+       "toolDescription": "Gets exchange rates",
+       "url": "https://api.frankfurter.app/latest"
+      },
+      "position": [
+       400,
+       400
+      ],
+      "type": "@n8n/n8n-nodes-langchain.toolHttpRequest",
+      "typeVersion": 1.1
+     }
+    ],
+    "updatedAt": "2026-11-07T17:49:00.307Z",
+    "versionId": "d690aa86-044f-4752-8b3f-cb250ae22ca2",
+    "workflowId": "5za0ObaPnrWxIK3r"
+   },
+   "activeVersionId": "d690aa86-044f-4752-8b3f-cb250ae22ca2",
+   "connections": {
+    "Anthropic Chat Model": {
+     "ai_languageModel": [
+      [
+       {
+        "index": 0,
+        "node": "Supervisor",
+        "type": "ai_languageModel"
+       }
+      ]
+     ]
+    },
+    "Currency rates": {
+     "ai_tool": [
+      [
+       {
+        "index": 0,
+        "node": "Policy checker",
+        "type": "ai_tool"
+       }
+      ]
+     ]
+    },
+    "OpenAI Chat Model": {
+     "ai_languageModel": [
+      [
+       {
+        "index": 0,
+        "node": "Policy checker",
+        "type": "ai_languageModel"
+       }
+      ]
+     ]
+    },
+    "Policy checker": {
+     "ai_tool": [
+      [
+       {
+        "index": 0,
+        "node": "Supervisor",
+        "type": "ai_tool"
+       }
+      ]
+     ]
+    },
+    "Webhook": {
+     "main": [
+      [
+       {
+        "index": 0,
+        "node": "Supervisor",
+        "type": "main"
+       }
+      ]
+     ]
+    }
+   },
+   "createdAt": "2026-11-07T17:47:49.152Z",
+   "id": "5za0ObaPnrWxIK3r",
+   "isArchived": false,
+   "meta": null,
+   "name": "Expense triage",
+   "nodeGroups": [],
+   "nodes": [
+    {
+     "id": "c4848d04-a59a-4097-8640-88ca9ec523c4",
+     "name": "Webhook",
+     "parameters": {
+      "options": {},
+      "path": "expense"
+     },
+     "position": [
+      0,
+      0
+     ],
+     "type": "n8n-nodes-base.webhook",
+     "typeVersion": 2,
+     "webhookId": "5472766c-796e-4a84-98ea-f0f418aaa8b2"
+    },
+    {
+     "id": "0685113c-eea4-4222-ba09-7f8c5632dab1",
+     "name": "Supervisor",
+     "parameters": {
+      "options": {},
+      "promptType": "define",
+      "text": "={{ $json.body }}"
+     },
+     "position": [
+      200,
+      0
+     ],
+     "type": "@n8n/n8n-nodes-langchain.agent",
+     "typeVersion": 2.2
+    },
+    {
+     "credentials": {
+      "anthropicApi": {
+       "id": "KrgQt2GfzjdulDuF",
+       "name": "Anthropic account"
+      }
+     },
+     "id": "3ad07835-44c6-4d69-a2f6-1eaf03de9ada",
+     "name": "Anthropic Chat Model",
+     "parameters": {
+      "options": {}
+     },
+     "position": [
+      100,
+      200
+     ],
+     "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+     "typeVersion": 1.3
+    },
+    {
+     "id": "a8862c14-7156-424a-9257-fef39c57c65a",
+     "name": "Policy checker",
+     "parameters": {
+      "options": {},
+      "text": "={{ $fromAI('expense') }}",
+      "toolDescription": "Checks an expense against the policy"
+     },
+     "position": [
+      300,
+      200
+     ],
+     "type": "@n8n/n8n-nodes-langchain.agentTool",
+     "typeVersion": 2.2
+    },
+    {
+     "credentials": {
+      "openAiApi": {
+       "id": "yi6HjyRUmiia5HzD",
+       "name": "OpenAI account"
+      }
+     },
+     "id": "3bf463d4-33d6-46f1-9c1f-4535b36144ed",
+     "name": "OpenAI Chat Model",
+     "parameters": {
+      "model": {
+       "__rl": true,
+       "mode": "list",
+       "value": "gpt-4.1-mini"
+      },
+      "options": {}
+     },
+     "position": [
+      300,
+      400
+     ],
+     "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+     "typeVersion": 1.2
+    },
+    {
+     "id": "673b68e4-3bb4-4729-be04-b97425dca2d0",
+     "name": "Old reviewer",
+     "parameters": {
+      "options": {}
+     },
+     "position": [
+      500,
+      0
+     ],
+     "type": "@n8n/n8n-nodes-langchain.agent",
+     "typeVersion": 2.2
+    },
+    {
+     "id": "cbdfeaec-4529-4a7f-91b2-6e0ffa55cc9c",
+     "name": "Currency rates",
+     "parameters": {
+      "toolDescription": "Gets exchange rates",
+      "url": "https://api.frankfurter.app/latest"
+     },
+     "position": [
+      400,
+      400
+     ],
+     "type": "@n8n/n8n-nodes-langchain.toolHttpRequest",
+     "typeVersion": 1.1
+    }
+   ],
+   "settings": {
+    "executionOrder": "v1"
+   },
+   "shared": [
+    {
+     "createdAt": "2026-11-07T17:47:49.168Z",
+     "projectId": "p4OKqRod9d01Ae1r",
+     "role": "workflow:owner",
+     "updatedAt": "2026-11-07T17:47:49.168Z",
+     "workflowId": "5za0ObaPnrWxIK3r"
+    }
+   ],
+   "staticData": null,
+   "tags": [],
+   "triggerCount": 1,
+   "updatedAt": "2026-11-07T17:49:00.281Z",
+   "versionId": "d690aa86-044f-4752-8b3f-cb250ae22ca2"
+  },
+  {
+   "active": false,
+   "activeVersion": null,
+   "activeVersionId": null,
+   "connections": {
+    "Get weather": {
+     "ai_tool": [
+      [
+       {
+        "index": 0,
+        "node": "AI Agent",
+        "type": "ai_tool"
+       }
+      ]
+     ]
+    },
+    "Issue refund": {
+     "ai_tool": [
+      [
+       {
+        "index": 0,
+        "node": "AI Agent",
+        "type": "ai_tool"
+       }
+      ]
+     ]
+    },
+    "Look up order": {
+     "ai_tool": [
+      [
+       {
+        "index": 0,
+        "node": "AI Agent",
+        "type": "ai_tool"
+       }
+      ]
+     ]
+    },
+    "OpenAI Chat Model": {
+     "ai_languageModel": [
+      [
+       {
+        "index": 0,
+        "node": "AI Agent",
+        "type": "ai_languageModel"
+       }
+      ]
+     ]
+    },
+    "Post to Slack": {
+     "ai_tool": [
+      [
+       {
+        "index": 0,
+        "node": "AI Agent",
+        "type": "ai_tool"
+       }
+      ]
+     ]
+    },
+    "Simple Memory": {
+     "ai_memory": [
+      [
+       {
+        "index": 0,
+        "node": "AI Agent",
+        "type": "ai_memory"
+       }
+      ]
+     ]
+    },
+    "Ticket tools": {
+     "ai_tool": [
+      [
+       {
+        "index": 0,
+        "node": "AI Agent",
+        "type": "ai_tool"
+       }
+      ]
+     ]
+    },
+    "When chat message received": {
+     "main": [
+      [
+       {
+        "index": 0,
+        "node": "AI Agent",
+        "type": "main"
+       }
+      ]
+     ]
+    }
+   },
+   "createdAt": "2026-11-07T17:47:48.869Z",
+   "id": "TYRPlIieB4jyWnOS",
+   "isArchived": false,
+   "meta": null,
+   "name": "Customer support agent",
+   "nodeGroups": [],
+   "nodes": [
+    {
+     "id": "248c682b-2a65-42ae-a794-39061578cadd",
+     "name": "When chat message received",
+     "parameters": {
+      "options": {}
+     },
+     "position": [
+      0,
+      0
+     ],
+     "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+     "typeVersion": 1.1,
+     "webhookId": "600f23e6-3e97-463d-add8-104d9ef8ca23"
+    },
+    {
+     "id": "9f1ee5dc-5f16-4e27-9eb8-d4860d9b4d5d",
+     "name": "AI Agent",
+     "parameters": {
+      "options": {
+       "systemMessage": "You help customers with their orders."
+      }
+     },
+     "position": [
+      200,
+      0
+     ],
+     "type": "@n8n/n8n-nodes-langchain.agent",
+     "typeVersion": 2.2
+    },
+    {
+     "credentials": {
+      "openAiApi": {
+       "id": "yi6HjyRUmiia5HzD",
+       "name": "OpenAI account"
+      }
+     },
+     "id": "cf0e0b8e-79a4-4c95-a4ba-c97fc3cc63eb",
+     "name": "OpenAI Chat Model",
+     "parameters": {
+      "model": {
+       "__rl": true,
+       "mode": "list",
+       "value": "gpt-4.1-mini"
+      },
+      "options": {}
+     },
+     "position": [
+      100,
+      200
+     ],
+     "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+     "typeVersion": 1.2
+    },
+    {
+     "id": "4afedc76-6bac-4a74-adc3-caf5ea3cdb80",
+     "name": "Simple Memory",
+     "parameters": {},
+     "position": [
+      200,
+      200
+     ],
+     "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+     "typeVersion": 1.3
+    },
+    {
+     "id": "92624af2-2411-4922-8a8e-bd571f76f0a2",
+     "name": "Get weather",
+     "parameters": {
+      "toolDescription": "Gets the forecast for a place",
+      "url": "https://api.weather.gov/points/39.7456,-97.0892"
+     },
+     "position": [
+      300,
+      200
+     ],
+     "type": "@n8n/n8n-nodes-langchain.toolHttpRequest",
+     "typeVersion": 1.1
+    },
+    {
+     "id": "54b4534c-0f79-4826-b171-a241050a7344",
+     "name": "Look up order",
+     "parameters": {
+      "options": {},
+      "url": "={{ $fromAI('order_url') }}"
+     },
+     "position": [
+      400,
+      200
+     ],
+     "type": "n8n-nodes-base.httpRequestTool",
+     "typeVersion": 4.2
+    },
+    {
+     "id": "9cd10fe9-e8d4-477f-bacc-495009f6d235",
+     "name": "Ticket tools",
+     "parameters": {
+      "sseEndpoint": "https://mcp.tickets.example.com/sse"
+     },
+     "position": [
+      500,
+      200
+     ],
+     "type": "@n8n/n8n-nodes-langchain.mcpClientTool",
+     "typeVersion": 1
+    },
+    {
+     "id": "9c9c9e67-3c21-4da5-8630-10b2f9ce89a2",
+     "name": "Issue refund",
+     "parameters": {
+      "description": "Issues a refund",
+      "workflowId": {
+       "__rl": true,
+       "mode": "id",
+       "value": "miDv2LSkLQ8Q9zVj"
+      }
+     },
+     "position": [
+      600,
+      200
+     ],
+     "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+     "typeVersion": 2.2
+    },
+    {
+     "credentials": {
+      "slackApi": {
+       "id": "aaoNyXvK2oMnakr7",
+       "name": "Slack bot"
+      }
+     },
+     "id": "9df113c7-3013-498e-9ccc-8a65c4f4fcc1",
+     "name": "Post to Slack",
+     "parameters": {
+      "select": "channel",
+      "text": "={{ $fromAI('text') }}"
+     },
+     "position": [
+      700,
+      200
+     ],
+     "type": "n8n-nodes-base.slackTool",
+     "typeVersion": 2.3,
+     "webhookId": "cfca4603-b340-4806-a454-99e80520c27d"
+    }
+   ],
+   "settings": {
+    "executionOrder": "v1"
+   },
+   "shared": [
+    {
+     "createdAt": "2026-11-07T17:47:48.872Z",
+     "projectId": "p4OKqRod9d01Ae1r",
+     "role": "workflow:owner",
+     "updatedAt": "2026-11-07T17:47:48.872Z",
+     "workflowId": "TYRPlIieB4jyWnOS"
+    }
+   ],
+   "staticData": null,
+   "tags": [],
+   "triggerCount": 0,
+   "updatedAt": "2026-11-07T17:47:48.869Z",
+   "versionId": "ffaba78b-e4e4-42af-a88b-5a8f6c6ec98b"
+  },
+  {
+   "active": false,
+   "activeVersion": null,
+   "activeVersionId": null,
+   "connections": {
+    "When called by another workflow": {
+     "main": [
+      [
+       {
+        "index": 0,
+        "node": "Mark refunded",
+        "type": "main"
+       }
+      ]
+     ]
+    }
+   },
+   "createdAt": "2026-11-07T17:47:47.816Z",
+   "id": "miDv2LSkLQ8Q9zVj",
+   "isArchived": false,
+   "meta": null,
+   "name": "Refund (sub-workflow)",
+   "nodeGroups": [],
+   "nodes": [
+    {
+     "id": "c35d3c85-e616-4ed3-aee2-ad88bbb81164",
+     "name": "When called by another workflow",
+     "parameters": {
+      "inputSource": "passthrough"
+     },
+     "position": [
+      0,
+      0
+     ],
+     "type": "n8n-nodes-base.executeWorkflowTrigger",
+     "typeVersion": 1.1
+    },
+    {
+     "id": "2578c016-32a6-4f98-843a-08be93d50641",
+     "name": "Mark refunded",
+     "parameters": {},
+     "position": [
+      200,
+      0
+     ],
+     "type": "n8n-nodes-base.set",
+     "typeVersion": 3.4
+    }
+   ],
+   "settings": {
+    "executionOrder": "v1"
+   },
+   "shared": [
+    {
+     "createdAt": "2026-11-07T17:47:47.819Z",
+     "projectId": "p4OKqRod9d01Ae1r",
+     "role": "workflow:owner",
+     "updatedAt": "2026-11-07T17:47:47.819Z",
+     "workflowId": "miDv2LSkLQ8Q9zVj"
+    }
+   ],
+   "staticData": null,
+   "tags": [],
+   "triggerCount": 0,
+   "updatedAt": "2026-11-07T17:47:47.816Z",
+   "versionId": "49e176b3-5d0b-47c4-94a6-b08c2c4daa64"
+  }
+ ],
+ "nextCursor": null
+}

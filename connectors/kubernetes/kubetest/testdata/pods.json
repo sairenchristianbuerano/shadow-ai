@@ -1,0 +1,1531 @@
+{
+ "apiVersion": "v1",
+ "items": [
+  {
+   "metadata": {
+    "creationTimestamp": "2026-11-07T18:10:00Z",
+    "finalizers": [
+     "batch.kubernetes.io/job-tracking"
+    ],
+    "generateName": "nightly-summarizer-29901250-",
+    "labels": {
+     "batch.kubernetes.io/controller-uid": "fb519837-ae02-4e12-b263-30362ea67dfb",
+     "batch.kubernetes.io/job-name": "nightly-summarizer-29901250",
+     "controller-uid": "fb519837-ae02-4e12-b263-30362ea67dfb",
+     "job-name": "nightly-summarizer-29901250"
+    },
+    "name": "nightly-summarizer-29901250-j5k77",
+    "namespace": "agents",
+    "ownerReferences": [
+     {
+      "apiVersion": "batch/v1",
+      "blockOwnerDeletion": true,
+      "controller": true,
+      "kind": "Job",
+      "name": "nightly-summarizer-29901250",
+      "uid": "fb519837-ae02-4e12-b263-30362ea67dfb"
+     }
+    ],
+    "resourceVersion": "510",
+    "uid": "d281a237-8f5e-4782-bf9a-c44c1f9a9f9c"
+   },
+   "spec": {
+    "containers": [
+     {
+      "command": [
+       "sh",
+       "-c",
+       "sleep 3600"
+      ],
+      "env": [
+       {
+        "name": "ANTHROPIC_API_KEY",
+        "value": "placeholder-not-a-key"
+       }
+      ],
+      "image": "busybox:1.37.0",
+      "imagePullPolicy": "IfNotPresent",
+      "name": "summarizer",
+      "resources": {},
+      "terminationMessagePath": "/dev/termination-log",
+      "terminationMessagePolicy": "File",
+      "volumeMounts": [
+       {
+        "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+        "name": "kube-api-access-q792h",
+        "readOnly": true
+       }
+      ]
+     }
+    ],
+    "dnsPolicy": "ClusterFirst",
+    "enableServiceLinks": true,
+    "nodeName": "b3aa52c309b4",
+    "preemptionPolicy": "PreemptLowerPriority",
+    "priority": 0,
+    "restartPolicy": "Never",
+    "schedulerName": "default-scheduler",
+    "securityContext": {},
+    "serviceAccount": "default",
+    "serviceAccountName": "default",
+    "terminationGracePeriodSeconds": 30,
+    "tolerations": [
+     {
+      "effect": "NoExecute",
+      "key": "node.kubernetes.io/not-ready",
+      "operator": "Exists",
+      "tolerationSeconds": 300
+     },
+     {
+      "effect": "NoExecute",
+      "key": "node.kubernetes.io/unreachable",
+      "operator": "Exists",
+      "tolerationSeconds": 300
+     }
+    ],
+    "volumes": [
+     {
+      "name": "kube-api-access-q792h",
+      "projected": {
+       "defaultMode": 420,
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "expirationSeconds": 3607,
+          "path": "token"
+         }
+        },
+        {
+         "configMap": {
+          "items": [
+           {
+            "key": "ca.crt",
+            "path": "ca.crt"
+           }
+          ],
+          "name": "kube-root-ca.crt"
+         }
+        },
+        {
+         "downwardAPI": {
+          "items": [
+           {
+            "fieldRef": {
+             "apiVersion": "v1",
+             "fieldPath": "metadata.namespace"
+            },
+            "path": "namespace"
+           }
+          ]
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "conditions": [
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:10:03Z",
+      "status": "True",
+      "type": "PodReadyToStartContainers"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:10:00Z",
+      "status": "True",
+      "type": "Initialized"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:10:03Z",
+      "status": "True",
+      "type": "Ready"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:10:03Z",
+      "status": "True",
+      "type": "ContainersReady"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:10:00Z",
+      "status": "True",
+      "type": "PodScheduled"
+     }
+    ],
+    "containerStatuses": [
+     {
+      "containerID": "containerd://cec9b70db19ba9609201700732d551f673aeea4622829188161fbc6586a4968d",
+      "image": "docker.io/library/busybox:1.37.0",
+      "imageID": "docker.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec",
+      "lastState": {},
+      "name": "summarizer",
+      "ready": true,
+      "restartCount": 0,
+      "started": true,
+      "state": {
+       "running": {
+        "startedAt": "2026-11-07T18:10:02Z"
+       }
+      },
+      "volumeMounts": [
+       {
+        "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+        "name": "kube-api-access-q792h",
+        "readOnly": true,
+        "recursiveReadOnly": "Disabled"
+       }
+      ]
+     }
+    ],
+    "hostIP": "172.25.0.5",
+    "hostIPs": [
+     {
+      "ip": "172.25.0.5"
+     }
+    ],
+    "phase": "Running",
+    "podIP": "10.42.0.8",
+    "podIPs": [
+     {
+      "ip": "10.42.0.8"
+     }
+    ],
+    "qosClass": "BestEffort",
+    "startTime": "2026-11-07T18:10:00Z"
+   }
+  },
+  {
+   "metadata": {
+    "creationTimestamp": "2026-11-07T18:09:55Z",
+    "generateName": "support-agent-5659f47555-",
+    "labels": {
+     "app": "support-agent",
+     "pod-template-hash": "5659f47555"
+    },
+    "name": "support-agent-5659f47555-j2jvs",
+    "namespace": "agents",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "blockOwnerDeletion": true,
+      "controller": true,
+      "kind": "ReplicaSet",
+      "name": "support-agent-5659f47555",
+      "uid": "2b120215-039f-4ee2-8593-768b938d6661"
+     }
+    ],
+    "resourceVersion": "479",
+    "uid": "ec1fca90-37aa-483f-b326-b58bcd87a9c5"
+   },
+   "spec": {
+    "containers": [
+     {
+      "env": [
+       {
+        "name": "OPENAI_API_KEY",
+        "valueFrom": {
+         "secretKeyRef": {
+          "key": "openai",
+          "name": "model-keys"
+         }
+        }
+       },
+       {
+        "name": "LOG_LEVEL",
+        "value": "info"
+       }
+      ],
+      "image": "l11-registry:5000/support-agent@sha256:4a2225c775a2e8735f73d9e61fa1aade5a26554e8ea6dd088bf3c2b7b86d05db",
+      "imagePullPolicy": "IfNotPresent",
+      "name": "agent",
+      "resources": {},
+      "terminationMessagePath": "/dev/termination-log",
+      "terminationMessagePolicy": "File",
+      "volumeMounts": [
+       {
+        "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+        "name": "kube-api-access-ht2pf",
+        "readOnly": true
+       }
+      ]
+     }
+    ],
+    "dnsPolicy": "ClusterFirst",
+    "enableServiceLinks": true,
+    "nodeName": "b3aa52c309b4",
+    "preemptionPolicy": "PreemptLowerPriority",
+    "priority": 0,
+    "restartPolicy": "Always",
+    "schedulerName": "default-scheduler",
+    "securityContext": {},
+    "serviceAccount": "default",
+    "serviceAccountName": "default",
+    "terminationGracePeriodSeconds": 30,
+    "tolerations": [
+     {
+      "effect": "NoExecute",
+      "key": "node.kubernetes.io/not-ready",
+      "operator": "Exists",
+      "tolerationSeconds": 300
+     },
+     {
+      "effect": "NoExecute",
+      "key": "node.kubernetes.io/unreachable",
+      "operator": "Exists",
+      "tolerationSeconds": 300
+     }
+    ],
+    "volumes": [
+     {
+      "name": "kube-api-access-ht2pf",
+      "projected": {
+       "defaultMode": 420,
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "expirationSeconds": 3607,
+          "path": "token"
+         }
+        },
+        {
+         "configMap": {
+          "items": [
+           {
+            "key": "ca.crt",
+            "path": "ca.crt"
+           }
+          ],
+          "name": "kube-root-ca.crt"
+         }
+        },
+        {
+         "downwardAPI": {
+          "items": [
+           {
+            "fieldRef": {
+             "apiVersion": "v1",
+             "fieldPath": "metadata.namespace"
+            },
+            "path": "namespace"
+           }
+          ]
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "conditions": [
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:09:59Z",
+      "status": "True",
+      "type": "PodReadyToStartContainers"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:09:56Z",
+      "status": "True",
+      "type": "Initialized"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:09:59Z",
+      "status": "True",
+      "type": "Ready"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:09:59Z",
+      "status": "True",
+      "type": "ContainersReady"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:09:56Z",
+      "status": "True",
+      "type": "PodScheduled"
+     }
+    ],
+    "containerStatuses": [
+     {
+      "containerID": "containerd://ef63a343c394d378571c56b3343c92c3d3304bf2aabdfecfc0a5561e2026b305",
+      "image": "sha256:5883241dc266272d8fe36f291a84f807512b430cb8966830479fbb5e90a65ea2",
+      "imageID": "l11-registry:5000/support-agent@sha256:4a2225c775a2e8735f73d9e61fa1aade5a26554e8ea6dd088bf3c2b7b86d05db",
+      "lastState": {},
+      "name": "agent",
+      "ready": true,
+      "restartCount": 0,
+      "started": true,
+      "state": {
+       "running": {
+        "startedAt": "2026-11-07T18:09:59Z"
+       }
+      },
+      "volumeMounts": [
+       {
+        "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+        "name": "kube-api-access-ht2pf",
+        "readOnly": true,
+        "recursiveReadOnly": "Disabled"
+       }
+      ]
+     }
+    ],
+    "hostIP": "172.25.0.5",
+    "hostIPs": [
+     {
+      "ip": "172.25.0.5"
+     }
+    ],
+    "phase": "Running",
+    "podIP": "10.42.0.7",
+    "podIPs": [
+     {
+      "ip": "10.42.0.7"
+     }
+    ],
+    "qosClass": "BestEffort",
+    "startTime": "2026-11-07T18:09:56Z"
+   }
+  },
+  {
+   "metadata": {
+    "creationTimestamp": "2026-11-07T18:09:55Z",
+    "generateName": "support-agent-5659f47555-",
+    "labels": {
+     "app": "support-agent",
+     "pod-template-hash": "5659f47555"
+    },
+    "name": "support-agent-5659f47555-qj5zq",
+    "namespace": "agents",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "blockOwnerDeletion": true,
+      "controller": true,
+      "kind": "ReplicaSet",
+      "name": "support-agent-5659f47555",
+      "uid": "2b120215-039f-4ee2-8593-768b938d6661"
+     }
+    ],
+    "resourceVersion": "481",
+    "uid": "854ac42d-20f7-4f8e-ace2-2e907bf01863"
+   },
+   "spec": {
+    "containers": [
+     {
+      "env": [
+       {
+        "name": "OPENAI_API_KEY",
+        "valueFrom": {
+         "secretKeyRef": {
+          "key": "openai",
+          "name": "model-keys"
+         }
+        }
+       },
+       {
+        "name": "LOG_LEVEL",
+        "value": "info"
+       }
+      ],
+      "image": "l11-registry:5000/support-agent@sha256:4a2225c775a2e8735f73d9e61fa1aade5a26554e8ea6dd088bf3c2b7b86d05db",
+      "imagePullPolicy": "IfNotPresent",
+      "name": "agent",
+      "resources": {},
+      "terminationMessagePath": "/dev/termination-log",
+      "terminationMessagePolicy": "File",
+      "volumeMounts": [
+       {
+        "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+        "name": "kube-api-access-nb4f8",
+        "readOnly": true
+       }
+      ]
+     }
+    ],
+    "dnsPolicy": "ClusterFirst",
+    "enableServiceLinks": true,
+    "nodeName": "b3aa52c309b4",
+    "preemptionPolicy": "PreemptLowerPriority",
+    "priority": 0,
+    "restartPolicy": "Always",
+    "schedulerName": "default-scheduler",
+    "securityContext": {},
+    "serviceAccount": "default",
+    "serviceAccountName": "default",
+    "terminationGracePeriodSeconds": 30,
+    "tolerations": [
+     {
+      "effect": "NoExecute",
+      "key": "node.kubernetes.io/not-ready",
+      "operator": "Exists",
+      "tolerationSeconds": 300
+     },
+     {
+      "effect": "NoExecute",
+      "key": "node.kubernetes.io/unreachable",
+      "operator": "Exists",
+      "tolerationSeconds": 300
+     }
+    ],
+    "volumes": [
+     {
+      "name": "kube-api-access-nb4f8",
+      "projected": {
+       "defaultMode": 420,
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "expirationSeconds": 3607,
+          "path": "token"
+         }
+        },
+        {
+         "configMap": {
+          "items": [
+           {
+            "key": "ca.crt",
+            "path": "ca.crt"
+           }
+          ],
+          "name": "kube-root-ca.crt"
+         }
+        },
+        {
+         "downwardAPI": {
+          "items": [
+           {
+            "fieldRef": {
+             "apiVersion": "v1",
+             "fieldPath": "metadata.namespace"
+            },
+            "path": "namespace"
+           }
+          ]
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "conditions": [
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:09:59Z",
+      "status": "True",
+      "type": "PodReadyToStartContainers"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:09:56Z",
+      "status": "True",
+      "type": "Initialized"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:09:59Z",
+      "status": "True",
+      "type": "Ready"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:09:59Z",
+      "status": "True",
+      "type": "ContainersReady"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:09:55Z",
+      "status": "True",
+      "type": "PodScheduled"
+     }
+    ],
+    "containerStatuses": [
+     {
+      "containerID": "containerd://8ec34162924c90caa4edc0b6ef0a67ebd6fbf720f0101d812efa43e94bb2a0a8",
+      "image": "sha256:5883241dc266272d8fe36f291a84f807512b430cb8966830479fbb5e90a65ea2",
+      "imageID": "l11-registry:5000/support-agent@sha256:4a2225c775a2e8735f73d9e61fa1aade5a26554e8ea6dd088bf3c2b7b86d05db",
+      "lastState": {},
+      "name": "agent",
+      "ready": true,
+      "restartCount": 0,
+      "started": true,
+      "state": {
+       "running": {
+        "startedAt": "2026-11-07T18:09:59Z"
+       }
+      },
+      "volumeMounts": [
+       {
+        "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+        "name": "kube-api-access-nb4f8",
+        "readOnly": true,
+        "recursiveReadOnly": "Disabled"
+       }
+      ]
+     }
+    ],
+    "hostIP": "172.25.0.5",
+    "hostIPs": [
+     {
+      "ip": "172.25.0.5"
+     }
+    ],
+    "phase": "Running",
+    "podIP": "10.42.0.5",
+    "podIPs": [
+     {
+      "ip": "10.42.0.5"
+     }
+    ],
+    "qosClass": "BestEffort",
+    "startTime": "2026-11-07T18:09:56Z"
+   }
+  },
+  {
+   "metadata": {
+    "annotations": {
+     "trustabl.ai/agent": "true",
+     "trustabl.ai/agent-type": "mcp_server"
+    },
+    "creationTimestamp": "2026-11-07T18:09:55Z",
+    "generateName": "ticket-mcp-77c69dbf5d-",
+    "labels": {
+     "app": "ticket-mcp",
+     "pod-template-hash": "77c69dbf5d"
+    },
+    "name": "ticket-mcp-77c69dbf5d-bj2cf",
+    "namespace": "agents",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "blockOwnerDeletion": true,
+      "controller": true,
+      "kind": "ReplicaSet",
+      "name": "ticket-mcp-77c69dbf5d",
+      "uid": "bfb13079-7fe8-481a-85a1-0dd715c9b81a"
+     }
+    ],
+    "resourceVersion": "501",
+    "uid": "03939a59-2279-4a8c-9b21-a7c61c929b53"
+   },
+   "spec": {
+    "containers": [
+     {
+      "command": [
+       "sh",
+       "-c",
+       "while true; do sleep 3600; done"
+      ],
+      "image": "busybox:1.37.0",
+      "imagePullPolicy": "IfNotPresent",
+      "name": "server",
+      "resources": {},
+      "terminationMessagePath": "/dev/termination-log",
+      "terminationMessagePolicy": "File",
+      "volumeMounts": [
+       {
+        "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+        "name": "kube-api-access-vqdwz",
+        "readOnly": true
+       }
+      ]
+     }
+    ],
+    "dnsPolicy": "ClusterFirst",
+    "enableServiceLinks": true,
+    "nodeName": "b3aa52c309b4",
+    "preemptionPolicy": "PreemptLowerPriority",
+    "priority": 0,
+    "restartPolicy": "Always",
+    "schedulerName": "default-scheduler",
+    "securityContext": {},
+    "serviceAccount": "default",
+    "serviceAccountName": "default",
+    "terminationGracePeriodSeconds": 30,
+    "tolerations": [
+     {
+      "effect": "NoExecute",
+      "key": "node.kubernetes.io/not-ready",
+      "operator": "Exists",
+      "tolerationSeconds": 300
+     },
+     {
+      "effect": "NoExecute",
+      "key": "node.kubernetes.io/unreachable",
+      "operator": "Exists",
+      "tolerationSeconds": 300
+     }
+    ],
+    "volumes": [
+     {
+      "name": "kube-api-access-vqdwz",
+      "projected": {
+       "defaultMode": 420,
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "expirationSeconds": 3607,
+          "path": "token"
+         }
+        },
+        {
+         "configMap": {
+          "items": [
+           {
+            "key": "ca.crt",
+            "path": "ca.crt"
+           }
+          ],
+          "name": "kube-root-ca.crt"
+         }
+        },
+        {
+         "downwardAPI": {
+          "items": [
+           {
+            "fieldRef": {
+             "apiVersion": "v1",
+             "fieldPath": "metadata.namespace"
+            },
+            "path": "namespace"
+           }
+          ]
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "conditions": [
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:10:02Z",
+      "status": "True",
+      "type": "PodReadyToStartContainers"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:09:56Z",
+      "status": "True",
+      "type": "Initialized"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:10:02Z",
+      "status": "True",
+      "type": "Ready"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:10:02Z",
+      "status": "True",
+      "type": "ContainersReady"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:09:55Z",
+      "status": "True",
+      "type": "PodScheduled"
+     }
+    ],
+    "containerStatuses": [
+     {
+      "containerID": "containerd://5c71c7d8823e125fd47cd79f2218fc8db7333e2f7e28a59dd8a4aa544c0805b7",
+      "image": "docker.io/library/busybox:1.37.0",
+      "imageID": "docker.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec",
+      "lastState": {},
+      "name": "server",
+      "ready": true,
+      "restartCount": 0,
+      "started": true,
+      "state": {
+       "running": {
+        "startedAt": "2026-11-07T18:10:01Z"
+       }
+      },
+      "volumeMounts": [
+       {
+        "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+        "name": "kube-api-access-vqdwz",
+        "readOnly": true,
+        "recursiveReadOnly": "Disabled"
+       }
+      ]
+     }
+    ],
+    "hostIP": "172.25.0.5",
+    "hostIPs": [
+     {
+      "ip": "172.25.0.5"
+     }
+    ],
+    "phase": "Running",
+    "podIP": "10.42.0.4",
+    "podIPs": [
+     {
+      "ip": "10.42.0.4"
+     }
+    ],
+    "qosClass": "BestEffort",
+    "startTime": "2026-11-07T18:09:56Z"
+   }
+  },
+  {
+   "metadata": {
+    "creationTimestamp": "2026-11-07T18:09:56Z",
+    "generateName": "web-5cdcbc6cfd-",
+    "labels": {
+     "app": "web",
+     "pod-template-hash": "5cdcbc6cfd"
+    },
+    "name": "web-5cdcbc6cfd-n9fk6",
+    "namespace": "agents",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "blockOwnerDeletion": true,
+      "controller": true,
+      "kind": "ReplicaSet",
+      "name": "web-5cdcbc6cfd",
+      "uid": "dc2d3f6f-6749-4d99-b6ff-5d04480636d1"
+     }
+    ],
+    "resourceVersion": "503",
+    "uid": "d601e56e-7060-4739-a829-77f6403099d9"
+   },
+   "spec": {
+    "containers": [
+     {
+      "command": [
+       "sh",
+       "-c",
+       "while true; do sleep 3600; done"
+      ],
+      "image": "busybox:1.37.0",
+      "imagePullPolicy": "IfNotPresent",
+      "name": "web",
+      "resources": {},
+      "terminationMessagePath": "/dev/termination-log",
+      "terminationMessagePolicy": "File",
+      "volumeMounts": [
+       {
+        "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+        "name": "kube-api-access-b759d",
+        "readOnly": true
+       }
+      ]
+     }
+    ],
+    "dnsPolicy": "ClusterFirst",
+    "enableServiceLinks": true,
+    "nodeName": "b3aa52c309b4",
+    "preemptionPolicy": "PreemptLowerPriority",
+    "priority": 0,
+    "restartPolicy": "Always",
+    "schedulerName": "default-scheduler",
+    "securityContext": {},
+    "serviceAccount": "default",
+    "serviceAccountName": "default",
+    "terminationGracePeriodSeconds": 30,
+    "tolerations": [
+     {
+      "effect": "NoExecute",
+      "key": "node.kubernetes.io/not-ready",
+      "operator": "Exists",
+      "tolerationSeconds": 300
+     },
+     {
+      "effect": "NoExecute",
+      "key": "node.kubernetes.io/unreachable",
+      "operator": "Exists",
+      "tolerationSeconds": 300
+     }
+    ],
+    "volumes": [
+     {
+      "name": "kube-api-access-b759d",
+      "projected": {
+       "defaultMode": 420,
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "expirationSeconds": 3607,
+          "path": "token"
+         }
+        },
+        {
+         "configMap": {
+          "items": [
+           {
+            "key": "ca.crt",
+            "path": "ca.crt"
+           }
+          ],
+          "name": "kube-root-ca.crt"
+         }
+        },
+        {
+         "downwardAPI": {
+          "items": [
+           {
+            "fieldRef": {
+             "apiVersion": "v1",
+             "fieldPath": "metadata.namespace"
+            },
+            "path": "namespace"
+           }
+          ]
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "conditions": [
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:10:02Z",
+      "status": "True",
+      "type": "PodReadyToStartContainers"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:09:56Z",
+      "status": "True",
+      "type": "Initialized"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:10:02Z",
+      "status": "True",
+      "type": "Ready"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:10:02Z",
+      "status": "True",
+      "type": "ContainersReady"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:09:56Z",
+      "status": "True",
+      "type": "PodScheduled"
+     }
+    ],
+    "containerStatuses": [
+     {
+      "containerID": "containerd://a61ab77d324777a97cce6981b38f0630686fd80e8154cbc744b0855fff7a43af",
+      "image": "docker.io/library/busybox:1.37.0",
+      "imageID": "docker.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec",
+      "lastState": {},
+      "name": "web",
+      "ready": true,
+      "restartCount": 0,
+      "started": true,
+      "state": {
+       "running": {
+        "startedAt": "2026-11-07T18:10:01Z"
+       }
+      },
+      "volumeMounts": [
+       {
+        "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+        "name": "kube-api-access-b759d",
+        "readOnly": true,
+        "recursiveReadOnly": "Disabled"
+       }
+      ]
+     }
+    ],
+    "hostIP": "172.25.0.5",
+    "hostIPs": [
+     {
+      "ip": "172.25.0.5"
+     }
+    ],
+    "phase": "Running",
+    "podIP": "10.42.0.6",
+    "podIPs": [
+     {
+      "ip": "10.42.0.6"
+     }
+    ],
+    "qosClass": "BestEffort",
+    "startTime": "2026-11-07T18:09:56Z"
+   }
+  },
+  {
+   "metadata": {
+    "creationTimestamp": "2026-11-07T18:08:30Z",
+    "generateName": "coredns-ccb96694c-",
+    "labels": {
+     "k8s-app": "kube-dns",
+     "pod-template-hash": "ccb96694c"
+    },
+    "name": "coredns-ccb96694c-87m8v",
+    "namespace": "kube-system",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "blockOwnerDeletion": true,
+      "controller": true,
+      "kind": "ReplicaSet",
+      "name": "coredns-ccb96694c",
+      "uid": "481feffc-8d2f-4e96-a9db-7a451bbb925c"
+     }
+    ],
+    "resourceVersion": "388",
+    "uid": "40e4d6ad-e9f0-488d-8cbe-31a0883992ce"
+   },
+   "spec": {
+    "containers": [
+     {
+      "args": [
+       "-conf",
+       "/etc/coredns/Corefile"
+      ],
+      "image": "rancher/mirrored-coredns-coredns:1.12.0",
+      "imagePullPolicy": "IfNotPresent",
+      "livenessProbe": {
+       "failureThreshold": 3,
+       "httpGet": {
+        "path": "/health",
+        "port": 8080,
+        "scheme": "HTTP"
+       },
+       "initialDelaySeconds": 60,
+       "periodSeconds": 10,
+       "successThreshold": 1,
+       "timeoutSeconds": 1
+      },
+      "name": "coredns",
+      "ports": [
+       {
+        "containerPort": 53,
+        "name": "dns",
+        "protocol": "UDP"
+       },
+       {
+        "containerPort": 53,
+        "name": "dns-tcp",
+        "protocol": "TCP"
+       },
+       {
+        "containerPort": 9153,
+        "name": "metrics",
+        "protocol": "TCP"
+       }
+      ],
+      "readinessProbe": {
+       "failureThreshold": 3,
+       "httpGet": {
+        "path": "/ready",
+        "port": 8181,
+        "scheme": "HTTP"
+       },
+       "periodSeconds": 2,
+       "successThreshold": 1,
+       "timeoutSeconds": 1
+      },
+      "resources": {
+       "limits": {
+        "memory": "170Mi"
+       },
+       "requests": {
+        "cpu": "100m",
+        "memory": "70Mi"
+       }
+      },
+      "securityContext": {
+       "allowPrivilegeEscalation": false,
+       "capabilities": {
+        "add": [
+         "NET_BIND_SERVICE"
+        ],
+        "drop": [
+         "all"
+        ]
+       },
+       "readOnlyRootFilesystem": true
+      },
+      "terminationMessagePath": "/dev/termination-log",
+      "terminationMessagePolicy": "File",
+      "volumeMounts": [
+       {
+        "mountPath": "/etc/coredns",
+        "name": "config-volume",
+        "readOnly": true
+       },
+       {
+        "mountPath": "/etc/coredns/custom",
+        "name": "custom-config-volume",
+        "readOnly": true
+       },
+       {
+        "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+        "name": "kube-api-access-hl584",
+        "readOnly": true
+       }
+      ]
+     }
+    ],
+    "dnsPolicy": "Default",
+    "enableServiceLinks": true,
+    "nodeName": "b3aa52c309b4",
+    "nodeSelector": {
+     "kubernetes.io/os": "linux"
+    },
+    "preemptionPolicy": "PreemptLowerPriority",
+    "priority": 2000000000,
+    "priorityClassName": "system-cluster-critical",
+    "restartPolicy": "Always",
+    "schedulerName": "default-scheduler",
+    "securityContext": {},
+    "serviceAccount": "coredns",
+    "serviceAccountName": "coredns",
+    "terminationGracePeriodSeconds": 30,
+    "tolerations": [
+     {
+      "key": "CriticalAddonsOnly",
+      "operator": "Exists"
+     },
+     {
+      "effect": "NoSchedule",
+      "key": "node-role.kubernetes.io/control-plane",
+      "operator": "Exists"
+     },
+     {
+      "effect": "NoSchedule",
+      "key": "node-role.kubernetes.io/master",
+      "operator": "Exists"
+     },
+     {
+      "effect": "NoExecute",
+      "key": "node.kubernetes.io/not-ready",
+      "operator": "Exists",
+      "tolerationSeconds": 300
+     },
+     {
+      "effect": "NoExecute",
+      "key": "node.kubernetes.io/unreachable",
+      "operator": "Exists",
+      "tolerationSeconds": 300
+     }
+    ],
+    "topologySpreadConstraints": [
+     {
+      "labelSelector": {
+       "matchLabels": {
+        "k8s-app": "kube-dns"
+       }
+      },
+      "maxSkew": 1,
+      "topologyKey": "kubernetes.io/hostname",
+      "whenUnsatisfiable": "DoNotSchedule"
+     }
+    ],
+    "volumes": [
+     {
+      "configMap": {
+       "defaultMode": 420,
+       "items": [
+        {
+         "key": "Corefile",
+         "path": "Corefile"
+        },
+        {
+         "key": "NodeHosts",
+         "path": "NodeHosts"
+        }
+       ],
+       "name": "coredns"
+      },
+      "name": "config-volume"
+     },
+     {
+      "configMap": {
+       "defaultMode": 420,
+       "name": "coredns-custom",
+       "optional": true
+      },
+      "name": "custom-config-volume"
+     },
+     {
+      "name": "kube-api-access-hl584",
+      "projected": {
+       "defaultMode": 420,
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "expirationSeconds": 3607,
+          "path": "token"
+         }
+        },
+        {
+         "configMap": {
+          "items": [
+           {
+            "key": "ca.crt",
+            "path": "ca.crt"
+           }
+          ],
+          "name": "kube-root-ca.crt"
+         }
+        },
+        {
+         "downwardAPI": {
+          "items": [
+           {
+            "fieldRef": {
+             "apiVersion": "v1",
+             "fieldPath": "metadata.namespace"
+            },
+            "path": "namespace"
+           }
+          ]
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "conditions": [
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:08:45Z",
+      "status": "True",
+      "type": "PodReadyToStartContainers"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:08:30Z",
+      "status": "True",
+      "type": "Initialized"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:08:46Z",
+      "status": "True",
+      "type": "Ready"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:08:46Z",
+      "status": "True",
+      "type": "ContainersReady"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:08:30Z",
+      "status": "True",
+      "type": "PodScheduled"
+     }
+    ],
+    "containerStatuses": [
+     {
+      "containerID": "containerd://1b68b142b1a51d78701f8f9f594b9121a39e227d76fc9de1433f931ad2fb7a12",
+      "image": "docker.io/rancher/mirrored-coredns-coredns:1.12.0",
+      "imageID": "docker.io/rancher/mirrored-coredns-coredns@sha256:82979ddf442c593027a57239ad90616deb874e90c365d1a96ad508c2104bdea5",
+      "lastState": {},
+      "name": "coredns",
+      "ready": true,
+      "restartCount": 0,
+      "started": true,
+      "state": {
+       "running": {
+        "startedAt": "2026-11-07T18:08:44Z"
+       }
+      },
+      "volumeMounts": [
+       {
+        "mountPath": "/etc/coredns",
+        "name": "config-volume",
+        "readOnly": true,
+        "recursiveReadOnly": "Disabled"
+       },
+       {
+        "mountPath": "/etc/coredns/custom",
+        "name": "custom-config-volume",
+        "readOnly": true,
+        "recursiveReadOnly": "Disabled"
+       },
+       {
+        "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+        "name": "kube-api-access-hl584",
+        "readOnly": true,
+        "recursiveReadOnly": "Disabled"
+       }
+      ]
+     }
+    ],
+    "hostIP": "172.25.0.5",
+    "hostIPs": [
+     {
+      "ip": "172.25.0.5"
+     }
+    ],
+    "phase": "Running",
+    "podIP": "10.42.0.2",
+    "podIPs": [
+     {
+      "ip": "10.42.0.2"
+     }
+    ],
+    "qosClass": "Burstable",
+    "startTime": "2026-11-07T18:08:30Z"
+   }
+  },
+  {
+   "metadata": {
+    "creationTimestamp": "2026-11-07T18:08:30Z",
+    "generateName": "local-path-provisioner-5cf85fd84d-",
+    "labels": {
+     "app": "local-path-provisioner",
+     "pod-template-hash": "5cf85fd84d"
+    },
+    "name": "local-path-provisioner-5cf85fd84d-rnmdj",
+    "namespace": "kube-system",
+    "ownerReferences": [
+     {
+      "apiVersion": "apps/v1",
+      "blockOwnerDeletion": true,
+      "controller": true,
+      "kind": "ReplicaSet",
+      "name": "local-path-provisioner-5cf85fd84d",
+      "uid": "256654c2-d0cc-4b29-980d-d19a7c9dd5a2"
+     }
+    ],
+    "resourceVersion": "377",
+    "uid": "d2e82503-818c-4ebb-b192-5c3ee8b1e7fa"
+   },
+   "spec": {
+    "containers": [
+     {
+      "command": [
+       "local-path-provisioner",
+       "start",
+       "--config",
+       "/etc/config/config.json"
+      ],
+      "env": [
+       {
+        "name": "POD_NAMESPACE",
+        "valueFrom": {
+         "fieldRef": {
+          "apiVersion": "v1",
+          "fieldPath": "metadata.namespace"
+         }
+        }
+       }
+      ],
+      "image": "rancher/local-path-provisioner:v0.0.30",
+      "imagePullPolicy": "IfNotPresent",
+      "name": "local-path-provisioner",
+      "resources": {},
+      "terminationMessagePath": "/dev/termination-log",
+      "terminationMessagePolicy": "File",
+      "volumeMounts": [
+       {
+        "mountPath": "/etc/config/",
+        "name": "config-volume"
+       },
+       {
+        "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+        "name": "kube-api-access-hfp6l",
+        "readOnly": true
+       }
+      ]
+     }
+    ],
+    "dnsPolicy": "ClusterFirst",
+    "enableServiceLinks": true,
+    "nodeName": "b3aa52c309b4",
+    "preemptionPolicy": "PreemptLowerPriority",
+    "priority": 2000001000,
+    "priorityClassName": "system-node-critical",
+    "restartPolicy": "Always",
+    "schedulerName": "default-scheduler",
+    "securityContext": {},
+    "serviceAccount": "local-path-provisioner-service-account",
+    "serviceAccountName": "local-path-provisioner-service-account",
+    "terminationGracePeriodSeconds": 30,
+    "tolerations": [
+     {
+      "key": "CriticalAddonsOnly",
+      "operator": "Exists"
+     },
+     {
+      "effect": "NoSchedule",
+      "key": "node-role.kubernetes.io/control-plane",
+      "operator": "Exists"
+     },
+     {
+      "effect": "NoSchedule",
+      "key": "node-role.kubernetes.io/master",
+      "operator": "Exists"
+     },
+     {
+      "effect": "NoExecute",
+      "key": "node.kubernetes.io/not-ready",
+      "operator": "Exists",
+      "tolerationSeconds": 300
+     },
+     {
+      "effect": "NoExecute",
+      "key": "node.kubernetes.io/unreachable",
+      "operator": "Exists",
+      "tolerationSeconds": 300
+     }
+    ],
+    "volumes": [
+     {
+      "configMap": {
+       "defaultMode": 420,
+       "name": "local-path-config"
+      },
+      "name": "config-volume"
+     },
+     {
+      "name": "kube-api-access-hfp6l",
+      "projected": {
+       "defaultMode": 420,
+       "sources": [
+        {
+         "serviceAccountToken": {
+          "expirationSeconds": 3607,
+          "path": "token"
+         }
+        },
+        {
+         "configMap": {
+          "items": [
+           {
+            "key": "ca.crt",
+            "path": "ca.crt"
+           }
+          ],
+          "name": "kube-root-ca.crt"
+         }
+        },
+        {
+         "downwardAPI": {
+          "items": [
+           {
+            "fieldRef": {
+             "apiVersion": "v1",
+             "fieldPath": "metadata.namespace"
+            },
+            "path": "namespace"
+           }
+          ]
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "status": {
+    "conditions": [
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:08:44Z",
+      "status": "True",
+      "type": "PodReadyToStartContainers"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:08:30Z",
+      "status": "True",
+      "type": "Initialized"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:08:44Z",
+      "status": "True",
+      "type": "Ready"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:08:44Z",
+      "status": "True",
+      "type": "ContainersReady"
+     },
+     {
+      "lastProbeTime": null,
+      "lastTransitionTime": "2026-11-07T18:08:30Z",
+      "status": "True",
+      "type": "PodScheduled"
+     }
+    ],
+    "containerStatuses": [
+     {
+      "containerID": "containerd://c771159cc03c7085bb827d0366f5a77d1176f99fb6b9b5308cf98b57108a942b",
+      "image": "docker.io/rancher/local-path-provisioner:v0.0.30",
+      "imageID": "docker.io/rancher/local-path-provisioner@sha256:9b914881170048f80ae9302f36e5b99b4a6b18af73a38adc1c66d12f65d360be",
+      "lastState": {},
+      "name": "local-path-provisioner",
+      "ready": true,
+      "restartCount": 0,
+      "started": true,
+      "state": {
+       "running": {
+        "startedAt": "2026-11-07T18:08:43Z"
+       }
+      },
+      "volumeMounts": [
+       {
+        "mountPath": "/etc/config/",
+        "name": "config-volume"
+       },
+       {
+        "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+        "name": "kube-api-access-hfp6l",
+        "readOnly": true,
+        "recursiveReadOnly": "Disabled"
+       }
+      ]
+     }
+    ],
+    "hostIP": "172.25.0.5",
+    "hostIPs": [
+     {
+      "ip": "172.25.0.5"
+     }
+    ],
+    "phase": "Running",
+    "podIP": "10.42.0.3",
+    "podIPs": [
+     {
+      "ip": "10.42.0.3"
+     }
+    ],
+    "qosClass": "BestEffort",
+    "startTime": "2026-11-07T18:08:30Z"
+   }
+  }
+ ],
+ "kind": "PodList",
+ "metadata": {
+  "resourceVersion": "517"
+ }
+}

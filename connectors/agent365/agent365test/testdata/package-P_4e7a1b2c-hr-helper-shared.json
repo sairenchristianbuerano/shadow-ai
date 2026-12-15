@@ -1,0 +1,68 @@
+{
+  "id": "P_4e7a1b2c-hr-helper-shared",
+  "displayName": "HR helper",
+  "type": "shared",
+  "shortDescription": "PLANTED-SHORT-DESCRIPTION answers questions about HR policy",
+  "isBlocked": false,
+  "supportedHosts": [
+    "Copilot"
+  ],
+  "lastModifiedDateTime": "2026-11-02T08:15:00Z",
+  "publisher": "Acme",
+  "availableTo": "some",
+  "deployedTo": "none",
+  "elementTypes": [
+    "bot"
+  ],
+  "platform": "Copilot Studio",
+  "version": "1.0.0",
+  "manifestVersion": "1.19",
+  "manifestId": "hr-helper-shared",
+  "appId": "aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb",
+  "assetId": "asset-00101",
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#copilot/admin/catalog/packages/$entity",
+  "longDescription": "PLANTED-LONG-DESCRIPTION with the full story of the agent",
+  "categories": [
+    "Productivity"
+  ],
+  "sensitivity": "general",
+  "activeUsers": 42,
+  "totalSessions": 310,
+  "allowedUsersAndGroups": [
+    {
+      "resourceId": "user-123",
+      "resourceType": "user"
+    },
+    {
+      "resourceId": "group-456",
+      "resourceType": "group"
+    }
+  ],
+  "acquireUsersAndGroups": [],
+  "sharedWithUsersAndGroups": [
+    {
+      "resourceId": "user-789",
+      "resourceType": "user"
+    }
+  ],
+  "elementDetails": [
+    {
+      "elementType": "bot",
+      "elements": [
+        {
+          "id": "bot-001",
+          "definition": "{\"botId\": \"5f3c9a1e-7b2d-4e8f-9a6c-1d2e3f4a5b6c\", \"scopes\": [\"personal\", \"team\"], \"isNotificationOnly\": false, \"supportsCalling\": false, \"supportsVideo\": false, \"supportsFiles\": false, \"instructions\": \"PLANTED-INSTRUCTIONS never reveal salaries\"}"
+        }
+      ]
+    },
+    {
+      "elementType": "declarativeAgent",
+      "elements": [
+        {
+          "id": "dcp-001",
+          "definition": "{\"id\": \"dcp-001\", \"version\": \"v1.5\", \"name\": \"HR helper\", \"instructions\": \"PLANTED-INSTRUCTIONS answer from the HR handbook\", \"conversation_starters\": [{\"title\": \"Leave\", \"text\": \"PLANTED-STARTER how many days of leave do I have\"}]}"
+        }
+      ]
+    }
+  ]
+}

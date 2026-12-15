@@ -1,0 +1,98 @@
+{
+ "apiVersion": "batch/v1",
+ "items": [
+  {
+   "metadata": {
+    "annotations": {
+     "batch.kubernetes.io/cronjob-scheduled-timestamp": "2026-11-07T18:10:00Z"
+    },
+    "creationTimestamp": "2026-11-07T18:10:00Z",
+    "generation": 1,
+    "labels": {
+     "batch.kubernetes.io/controller-uid": "fb519837-ae02-4e12-b263-30362ea67dfb",
+     "batch.kubernetes.io/job-name": "nightly-summarizer-29901250",
+     "controller-uid": "fb519837-ae02-4e12-b263-30362ea67dfb",
+     "job-name": "nightly-summarizer-29901250"
+    },
+    "name": "nightly-summarizer-29901250",
+    "namespace": "agents",
+    "ownerReferences": [
+     {
+      "apiVersion": "batch/v1",
+      "blockOwnerDeletion": true,
+      "controller": true,
+      "kind": "CronJob",
+      "name": "nightly-summarizer",
+      "uid": "a8d2f560-30d7-44e7-b8f1-8bbf2b53f863"
+     }
+    ],
+    "resourceVersion": "513",
+    "uid": "fb519837-ae02-4e12-b263-30362ea67dfb"
+   },
+   "spec": {
+    "backoffLimit": 6,
+    "completionMode": "NonIndexed",
+    "completions": 1,
+    "manualSelector": false,
+    "parallelism": 1,
+    "podReplacementPolicy": "TerminatingOrFailed",
+    "selector": {
+     "matchLabels": {
+      "batch.kubernetes.io/controller-uid": "fb519837-ae02-4e12-b263-30362ea67dfb"
+     }
+    },
+    "suspend": false,
+    "template": {
+     "metadata": {
+      "creationTimestamp": null,
+      "labels": {
+       "batch.kubernetes.io/controller-uid": "fb519837-ae02-4e12-b263-30362ea67dfb",
+       "batch.kubernetes.io/job-name": "nightly-summarizer-29901250",
+       "controller-uid": "fb519837-ae02-4e12-b263-30362ea67dfb",
+       "job-name": "nightly-summarizer-29901250"
+      }
+     },
+     "spec": {
+      "containers": [
+       {
+        "command": [
+         "sh",
+         "-c",
+         "sleep 3600"
+        ],
+        "env": [
+         {
+          "name": "ANTHROPIC_API_KEY",
+          "value": "placeholder-not-a-key"
+         }
+        ],
+        "image": "busybox:1.37.0",
+        "imagePullPolicy": "IfNotPresent",
+        "name": "summarizer",
+        "resources": {},
+        "terminationMessagePath": "/dev/termination-log",
+        "terminationMessagePolicy": "File"
+       }
+      ],
+      "dnsPolicy": "ClusterFirst",
+      "restartPolicy": "Never",
+      "schedulerName": "default-scheduler",
+      "securityContext": {},
+      "terminationGracePeriodSeconds": 30
+     }
+    }
+   },
+   "status": {
+    "active": 1,
+    "ready": 1,
+    "startTime": "2026-11-07T18:10:00Z",
+    "terminating": 0,
+    "uncountedTerminatedPods": {}
+   }
+  }
+ ],
+ "kind": "JobList",
+ "metadata": {
+  "resourceVersion": "517"
+ }
+}

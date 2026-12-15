@@ -1,0 +1,41 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#servicePrincipals/microsoft.graph.agentIdentity",
+  "value": [
+    {
+      "id": "1b7313c4-05d0-4a08-88e3-7b76c003a0a2",
+      "appId": "6e5d4c3b-2a19-4f08-8e7d-6c5b4a392817",
+      "displayName": "HR helper",
+      "createdDateTime": "2026-11-05T10:00:00Z",
+      "createdByAppId": "00001111-aaaa-2222-bbbb-3333cccc4444",
+      "agentIdentityBlueprintId": "00001111-aaaa-2222-bbbb-3333cccc4444",
+      "accountEnabled": true,
+      "disabledByMicrosoftStatus": null,
+      "servicePrincipalType": "ServiceIdentity",
+      "tags": []
+    },
+    {
+      "id": "2c8424d5-16e1-4b19-99f4-8c87d114b1b3",
+      "appId": "7f6e5d4c-3b2a-4019-9f8e-7d6c5b4a3928",
+      "displayName": "Acme Sales Agent",
+      "createdDateTime": "2025-10-06T00:00:00Z",
+      "createdByAppId": "14d82eec-204b-4c2f-b7e8-296a70dab67e",
+      "agentIdentityBlueprintId": "14d82eec-204b-4c2f-b7e8-296a70dab67e",
+      "accountEnabled": true,
+      "disabledByMicrosoftStatus": null,
+      "servicePrincipalType": "ServiceIdentity",
+      "tags": []
+    },
+    {
+      "id": "3d9535e6-27f2-4c2a-8a05-9d98e225c2c4",
+      "appId": "8a7f6e5d-4c3b-4a2a-8a9f-8e7d6c5b4a39",
+      "displayName": "Invoice reconciler",
+      "createdDateTime": "2026-10-20T09:30:00Z",
+      "createdByAppId": "55556666-cccc-7777-dddd-8888eeee9999",
+      "agentIdentityBlueprintId": "55556666-cccc-7777-dddd-8888eeee9999",
+      "accountEnabled": false,
+      "disabledByMicrosoftStatus": null,
+      "servicePrincipalType": "ServiceIdentity",
+      "tags": []
+    }
+  ]
+}

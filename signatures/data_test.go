@@ -439,6 +439,17 @@ func TestData_NoDetectionListInGoCode(t *testing.T) {
 		}
 	}
 
+	// allowed names a bundle term one package must hold as a literal, and
+	// that package's directory; the term anywhere else still fails.
+	// "bedrock-agentcore" is the AgentCore connector's id and the name AWS
+	// signs AgentCore requests for (SigV4).
+	allowed := map[string]string{"bedrock-agentcore": "connectors/agentcore"}
+	for lit := range allowed {
+		if !terms[lit] {
+			t.Errorf("%q is allowed but is no longer a bundle term; remove it from allowed", lit)
+		}
+	}
+
 	root := ".."
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -465,9 +476,13 @@ func TestData_NoDetectionListInGoCode(t *testing.T) {
 				return true
 			}
 			s, err := strconv.Unquote(lit.Value)
-			if err == nil && terms[strings.ToLower(s)] {
-				t.Errorf("%s: %q is detection data; it belongs in signatures.json", fset.Position(lit.Pos()), s)
+			if err != nil || !terms[strings.ToLower(s)] {
+				return true
 			}
+			if dir, ok := allowed[s]; ok && filepath.ToSlash(filepath.Dir(path)) == "../"+dir {
+				return true
+			}
+			t.Errorf("%s: %q is detection data; it belongs in signatures.json", fset.Position(lit.Pos()), s)
 			return true
 		})
 		return nil
