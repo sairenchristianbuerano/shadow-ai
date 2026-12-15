@@ -1,6 +1,6 @@
 # The endpoint command
 
-`trustabl-discover endpoint` scans the machine it runs on for AI agents and prints one report on stdout. It installs nothing, runs no helper program and makes no network call. It reads names and settings, never the contents of your files.
+`trustabl-discover endpoint` scans the machine it runs on for AI agents and prints one report on stdout. It installs nothing, runs no helper program and makes no network call, unless `--push` asks it to send the report to a Trustabl Console. It reads names and settings, never the contents of your files.
 
 ```
 trustabl-discover endpoint --machine dev-0142 --person-domain corp.test > report.json
@@ -46,7 +46,8 @@ A name that is not a plain label (for example one with a line break, `<`, or an 
 | `--at TIME` | The report time, RFC 3339 UTC to the second, such as `2026-12-15T09:30:00Z`. Default: now. |
 | `--interval-seconds N` | How often the report repeats. 0 (the default) leaves it out. |
 | `--schema 1` or `2` | The report version. Default 2. Version 1 holds agents and leads only; the rest is left out and the count is on stderr. |
-| `--collector NAME` | The collector name in the report. Default `discover-endpoint`. |
+| `--collector NAME` | The collector name in the report, and the one a push goes under. Default `discover-endpoint`. |
+| `--push URL` | Send the report to the Trustabl Console at `URL`, with the collector token in `TRUSTABL_COLLECTOR_TOKEN` (see [push.md](push.md)). The result goes to stderr, before the summary. |
 | `--signatures FILE` | A newer signatures bundle (all commands take this). |
 | `--osqueryi PATH`, `--print-pack` | Accepted and ignored in this release, with a note on stderr: this build runs no helper programs. |
 
@@ -58,8 +59,9 @@ A name that is not a plain label (for example one with a line break, `<`, or an 
 | 2 | Bad usage: a flag value that is refused (the message names the flag), or a host name that is not a valid device name (pass `--machine`). Nothing is on stdout. |
 | 3 | No home on the machine could be read. Nothing is on stdout. |
 | 5 | The report is on stdout, but part of the machine was not read in full: the scan ran out of time, a read was denied, or a size, entry or depth limit was reached. |
+| 6 | The report is on stdout, but `--push` could not send it (see [push.md](push.md)). |
 
-Codes are checked in the order 2, 3, 5. The last line on stderr is always a summary, for example `endpoint: 18 observations, 2 homes read; not covered: ...`.
+Codes are checked in the order 2, 3, 5, 6. The last line on stderr is always a summary, for example `endpoint: 18 observations, 2 homes read; not covered: ...`.
 
 ## What it says it could not cover
 
