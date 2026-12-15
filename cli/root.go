@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -29,7 +30,7 @@ func newRootCommand(now func() time.Time) *cobra.Command {
 		Use:   "trustabl-discover",
 		Short: "Find the AI agents a company runs",
 		Long: "Trustabl Discover finds the AI agents a company runs.\n\n" +
-			"This build has the version and code commands. The other discovery commands are not in it yet.",
+			"This build has the code, endpoint and version commands. The other discovery commands are not in it yet.",
 		// No Args validator here. Cobra's own check for a root command with
 		// subcommands rejects an unknown command and names the closest one.
 		SilenceUsage:  true,
@@ -53,6 +54,7 @@ func newRootCommand(now func() time.Time) *cobra.Command {
 	root.SetHelpCommand(newHelpCommand(root))
 	root.AddCommand(newVersionCommand(now))
 	root.AddCommand(newCodeCommand(now))
+	root.AddCommand(newEndpointCommand(now))
 	return root
 }
 
@@ -91,6 +93,13 @@ func run(args []string, stdout, stderr io.Writer, now func() time.Time) int {
 	root.SetOut(stdout)
 	root.SetErr(stderr)
 	if err := root.Execute(); err != nil {
+		var ee *exitError
+		if errors.As(err, &ee) {
+			if ee.msg != "" {
+				fmt.Fprintf(stderr, "trustabl-discover: %s\n", ee.msg)
+			}
+			return ee.code
+		}
 		fmt.Fprintf(stderr, "trustabl-discover: %v\n", err)
 		fmt.Fprintln(stderr, `Run "trustabl-discover --help" for usage.`)
 		return ExitError

@@ -1,0 +1,1 @@
+{"mcpServers":{"github":{"command":"npx","args":["-y","@modelcontextprotocol/server-github"],"env":{"GITHUB_TOKEN":"planted-value-never-printed"}},"docs":{"url":"https://mcp.acme.test/sse","headers":{"Authorization":"planted-value-never-printed"}}}}
