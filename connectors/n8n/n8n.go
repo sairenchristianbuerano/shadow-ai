@@ -145,15 +145,20 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 		return nil, connector.Problemf(connector.CodeNotConnected, "the url setting is not usable: %v", err)
 	}
 	instance := strings.ToLower(base.Host)
+	// Two instances on one host under different path prefixes are different
+	// instances.
+	if prefix := strings.Trim(base.Path, "/"); prefix != "" {
+		instance += "/" + strings.ToLower(prefix)
+	}
 
 	out := &connector.Output{}
 	gaps := map[string]bool{}
 	leftOut := 0
 	each := func(wf workflow) {
+		out.Read++
 		if wf.IsArchived || wf.ID == "" {
 			return
 		}
-		out.Read++
 		def := wf.definition
 		if wf.ActiveVersionID != "" {
 			if wf.ActiveVersion != nil {
@@ -197,6 +202,7 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 // counts is one whose workflows were handed over, so a later failure keeps them.
 func workflows(ctx context.Context, client *connector.Client, base *url.URL, key string, each func(workflow)) (bool, error) {
 	cursor := ""
+	used := map[string]bool{}
 	for range maxPages {
 		u := *base
 		u.Path = base.Path + "/api/v1/workflows"
@@ -221,6 +227,11 @@ func workflows(ctx context.Context, client *connector.Client, base *url.URL, key
 		if p.NextCursor == "" {
 			return true, nil
 		}
+		// A cursor already used would page forever: the listing is cut short.
+		if used[p.NextCursor] {
+			return false, nil
+		}
+		used[p.NextCursor] = true
 		cursor = p.NextCursor
 	}
 	return false, nil

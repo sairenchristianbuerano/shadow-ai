@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -424,5 +426,95 @@ func TestRunner_ARefusedKeyFailsWithoutEchoing(t *testing.T) {
 	}
 	if strings.Contains(res.Problem.Message, key) || strings.Contains(logs.String(), key) {
 		t.Error("the key reached the problem or the log")
+	}
+}
+
+func syncURL(t *testing.T, base string) (*connector.Output, error) {
+	t.Helper()
+	in := connectortest.Input(map[string]string{"url": base}, map[string]string{"api_key": n8ntest.SampleAPIKey})
+	return n8n.New().Sync(context.Background(), in)
+}
+
+// Archived workflows are read too: a page of them then a failing page is a
+// partial pass with a count, not an error.
+func TestSync_ArchivedWorkflowsCountAsRead(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls > 1 {
+			http.Error(w, "boom", http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"w1","name":"a","isArchived":true},{"id":"w2","name":"b","isArchived":true}],"nextCursor":"c2"}`))
+	}))
+	defer srv.Close()
+	got, err := syncURL(t, srv.URL)
+	if err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+	if got.Read != 2 || len(got.Observations) != 0 {
+		t.Errorf("read %d, observations %d", got.Read, len(got.Observations))
+	}
+	if !slices.Contains(gapNames(got), n8n.GapWorkflows) {
+		t.Errorf("gaps %v", gapNames(got))
+	}
+}
+
+// A next cursor that was already used ends the listing as incomplete, as the
+// page cap does, instead of paging on.
+func TestSync_ARepeatedCursorStopsTheListing(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls > 20 {
+			http.Error(w, "too many", http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"w1","name":"a"}],"nextCursor":"same"}`))
+	}))
+	defer srv.Close()
+	got, err := syncURL(t, srv.URL)
+	if err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+	if calls != 2 {
+		t.Errorf("%d requests, want 2 (the first page, then the page the cursor named once)", calls)
+	}
+	var reason string
+	for _, g := range got.Gaps {
+		if g.Name == n8n.GapWorkflows {
+			reason = g.Reason
+		}
+	}
+	if reason != connector.CodeLimitReached {
+		t.Errorf("gap reason %q, gaps %v", reason, gapNames(got))
+	}
+}
+
+// Two instances under different path prefixes on one host are different
+// instances: their agents do not share an id.
+func TestSync_InstancesUnderPathPrefixesDiffer(t *testing.T) {
+	h := n8ntest.Handler(n8ntest.Sample())
+	mux := http.NewServeMux()
+	mux.Handle("/a/", http.StripPrefix("/a", h))
+	mux.Handle("/b/", http.StripPrefix("/b", h))
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	ids := map[string]bool{}
+	for _, prefix := range []string{"/a", "/b/"} {
+		got, err := syncURL(t, srv.URL+prefix)
+		if err != nil {
+			t.Fatalf("Sync %s: %v", prefix, err)
+		}
+		connectortest.Check(t, n8n.New().Info(), got)
+		for _, o := range got.Observations {
+			if ids[o.Fingerprint] {
+				t.Errorf("%s repeats a fingerprint of the other instance", prefix)
+			}
+			ids[o.Fingerprint] = true
+		}
+		if len(got.Observations) == 0 || !strings.Contains(got.Observations[0].Fingerprint, "/"+strings.Trim(prefix, "/")+"/") {
+			t.Errorf("%s: fingerprint %v", prefix, got.Observations)
+		}
 	}
 }
