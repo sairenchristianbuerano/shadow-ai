@@ -1,0 +1,378 @@
+{
+  "connector": "okta",
+  "now": "2026-01-15T09:30:00Z",
+  "settings": {
+    "domain": "acme.okta.com"
+  },
+  "credential_form": "api_token",
+  "endpoints": [
+    "okta"
+  ],
+  "recording": {
+    "exchanges": [
+      {
+        "method": "GET",
+        "path": "/api/v1/apps",
+        "query": "limit=200",
+        "status": 200,
+        "body": [
+          {
+            "id": "0oa1chatgptsaml",
+            "label": "ChatGPT Enterprise",
+            "name": "chatgpt_enterprise",
+            "signOnMode": "SAML_2_0",
+            "status": "ACTIVE"
+          },
+          {
+            "credentials": {
+              "oauthClient": {
+                "client_id": "0oa2claudeoidc"
+              }
+            },
+            "id": "0oa2claudeoidc",
+            "label": "Claude",
+            "name": "oidc_client",
+            "signOnMode": "OPENID_CONNECT",
+            "status": "ACTIVE"
+          },
+          {
+            "id": "0oa3salesforce",
+            "label": "Salesforce.com",
+            "name": "salesforce",
+            "signOnMode": "SAML_2_0",
+            "status": "ACTIVE"
+          },
+          {
+            "id": "0oa4grokker",
+            "label": "Grokker Analytics",
+            "name": "grokker",
+            "signOnMode": "SAML_2_0",
+            "status": "ACTIVE"
+          }
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/logs",
+        "query": "filter=eventType+eq+%22app.oauth2.as.consent.grant%22+or+eventType+eq+%22app.oauth2.consent.grant%22+or+eventType+eq+%22user.authentication.sso%22\u0026limit=1000\u0026since=2025-10-17T09%3A30%3A00.000Z\u0026sortOrder=ASCENDING",
+        "status": 200,
+        "header": {
+          "Link": "\u003c{{base}}/api/v1/logs?filter=eventType+eq+%22app.oauth2.as.consent.grant%22+or+eventType+eq+%22app.oauth2.consent.grant%22+or+eventType+eq+%22user.authentication.sso%22\u0026limit=1000\u0026since=2025-10-17T09%3A30%3A00.000Z\u0026sortOrder=ASCENDING\u003e; rel=\"self\""
+        },
+        "body": [
+          {
+            "actor": {
+              "alternateId": "dana@corp.test",
+              "displayName": "dana@corp.test",
+              "id": "00udan",
+              "type": "User"
+            },
+            "client": {
+              "id": "0oa2claudeoidc"
+            },
+            "eventType": "app.oauth2.as.consent.grant",
+            "outcome": {
+              "result": "SUCCESS"
+            },
+            "published": "2026-01-12T09:30:00.000Z",
+            "target": [
+              {
+                "alternateId": "mcp.read",
+                "displayName": "mcp.read",
+                "id": "scp1",
+                "type": "OAuth2Scope"
+              }
+            ],
+            "uuid": "e-001"
+          },
+          {
+            "actor": {
+              "alternateId": "dana@corp.test",
+              "displayName": "dana@corp.test",
+              "id": "00udan",
+              "type": "User"
+            },
+            "client": {
+              "id": "0oa2claudeoidc"
+            },
+            "eventType": "app.oauth2.as.consent.grant",
+            "outcome": {
+              "result": "SUCCESS"
+            },
+            "published": "2026-01-12T10:30:00.000Z",
+            "target": [
+              {
+                "alternateId": "tickets.read",
+                "displayName": "tickets.read",
+                "id": "scp2",
+                "type": "OAuth2Scope"
+              }
+            ],
+            "uuid": "e-002"
+          },
+          {
+            "actor": {
+              "alternateId": "sam@corp.test",
+              "displayName": "sam@corp.test",
+              "id": "00usam",
+              "type": "User"
+            },
+            "eventType": "user.authentication.sso",
+            "outcome": {
+              "result": "SUCCESS"
+            },
+            "published": "2026-01-13T09:30:00.000Z",
+            "target": [
+              {
+                "alternateId": "ChatGPT Enterprise",
+                "displayName": "ChatGPT Enterprise",
+                "id": "0oa1chatgptsaml",
+                "type": "AppInstance"
+              },
+              {
+                "alternateId": "sam@corp.test",
+                "displayName": "sam@corp.test",
+                "id": "00usam",
+                "type": "User"
+              }
+            ],
+            "uuid": "e-003"
+          },
+          {
+            "actor": {
+              "alternateId": "lee@corp.test",
+              "displayName": "lee@corp.test",
+              "id": "00ulee",
+              "type": "User"
+            },
+            "eventType": "user.authentication.sso",
+            "outcome": {
+              "result": "SUCCESS"
+            },
+            "published": "2026-01-15T04:30:00.000Z",
+            "target": [
+              {
+                "alternateId": "Grokker Analytics",
+                "displayName": "Grokker Analytics",
+                "id": "0oa4grokker",
+                "type": "AppInstance"
+              }
+            ],
+            "uuid": "e-007"
+          },
+          {
+            "actor": {
+              "alternateId": "sam@corp.test",
+              "displayName": "sam@corp.test",
+              "id": "00usam",
+              "type": "User"
+            },
+            "eventType": "user.authentication.sso",
+            "outcome": {
+              "result": "SUCCESS"
+            },
+            "published": "2026-01-15T06:30:00.000Z",
+            "target": [
+              {
+                "alternateId": "Salesforce.com",
+                "displayName": "Salesforce.com",
+                "id": "0oa3salesforce",
+                "type": "AppInstance"
+              }
+            ],
+            "uuid": "e-005"
+          },
+          {
+            "actor": {
+              "alternateId": "sam@corp.test",
+              "displayName": "sam@corp.test",
+              "id": "00usam",
+              "type": "User"
+            },
+            "eventType": "user.authentication.sso",
+            "outcome": {
+              "result": "SUCCESS"
+            },
+            "published": "2026-01-15T07:30:00.000Z",
+            "target": [
+              {
+                "alternateId": "ChatGPT Enterprise",
+                "displayName": "ChatGPT Enterprise",
+                "id": "0oa1chatgptsaml",
+                "type": "AppInstance"
+              }
+            ],
+            "uuid": "e-004"
+          },
+          {
+            "actor": {
+              "alternateId": "svc-batch",
+              "displayName": "Batch",
+              "id": "00usvc",
+              "type": "User"
+            },
+            "eventType": "user.authentication.sso",
+            "outcome": {
+              "result": "SUCCESS"
+            },
+            "published": "2026-01-15T08:30:00.000Z",
+            "target": [
+              {
+                "alternateId": "ChatGPT Enterprise",
+                "displayName": "ChatGPT Enterprise",
+                "id": "0oa1chatgptsaml",
+                "type": "AppInstance"
+              }
+            ],
+            "uuid": "e-006"
+          }
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/logs",
+        "query": "after=7\u0026filter=eventType+eq+%22app.oauth2.as.consent.grant%22+or+eventType+eq+%22app.oauth2.consent.grant%22+or+eventType+eq+%22user.authentication.sso%22\u0026limit=1000\u0026sortOrder=ASCENDING",
+        "status": 200,
+        "header": {
+          "Link": "\u003c{{base}}/api/v1/logs?after=7\u0026filter=eventType+eq+%22app.oauth2.as.consent.grant%22+or+eventType+eq+%22app.oauth2.consent.grant%22+or+eventType+eq+%22user.authentication.sso%22\u0026limit=1000\u0026sortOrder=ASCENDING\u003e; rel=\"self\""
+        },
+        "body": []
+      }
+    ]
+  },
+  "want": {
+    "observations": [
+      {
+        "schema_version": "",
+        "kind": "agent",
+        "collector": "",
+        "source": "idp:acme.okta.com",
+        "observed_at": "2026-01-15T07:30:00Z",
+        "layer": 4,
+        "agent_type": "personal_agent",
+        "name": "ChatGPT",
+        "fingerprint": "oauth:0oa1chatgptsaml:sam@corp.test",
+        "confidence": 70,
+        "evidence": {
+          "event": "user.authentication.sso",
+          "kind": "log_event",
+          "provider": "okta"
+        },
+        "person": "sam@corp.test",
+        "role": "found",
+        "keys": [
+          "oauth-client:okta:0oa1chatgptsaml",
+          "oauth:0oa1chatgptsaml:sam@corp.test"
+        ]
+      },
+      {
+        "schema_version": "",
+        "kind": "principal",
+        "collector": "",
+        "source": "idp:acme.okta.com",
+        "observed_at": "2026-01-15T07:30:00Z",
+        "confidence": 90,
+        "evidence": {
+          "event": "user.authentication.sso",
+          "kind": "log_event",
+          "provider": "okta"
+        },
+        "role": "identity",
+        "keys": [
+          "email:sam@corp.test"
+        ],
+        "attributes": {
+          "address": "sam@corp.test",
+          "principal_type": "person",
+          "provider": "okta"
+        }
+      },
+      {
+        "schema_version": "",
+        "kind": "agent",
+        "collector": "",
+        "source": "idp:acme.okta.com",
+        "observed_at": "2026-01-12T10:30:00Z",
+        "layer": 4,
+        "agent_type": "personal_agent",
+        "name": "Claude",
+        "fingerprint": "oauth:0oa2claudeoidc:dana@corp.test",
+        "confidence": 85,
+        "evidence": {
+          "client_id": "0oa2claudeoidc",
+          "granted_at": "2026-01-12T09:30:00Z",
+          "kind": "oauth_grant",
+          "provider": "okta",
+          "scopes": [
+            "mcp.read",
+            "tickets.read"
+          ]
+        },
+        "person": "dana@corp.test",
+        "role": "found",
+        "keys": [
+          "oauth-client:okta:0oa2claudeoidc",
+          "oauth:0oa2claudeoidc:dana@corp.test"
+        ]
+      },
+      {
+        "schema_version": "",
+        "kind": "grant",
+        "collector": "",
+        "source": "idp:acme.okta.com",
+        "observed_at": "2026-01-12T10:30:00Z",
+        "confidence": 85,
+        "evidence": {
+          "client_id": "0oa2claudeoidc",
+          "granted_at": "2026-01-12T09:30:00Z",
+          "kind": "oauth_grant",
+          "provider": "okta",
+          "scopes": [
+            "mcp.read",
+            "tickets.read"
+          ]
+        },
+        "role": "access",
+        "keys": [
+          "oauth-client:okta:0oa2claudeoidc",
+          "oauth:0oa2claudeoidc:dana@corp.test"
+        ],
+        "attributes": {
+          "app": "Claude",
+          "client_id": "0oa2claudeoidc",
+          "granted_at": "2026-01-12T09:30:00Z",
+          "person": "dana@corp.test",
+          "provider": "okta",
+          "scopes": [
+            "mcp.read",
+            "tickets.read"
+          ]
+        }
+      },
+      {
+        "schema_version": "",
+        "kind": "principal",
+        "collector": "",
+        "source": "idp:acme.okta.com",
+        "observed_at": "2026-01-12T10:30:00Z",
+        "confidence": 90,
+        "evidence": {
+          "event": "app.oauth2.as.consent.grant",
+          "kind": "log_event",
+          "provider": "okta"
+        },
+        "role": "identity",
+        "keys": [
+          "email:dana@corp.test"
+        ],
+        "attributes": {
+          "address": "dana@corp.test",
+          "principal_type": "person",
+          "provider": "okta"
+        }
+      }
+    ],
+    "gaps": null,
+    "unattributed": 1
+  }
+}

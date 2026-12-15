@@ -1,0 +1,317 @@
+{
+  "connector": "m365",
+  "now": "2026-01-15T09:30:00Z",
+  "settings": {
+    "client_id": "6b5a0f3e-9c1d-4e0a-8a52-0d3f4c2b9e11",
+    "tenant_id": "corp.test"
+  },
+  "credential_form": "client_secret",
+  "endpoints": [
+    "entra-login",
+    "entra-graph"
+  ],
+  "recording": {
+    "exchanges": [
+      {
+        "method": "POST",
+        "path": "/corp.test/oauth2/v2.0/token",
+        "status": 200,
+        "body": {
+          "access_token": "fake-token-0000000001",
+          "expires_in": 3599,
+          "token_type": "Bearer"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/servicePrincipals",
+        "query": "$select=id,appId,displayName\u0026$top=100",
+        "status": 200,
+        "body": {
+          "@odata.nextLink": "{{base}}/servicePrincipals?%24select=id%2CappId%2CdisplayName\u0026%24skiptoken=2\u0026%24top=100",
+          "value": [
+            {
+              "appId": "08ad6f98-a4f8-4635-bb8d-f1a3044760f0",
+              "displayName": "M365 MCP Client for Claude",
+              "id": "a1000000-0000-4000-8000-000000000001",
+              "verifiedPublisher": {
+                "displayName": ""
+              }
+            },
+            {
+              "appId": "4f1d2c3b-5a6e-4d7c-9b8a-1e2f3a4b5c6d",
+              "displayName": "ChatGPT",
+              "id": "a1000000-0000-4000-8000-000000000002",
+              "verifiedPublisher": {
+                "displayName": "OpenAI"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/servicePrincipals",
+        "query": "%24select=id%2CappId%2CdisplayName\u0026%24skiptoken=2\u0026%24top=100",
+        "status": 200,
+        "body": {
+          "@odata.nextLink": "{{base}}/servicePrincipals?%24select=id%2CappId%2CdisplayName\u0026%24skiptoken=4\u0026%24top=100",
+          "value": [
+            {
+              "appId": "00000003-0000-0000-c000-000000000000",
+              "appRoles": [
+                {
+                  "id": "810c84a8-4a9e-49e6-bf7d-12d183f40d01",
+                  "value": "Mail.Read"
+                },
+                {
+                  "id": "df021288-bdef-4463-88db-98f22de89214",
+                  "value": "User.Read.All"
+                }
+              ],
+              "displayName": "Microsoft Graph",
+              "id": "a1000000-0000-4000-8000-000000000003",
+              "verifiedPublisher": {
+                "displayName": "Microsoft"
+              }
+            },
+            {
+              "appId": "00000003-0000-0ff1-ce00-000000000000",
+              "displayName": "Office 365 SharePoint Online",
+              "id": "a1000000-0000-4000-8000-000000000004",
+              "verifiedPublisher": {
+                "displayName": "Microsoft"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/servicePrincipals",
+        "query": "%24select=id%2CappId%2CdisplayName\u0026%24skiptoken=4\u0026%24top=100",
+        "status": 200,
+        "body": {
+          "value": [
+            {
+              "appId": "de8bc8b5-d9f9-48b1-a8ad-b748da725064",
+              "displayName": "Graph Explorer",
+              "id": "a1000000-0000-4000-8000-000000000005",
+              "verifiedPublisher": {
+                "displayName": "Microsoft"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/servicePrincipals/a1000000-0000-4000-8000-000000000001/appRoleAssignments",
+        "status": 200,
+        "body": {
+          "value": []
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/servicePrincipals/a1000000-0000-4000-8000-000000000002/appRoleAssignments",
+        "status": 200,
+        "body": {
+          "value": [
+            {
+              "appRoleId": "810c84a8-4a9e-49e6-bf7d-12d183f40d01",
+              "id": "r1",
+              "principalType": "ServicePrincipal",
+              "resourceDisplayName": "Microsoft Graph",
+              "resourceId": "a1000000-0000-4000-8000-000000000003"
+            }
+          ]
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/servicePrincipals/a1000000-0000-4000-8000-000000000003",
+        "query": "$select=id,appId,appRoles",
+        "status": 200,
+        "body": {
+          "appId": "00000003-0000-0000-c000-000000000000",
+          "appRoles": [
+            {
+              "id": "810c84a8-4a9e-49e6-bf7d-12d183f40d01",
+              "value": "Mail.Read"
+            },
+            {
+              "id": "df021288-bdef-4463-88db-98f22de89214",
+              "value": "User.Read.All"
+            }
+          ],
+          "displayName": "Microsoft Graph",
+          "id": "a1000000-0000-4000-8000-000000000003",
+          "verifiedPublisher": {
+            "displayName": "Microsoft"
+          }
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/teams",
+        "query": "$select=id\u0026$top=100",
+        "status": 200,
+        "body": {
+          "value": [
+            {
+              "id": "c3000000-0000-4000-8000-000000000001"
+            },
+            {
+              "id": "c3000000-0000-4000-8000-000000000002"
+            }
+          ]
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/teams/c3000000-0000-4000-8000-000000000001/permissionGrants",
+        "status": 200,
+        "body": {
+          "value": [
+            {
+              "clientAppId": "08ad6f98-a4f8-4635-bb8d-f1a3044760f0",
+              "clientId": "a1000000-0000-4000-8000-000000000001",
+              "id": "p1",
+              "permission": "ChannelMessage.Read.Group",
+              "permissionType": "Application",
+              "resourceAppId": "00000003-0000-0000-c000-000000000000"
+            }
+          ]
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/teams/c3000000-0000-4000-8000-000000000002/permissionGrants",
+        "status": 200,
+        "body": {
+          "value": []
+        }
+      }
+    ]
+  },
+  "want": {
+    "observations": [
+      {
+        "schema_version": "",
+        "kind": "agent",
+        "collector": "",
+        "source": "saas:m365-corp.test",
+        "observed_at": "2026-01-15T09:30:00Z",
+        "layer": 4,
+        "agent_type": "personal_agent",
+        "name": "Claude (app permissions)",
+        "fingerprint": "platform:entra:08ad6f98-a4f8-4635-bb8d-f1a3044760f0",
+        "confidence": 95,
+        "evidence": {
+          "client_id": "08ad6f98-a4f8-4635-bb8d-f1a3044760f0",
+          "kind": "oauth_grant",
+          "provider": "m365",
+          "scopes": [
+            "rsc:ChannelMessage.Read.Group"
+          ]
+        },
+        "role": "found",
+        "keys": [
+          "entra-app:08ad6f98-a4f8-4635-bb8d-f1a3044760f0",
+          "oauth-client:entra:08ad6f98-a4f8-4635-bb8d-f1a3044760f0",
+          "platform:entra:08ad6f98-a4f8-4635-bb8d-f1a3044760f0"
+        ]
+      },
+      {
+        "schema_version": "",
+        "kind": "grant",
+        "collector": "",
+        "source": "saas:m365-corp.test",
+        "observed_at": "2026-01-15T09:30:00Z",
+        "confidence": 95,
+        "evidence": {
+          "client_id": "08ad6f98-a4f8-4635-bb8d-f1a3044760f0",
+          "kind": "oauth_grant",
+          "provider": "m365",
+          "scopes": [
+            "rsc:ChannelMessage.Read.Group"
+          ]
+        },
+        "role": "access",
+        "keys": [
+          "entra-app:08ad6f98-a4f8-4635-bb8d-f1a3044760f0",
+          "oauth-client:entra:08ad6f98-a4f8-4635-bb8d-f1a3044760f0",
+          "platform:entra:08ad6f98-a4f8-4635-bb8d-f1a3044760f0"
+        ],
+        "attributes": {
+          "app": "Claude",
+          "client_id": "08ad6f98-a4f8-4635-bb8d-f1a3044760f0",
+          "provider": "m365",
+          "scopes": [
+            "rsc:ChannelMessage.Read.Group"
+          ]
+        }
+      },
+      {
+        "schema_version": "",
+        "kind": "agent",
+        "collector": "",
+        "source": "saas:m365-corp.test",
+        "observed_at": "2026-01-15T09:30:00Z",
+        "layer": 4,
+        "agent_type": "personal_agent",
+        "name": "ChatGPT (app permissions)",
+        "fingerprint": "platform:entra:4f1d2c3b-5a6e-4d7c-9b8a-1e2f3a4b5c6d",
+        "confidence": 85,
+        "evidence": {
+          "client_id": "4f1d2c3b-5a6e-4d7c-9b8a-1e2f3a4b5c6d",
+          "kind": "oauth_grant",
+          "provider": "m365",
+          "scopes": [
+            "application:Mail.Read"
+          ]
+        },
+        "role": "found",
+        "keys": [
+          "entra-app:4f1d2c3b-5a6e-4d7c-9b8a-1e2f3a4b5c6d",
+          "oauth-client:entra:4f1d2c3b-5a6e-4d7c-9b8a-1e2f3a4b5c6d",
+          "platform:entra:4f1d2c3b-5a6e-4d7c-9b8a-1e2f3a4b5c6d"
+        ]
+      },
+      {
+        "schema_version": "",
+        "kind": "grant",
+        "collector": "",
+        "source": "saas:m365-corp.test",
+        "observed_at": "2026-01-15T09:30:00Z",
+        "confidence": 85,
+        "evidence": {
+          "client_id": "4f1d2c3b-5a6e-4d7c-9b8a-1e2f3a4b5c6d",
+          "kind": "oauth_grant",
+          "provider": "m365",
+          "scopes": [
+            "application:Mail.Read"
+          ]
+        },
+        "role": "access",
+        "keys": [
+          "entra-app:4f1d2c3b-5a6e-4d7c-9b8a-1e2f3a4b5c6d",
+          "oauth-client:entra:4f1d2c3b-5a6e-4d7c-9b8a-1e2f3a4b5c6d",
+          "platform:entra:4f1d2c3b-5a6e-4d7c-9b8a-1e2f3a4b5c6d"
+        ],
+        "attributes": {
+          "admin_consent": true,
+          "app": "ChatGPT",
+          "client_id": "4f1d2c3b-5a6e-4d7c-9b8a-1e2f3a4b5c6d",
+          "provider": "m365",
+          "scopes": [
+            "application:Mail.Read"
+          ]
+        }
+      }
+    ],
+    "gaps": null,
+    "unattributed": 0
+  }
+}
