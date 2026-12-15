@@ -1,0 +1,260 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/trustabl/shadow-ai/connector"
+	"github.com/trustabl/shadow-ai/connector/connectortest"
+	"github.com/trustabl/shadow-ai/connectors/all"
+	"github.com/trustabl/shadow-ai/detect"
+	"github.com/trustabl/shadow-ai/detect/detecttest"
+	"github.com/trustabl/shadow-ai/state"
+)
+
+func planted() string { return "tok-" + strconv.Itoa(os.Getpid()) }
+
+func tokenSpec() connector.Spec {
+	return connector.Spec{
+		Credentials: []connector.CredentialForm{
+			{Name: "token", Fields: []connector.Field{{Name: "token", Required: true}}},
+		},
+	}
+}
+
+func fakeSource(id string, probes ...connector.Probe) *connectortest.Fake {
+	f := connectortest.NewFake(id)
+	f.Meta.Spec = tokenSpec()
+	f.Meta.Probes = probes
+	return f
+}
+
+func registryOf(t *testing.T, cs ...connector.Connector) *connector.Registry {
+	t.Helper()
+	reg, err := connector.NewRegistry(cs...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reg
+}
+
+// threeSources are okta (app found, no credential), github (a borrowed CLI
+// session) and slack (nothing found, tested live).
+func threeSources(t *testing.T) *connector.Registry {
+	okta := fakeSource("okta", connector.Probe{Kind: connector.ProbeApp, Name: "Okta Verify"})
+	github := fakeSource("github", connector.Probe{Kind: connector.ProbeCommand, Name: "gh"})
+	github.Meta.Roles = []connector.Role{connector.RoleFound, connector.RoleIdentity, connector.RoleAccess}
+	github.DetectFunc = func(context.Context, connector.Env) (connector.Availability, error) {
+		return connector.Availability{Detected: true, From: "gh auth token", Credential: map[string]string{"token": planted()}}, nil
+	}
+	slack := fakeSource("slack", connector.Probe{Kind: connector.ProbeApp, Name: "Slack"})
+	slack.Meta.Tested = connector.Tested{Date: "2026-11-01", Tenant: connector.TenantTrial}
+	return registryOf(t, okta, github, slack)
+}
+
+func machine() detecttest.Machine {
+	return detecttest.Machine{GOOS: "linux", Home: "/home/dana", Path: map[string]string{"gh": "/usr/bin/gh"}, Apps: []string{"Okta Verify"}}
+}
+
+func TestDoctor_NoConnectors(t *testing.T) {
+	reg, err := all.Registry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := runDeps(testDeps(t, reg, machine()), "doctor")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	for _, want := range []string{"Trustabl Discover doctor\n", "signatures: ", "keychain: available\n", "CI: not detected\n", "No connectors are built into this version.\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "SOURCE") {
+		t.Errorf("an empty registry printed a table:\n%s", out)
+	}
+}
+
+func TestDoctor_Table(t *testing.T) {
+	code, out, errOut := runDeps(testDeps(t, threeSources(t), machine()), "doctor")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	t.Log("\n" + out)
+	for _, want := range []string{
+		"SOURCE", "DETECTED BY", "missing", "connected", "not detected",
+		"gh auth token (borrowed)", "Okta Verify app", "gh on PATH",
+		"found, identity, access", "live 2026-11-01", "untested",
+		`okta: run "trustabl-discover connect okta" to add a credential`,
+		"Untested sources have never run against a real account. Use them at your own risk.\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q", want)
+		}
+	}
+	if strings.Count(out, "Untested sources have never run") != 1 {
+		t.Error("the untested line is not printed exactly once")
+	}
+	if strings.Contains(out, planted()) || strings.Contains(errOut, planted()) {
+		t.Error("a credential value was printed")
+	}
+}
+
+func TestDoctor_SkippedPromptShows(t *testing.T) {
+	d := testDeps(t, threeSources(t), machine())
+	dir, _ := d.stateDir()
+	st, err := state.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.MarkSkipped("okta"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := runDeps(d, "doctor")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	if !strings.Contains(out, "none (prompt skipped)") {
+		t.Errorf("output lacks the skip:\n%s", out)
+	}
+}
+
+func TestDoctor_YesAndCI(t *testing.T) {
+	_, out, _ := runDeps(testDeps(t, threeSources(t), machine()), "doctor", "--yes")
+	if !strings.Contains(out, "--yes: no prompts; a borrowed credential is used only for a source named with --only.\n") || !strings.Contains(out, "github  not named") {
+		t.Errorf("--yes output wrong:\n%s", out)
+	}
+	_, out, _ = runDeps(testDeps(t, threeSources(t), machine()), "doctor", "--yes", "--only", "github")
+	if !strings.Contains(out, "github  connected") || strings.Contains(out, "github  not named") {
+		t.Errorf("--yes --only github output wrong:\n%s", out)
+	}
+	m := machine()
+	m.Vars = map[string]string{"GITHUB_ACTIONS": "true"}
+	_, out, _ = runDeps(testDeps(t, threeSources(t), m), "doctor")
+	if !strings.Contains(out, "CI: detected (GITHUB_ACTIONS). No prompts;") {
+		t.Errorf("CI line wrong:\n%s", out)
+	}
+}
+
+func TestDoctor_UnknownOnlyIsNotEchoed(t *testing.T) {
+	code, out, errOut := runDeps(testDeps(t, threeSources(t), machine()), "doctor", "--only", planted())
+	if code != 2 {
+		t.Fatalf("exit %d, want 2", code)
+	}
+	if strings.Contains(out, planted()) || strings.Contains(errOut, planted()) {
+		t.Error("the unknown name was echoed")
+	}
+}
+
+func TestDoctor_KeychainDown(t *testing.T) {
+	d := testDeps(t, threeSources(t), machine())
+	d.keyring = func(bool) detect.Keyring { return detecttest.BrokenKeyring(t, errors.New("locked")) }
+	code, out, _ := runDeps(d, "doctor")
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if !strings.Contains(out, "keychain: not available (") || !strings.Contains(out, "Credentials come from environment variables only.") {
+		t.Errorf("keychain line wrong:\n%s", out)
+	}
+}
+
+func TestDoctor_StaleSignatures(t *testing.T) {
+	code, _, errOut := runDepsAt(200, testDeps(t, threeSources(t), machine()), "doctor")
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if !strings.Contains(errOut, "warning: the detection data is 200 days old") {
+		t.Errorf("no stale warning: %q", errOut)
+	}
+}
+
+func TestDoctor_NoSecretPrinted(t *testing.T) {
+	m := machine()
+	m.Vars = map[string]string{"TRUSTABL_OKTA_TOKEN": planted()}
+	code, out, errOut := runDeps(testDeps(t, threeSources(t), m), "doctor")
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if !strings.Contains(out, "TRUSTABL_OKTA_TOKEN") {
+		t.Errorf("the variable name is not shown:\n%s", out)
+	}
+	if strings.Contains(out, planted()) || strings.Contains(errOut, planted()) {
+		t.Error("a credential value was printed")
+	}
+}
+
+func scopedSource(access connector.Access, scopes ...string) *connector.Registry {
+	f := fakeSource("github", connector.Probe{Kind: connector.ProbeCommand, Name: "gh"})
+	f.DetectFunc = func(context.Context, connector.Env) (connector.Availability, error) {
+		return connector.Availability{Detected: true, From: "gh auth token", Credential: map[string]string{"token": planted()},
+			Access: access, Scopes: scopes}, nil
+	}
+	reg, err := connector.NewRegistry(f)
+	if err != nil {
+		panic(err)
+	}
+	return reg
+}
+
+func TestDoctor_AccessLines(t *testing.T) {
+	cases := []struct {
+		access  connector.Access
+		scopes  []string
+		want    []string
+		notWant []string
+	}{
+		{connector.AccessRead, []string{"repo:read"}, []string{"github: access: read, scopes: repo:read."}, []string{"read-only credential is safer"}},
+		{connector.AccessRead, nil, []string{"github: access: read, scopes: none reported."}, []string{"read-only credential is safer"}},
+		{connector.AccessWrite, []string{"repo", "gist"}, []string{"github: access: write, scopes: repo, gist.",
+			"github: this credential can change data. Discover makes read-only calls only, but a read-only credential is safer: trustabl-discover connect github"}, nil},
+		{connector.AccessAdmin, []string{"admin:org"}, []string{"github: access: admin, scopes: admin:org.",
+			"github: this credential has admin rights. Discover makes read-only calls only, but a read-only credential is safer: trustabl-discover connect github"}, nil},
+	}
+	for _, c := range cases {
+		_, out, _ := runDeps(testDeps(t, scopedSource(c.access, c.scopes...), machine()), "doctor")
+		for _, w := range c.want {
+			if !strings.Contains(out, w) {
+				t.Errorf("%s: output lacks %q:\n%s", c.access, w, out)
+			}
+		}
+		for _, w := range c.notWant {
+			if strings.Contains(out, w) {
+				t.Errorf("%s: output holds %q", c.access, w)
+			}
+		}
+	}
+}
+
+func TestDoctor_ElevatedLine(t *testing.T) {
+	_, out, _ := runDeps(testDeps(t, threeSources(t), machine()), "doctor")
+	if strings.Contains(out, "elevated:") {
+		t.Error("elevated line shown for a normal run")
+	}
+	m := machine()
+	m.Elevated = true
+	_, out, _ = runDeps(testDeps(t, threeSources(t), m), "doctor")
+	if !strings.Contains(out, "elevated: yes. Programs on PATH are not run, so CLI sessions are not borrowed.\n") {
+		t.Errorf("no elevated line:\n%s", out)
+	}
+}
+
+func TestDoctor_RejectsArgumentWithoutEchoingIt(t *testing.T) {
+	arg := planted()
+	code, out, errOut := runDeps(testDeps(t, threeSources(t), machine()), "doctor", arg)
+	if code != 2 || !strings.Contains(errOut, "doctor takes no arguments") {
+		t.Errorf("exit %d: %s", code, errOut)
+	}
+	if strings.Contains(out, arg) || strings.Contains(errOut, arg) {
+		t.Error("the argument was echoed")
+	}
+}

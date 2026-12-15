@@ -1,0 +1,371 @@
+package detect
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/trustabl/shadow-ai/connector"
+)
+
+// The statuses of a source.
+const (
+	StatusReady       = "connected"
+	StatusMissing     = "missing"
+	StatusIncomplete  = "incomplete"
+	StatusRefused     = "refused"
+	StatusFailed      = "detection failed"
+	StatusNotDetected = "not detected"
+	StatusLeftOut     = "left out"
+	StatusNotNamed    = "not named"
+)
+
+const (
+	defaultConcurrency = 4
+	defaultDetectTime  = 30 * time.Second
+	graceAfterDeadline = time.Second
+	borrowedPrefix     = "TRUSTABL_"
+)
+
+// Source is what the survey found for one connector. It never shows a
+// credential when printed or logged.
+type Source struct {
+	ID   string
+	Info connector.Info
+	// Status is one of the Status constants.
+	Status string
+	// Why says more about a status that is not connected. It never holds a
+	// value.
+	Why string
+	// Detected is true when a probe matched or Detect said so.
+	Detected bool
+	// Signals are the probes that matched, and those Detect named.
+	Signals []connector.Probe
+	// Origin, From and Form describe the credential in use.
+	Origin Origin
+	From   string
+	Form   string
+	// Settings are the merged settings.
+	Settings   map[string]string
+	Credential Secret
+	// Validated is true when the vendor accepted a credential Detect found.
+	Validated bool
+	// Scopes and Access come from Detect, and only when its credential is the
+	// one in use.
+	Scopes []string
+	Access connector.Access
+	// Skipped is true when the person chose to skip this source before.
+	Skipped bool
+	Notes   []string
+}
+
+// Borrowed is true when the credential in use is one Detect found on this
+// machine and not one given to this tool.
+func (s Source) Borrowed() bool {
+	return s.Origin == OriginFound && !strings.HasPrefix(s.From, borrowedPrefix)
+}
+
+// Store is the part of the saved state the survey reads and a run writes.
+type Store interface {
+	Announced(connector string) bool
+	MarkAnnounced(connector string) error
+	Skipped(connector string) bool
+	MarkSkipped(connector string) error
+}
+
+// Options sets up a survey.
+type Options struct {
+	Registry *connector.Registry
+	Machine  Machine
+	Keyring  Keyring
+	Store    Store
+	Terminal Terminal
+	// Yes means nobody can be asked.
+	Yes bool
+	// Only limits the survey to these sources. Skip leaves these out. Named
+	// are the sources the command line names, which may use a borrowed
+	// credential when unattended.
+	Only, Skip, Named []string
+	Client            *connector.Client
+	Log               *slog.Logger
+	// Concurrency is how many Detect calls run at once. Zero is 4.
+	Concurrency int
+	// Timeout limits one Detect call. Zero is 30 seconds.
+	Timeout time.Duration
+}
+
+// Plan is the survey's answer: one Source for each connector, in id order.
+type Plan struct {
+	// CI names the variable that says this is a CI run, or is empty.
+	CI string
+	// Yes is the --yes flag.
+	Yes bool
+	// Unattended is true under --yes or in CI.
+	Unattended  bool
+	Interactive bool
+	// Elevated is true when the tool runs as root, SYSTEM or elevated.
+	Elevated    bool
+	Keychain    bool
+	KeychainWhy string
+	Sources     []Source
+
+	reg *connector.Registry
+}
+
+// Jobs lists the connected sources, in id order, as jobs for the runner. Each
+// job has its own copy of the settings and the credential, and never carries
+// scopes.
+func (p *Plan) Jobs() []connector.Job {
+	var jobs []connector.Job
+	for _, s := range p.Sources {
+		if s.Status != StatusReady || p.reg == nil {
+			continue
+		}
+		c, ok := p.reg.Get(s.ID)
+		if !ok {
+			continue
+		}
+		jobs = append(jobs, connector.Job{
+			Connector:  c,
+			Settings:   maps.Clone(s.Settings),
+			Credential: s.Credential.Clone(),
+		})
+	}
+	return jobs
+}
+
+// outcome is what one Detect call came to.
+type outcome struct {
+	avail connector.Availability
+	err   error
+	// cause is empty on success, else timeout, panic, a Problem code or error.
+	cause string
+}
+
+func unknownIDs(reg *connector.Registry, lists ...[]string) error {
+	known := reg.IDs()
+	for _, l := range lists {
+		for _, id := range l {
+			if !slices.Contains(known, id) {
+				list := "none"
+				if len(known) > 0 {
+					list = strings.Join(known, ", ")
+				}
+				return fmt.Errorf("detect: there is no source with that name. Known sources: %s", list)
+			}
+		}
+	}
+	return nil
+}
+
+func discardLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+
+// causeOf names why a Detect call failed. It never holds the error text.
+func causeOf(err error) string {
+	var p *connector.Problem
+	var api *connector.APIError
+	switch {
+	case errors.As(err, &p), errors.As(err, &api), errors.Is(err, connector.ErrBudgetSpent),
+		errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+		return connector.ProblemOf(err).Code
+	}
+	return "error"
+}
+
+// callDetect runs one Detect with its own time limit and a recover, and gives
+// up a little after the limit even if the call does not return.
+func callDetect(ctx context.Context, c connector.Connector, env connector.Env, timeout time.Duration) outcome {
+	cctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	done := make(chan outcome, 1)
+	go func() {
+		defer func() {
+			if recover() != nil {
+				done <- outcome{cause: "panic", err: errors.New("detect: the connector panicked")}
+			}
+		}()
+		a, err := c.Detect(cctx, env)
+		o := outcome{avail: a, err: err}
+		if err != nil {
+			o.cause = causeOf(err)
+		}
+		done <- o
+	}()
+	timer := time.NewTimer(timeout + graceAfterDeadline)
+	defer timer.Stop()
+	select {
+	case o := <-done:
+		return o
+	case <-timer.C:
+		return outcome{cause: "timeout", err: errors.New("detect: the connector did not answer in time")}
+	}
+}
+
+func cloneAvail(a connector.Availability) connector.Availability {
+	a.Credential = maps.Clone(a.Credential)
+	a.Settings = maps.Clone(a.Settings)
+	a.Signals = slices.Clone(a.Signals)
+	a.Scopes = slices.Clone(a.Scopes)
+	return a
+}
+
+func mergeSignals(a, b []connector.Probe) []connector.Probe {
+	out := slices.Clone(a)
+	for _, p := range b {
+		if !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// Survey finds which sources are present and which credential each would
+// use. It asks nothing and writes nothing. Sources come back in id order, so
+// the plan is the same whatever order the Detect calls finish in.
+func Survey(ctx context.Context, o Options) (*Plan, error) {
+	reg := o.Registry
+	if reg == nil {
+		reg, _ = connector.NewRegistry()
+	}
+	if err := unknownIDs(reg, o.Only, o.Skip, o.Named); err != nil {
+		return nil, err
+	}
+	log := o.Log
+	if log == nil {
+		log = discardLog()
+	}
+	client := o.Client
+	if client == nil {
+		client = connector.NewClient(connector.ClientOptions{Log: log})
+	}
+	concurrency := o.Concurrency
+	if concurrency <= 0 {
+		concurrency = defaultConcurrency
+	}
+	timeout := o.Timeout
+	if timeout <= 0 {
+		timeout = defaultDetectTime
+	}
+	m := o.Machine
+	getenv := m.Getenv
+	if getenv == nil {
+		getenv = func(string) (string, bool) { return "", false }
+	}
+
+	plan := &Plan{reg: reg, Yes: o.Yes, Elevated: m.Elevated}
+	plan.CI = CIVariable(m.Getenv)
+	plan.Unattended = o.Yes || plan.CI != ""
+	plan.Interactive = !plan.Unattended && o.Terminal != nil && o.Terminal.Interactive()
+	if o.Keyring == nil {
+		plan.KeychainWhy = "no keychain was given"
+	} else {
+		plan.Keychain, plan.KeychainWhy = o.Keyring.Available()
+	}
+
+	ids := reg.IDs()
+	n := len(ids)
+	leftOut := make([]string, n)
+	signals := make([][]connector.Probe, n)
+	outcomes := make([]outcome, n)
+	pr := newProber(m)
+	for i, id := range ids {
+		switch {
+		case slices.Contains(o.Skip, id):
+			leftOut[i] = "left out with --skip"
+		case len(o.Only) > 0 && !slices.Contains(o.Only, id):
+			leftOut[i] = "not named with --only"
+		}
+		if leftOut[i] == "" {
+			c, _ := reg.Get(id)
+			signals[i] = pr.match(c.Info().Probes)
+		}
+	}
+
+	sem := make(chan struct{}, concurrency)
+	var wg sync.WaitGroup
+	for i, id := range ids {
+		if leftOut[i] != "" {
+			continue
+		}
+		c, _ := reg.Get(id)
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			outcomes[i] = callDetect(ctx, c, m.Env(id, client, log), timeout)
+		}()
+	}
+	wg.Wait()
+
+	for i, id := range ids {
+		c, _ := reg.Get(id)
+		info := c.Info()
+		src := Source{ID: id, Info: info}
+		if leftOut[i] != "" {
+			src.Status, src.Why = StatusLeftOut, leftOut[i]
+			plan.Sources = append(plan.Sources, src)
+			continue
+		}
+		out := outcomes[i]
+		refused := out.err != nil && out.cause == connector.CodeCredentialRefused
+		failed := out.err != nil && !refused
+		found := cloneAvail(out.avail)
+		if out.err != nil {
+			wasFound := len(found.Credential) > 0 || found.Detected
+			found = connector.Availability{Detected: refused && wasFound}
+		}
+		src.Signals = mergeSignals(signals[i], found.Signals)
+		src.Detected = len(signals[i]) > 0 || found.Detected
+		found.Detected = src.Detected
+
+		var item *Item
+		var itemErr error
+		if plan.Keychain {
+			it, err := o.Keyring.Get(id)
+			if err == nil {
+				item = &it
+			}
+			itemErr = err
+		}
+		r := resolve(info, getenv, item, itemErr, found)
+
+		src.Status, src.Why = r.status, r.why
+		src.Origin, src.From, src.Form = r.origin, r.from, r.form
+		src.Settings, src.Credential = r.settings, r.credential
+		src.Notes = r.notes
+		none := r.status == StatusMissing || r.status == StatusNotDetected
+		switch {
+		case refused && none:
+			src.Status, src.Why = StatusRefused, "the credential found for this source was refused"
+		case refused && r.status == StatusReady:
+			src.Notes = append(src.Notes, "the credential found for this source was refused")
+		case failed && (none || (r.status == StatusReady && r.origin == "")):
+			src.Status, src.Why = StatusFailed, out.cause
+		case failed && r.status == StatusReady:
+			src.Notes = append(src.Notes, "detection failed ("+out.cause+")")
+		}
+		if r.origin == OriginFound {
+			src.Validated = found.Validated
+			src.Scopes = found.Scopes
+			src.Access = found.Access
+		}
+		if src.Status == StatusReady && src.Borrowed() && plan.Unattended &&
+			!slices.Contains(o.Only, id) && !slices.Contains(o.Named, id) {
+			src.Status = StatusNotNamed
+			src.Why = "a borrowed credential runs under --yes or in CI only for a source named with --only"
+		}
+		if o.Store != nil {
+			src.Skipped = o.Store.Skipped(id)
+		}
+		plan.Sources = append(plan.Sources, src)
+	}
+	return plan, nil
+}

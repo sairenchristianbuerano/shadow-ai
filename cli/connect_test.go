@@ -1,0 +1,353 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/trustabl/shadow-ai/connector"
+	"github.com/trustabl/shadow-ai/connector/connectortest"
+	"github.com/trustabl/shadow-ai/detect"
+	"github.com/trustabl/shadow-ai/detect/detecttest"
+	"github.com/trustabl/shadow-ai/state"
+)
+
+func oktaConnectSpec() connector.Spec {
+	return connector.Spec{
+		Settings: []connector.Field{{Name: "domain", Required: true}, {Name: "client_id"}},
+		Credentials: []connector.CredentialForm{
+			{Name: "token", Fields: []connector.Field{{Name: "token", Required: true, Check: func(v string) string {
+				if strings.HasPrefix(v, "bad") {
+					return "is not a valid token"
+				}
+				return ""
+			}}}},
+			{Name: "private_key", Fields: []connector.Field{{Name: "key_id", Required: true}, {Name: "private_key", Required: true}}},
+		},
+		FormSettings:    map[string][]string{"private_key": {"client_id"}},
+		AddressSettings: []string{"domain"},
+	}
+}
+
+func oktaConnectFake() *connectortest.Fake {
+	f := connectortest.NewFake("okta")
+	f.Meta.Name = "Okta"
+	f.Meta.Spec = oktaConnectSpec()
+	f.Meta.Probes = []connector.Probe{{Kind: connector.ProbeApp, Name: "Okta Verify"}}
+	return f
+}
+
+// connectDeps is testDeps with a scripted terminal.
+func connectDeps(t *testing.T, reg *connector.Registry) (deps, *detecttest.Terminal) {
+	t.Helper()
+	d := testDeps(t, reg, machine())
+	term := detecttest.NewTerminal(t)
+	d.terminal = func(io.Writer) detect.Terminal { return term }
+	return d, term
+}
+
+func TestConnect_StoresToken(t *testing.T) {
+	tok := planted()
+	d, term := connectDeps(t, registryOf(t, oktaConnectFake()))
+	term.Line("acme.okta.com").Secret(tok)
+	code, out, errOut := runDeps(d, "connect", "okta", "--form", "token")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	if out != "Stored the okta credential in the OS keychain. It is checked the next time a run reads okta.\n" {
+		t.Errorf("output: %q", out)
+	}
+	item, err := d.keyring(true).Get("okta")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if item.Form != "token" || item.Settings["domain"] != "acme.okta.com" || item.Credential["token"] != tok {
+		t.Errorf("stored item wrong: form %q settings %v", item.Form, item.Settings)
+	}
+	tr := term.Transcript()
+	t.Log("\n" + tr)
+	if !strings.Contains(tr, "  token (hidden): [hidden]") || strings.Contains(tr+out+errOut, tok) {
+		t.Errorf("transcript wrong or a value leaked:\n%s", tr)
+	}
+}
+
+func TestConnect_FormFlag(t *testing.T) {
+	d, term := connectDeps(t, registryOf(t, oktaConnectFake()))
+	term.Line("acme.okta.com").Line("0oa1").Secret("kid-1").Secret("pem-1")
+	code, _, errOut := runDeps(d, "connect", "okta", "--form", "private_key")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	want := "  domain: acme.okta.com\n  client_id: 0oa1\n  key_id (hidden): [hidden]\n  private_key (hidden): [hidden]\n"
+	if term.Transcript() != want {
+		t.Errorf("transcript:\n%s\nwant:\n%s", term.Transcript(), want)
+	}
+	item, _ := d.keyring(true).Get("okta")
+	if item.Form != "private_key" || item.Settings["client_id"] != "0oa1" {
+		t.Errorf("item wrong: %v %v", item.Form, item.Settings)
+	}
+}
+
+func TestConnect_AsksForForm(t *testing.T) {
+	d, term := connectDeps(t, registryOf(t, oktaConnectFake()))
+	term.Line("private_key").Line("acme.okta.com").Line("0oa1").Secret("kid-1").Secret("pem-1")
+	code, _, errOut := runDeps(d, "connect", "okta")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	tr := term.Transcript()
+	if !strings.HasPrefix(tr, "Okta takes one of these credentials: token, private_key.\nWhich one? [token]: private_key\n") {
+		t.Errorf("transcript:\n%s", tr)
+	}
+	item, _ := d.keyring(true).Get("okta")
+	if item.Form != "private_key" {
+		t.Errorf("form %q", item.Form)
+	}
+}
+
+func TestConnect_UnknownForm(t *testing.T) {
+	d, _ := connectDeps(t, registryOf(t, oktaConnectFake()))
+	code, _, errOut := runDeps(d, "connect", "okta", "--form", "nope")
+	if code != 2 || !strings.Contains(errOut, "okta has no credential form with that name. Forms: token, private_key") {
+		t.Errorf("exit %d: %s", code, errOut)
+	}
+}
+
+func TestConnect_DefaultsFromVariablesAndItem(t *testing.T) {
+	tok := planted()
+	m := machine()
+	m.Vars = map[string]string{"TRUSTABL_OKTA_DOMAIN": "env.okta.com"}
+	d := testDeps(t, registryOf(t, oktaConnectFake()), m)
+	term := detecttest.NewTerminal(t)
+	d.terminal = func(io.Writer) detect.Terminal { return term }
+	term.Line("").Secret(tok)
+	if code, _, errOut := runDeps(d, "connect", "okta", "--form", "token"); code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	if !strings.HasPrefix(term.Transcript(), "  domain [env.okta.com]: \n") {
+		t.Errorf("transcript:\n%s", term.Transcript())
+	}
+	item, _ := d.keyring(true).Get("okta")
+	if item.Settings["domain"] != "env.okta.com" {
+		t.Errorf("settings %v", item.Settings)
+	}
+
+	// Without the variable, the stored item gives the default.
+	d.machine = func() detect.Machine { return machine().Machine() }
+	term.Line("").Secret(tok)
+	if code, _, errOut := runDeps(d, "connect", "okta", "--form", "token"); code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	if !strings.Contains(term.Transcript(), "  domain [env.okta.com]: \n") {
+		t.Errorf("transcript:\n%s", term.Transcript())
+	}
+}
+
+func TestConnect_NeedsATerminal(t *testing.T) {
+	d := testDeps(t, registryOf(t, oktaConnectFake()), machine())
+	code, _, errOut := runDeps(d, "connect", "okta")
+	if code != 2 || !strings.Contains(errOut, "needs a terminal") || !strings.Contains(errOut, "TRUSTABL_OKTA_TOKEN") {
+		t.Errorf("exit %d: %s", code, errOut)
+	}
+}
+
+func TestConnect_NoKeychain(t *testing.T) {
+	d, _ := connectDeps(t, registryOf(t, oktaConnectFake()))
+	kr := detecttest.BrokenKeyring(t, errors.New("locked"))
+	d.keyring = func(bool) detect.Keyring { return kr }
+	code, _, errOut := runDeps(d, "connect", "okta")
+	if code != 2 || !strings.Contains(errOut, "there is no OS keychain here (") || !strings.Contains(errOut, "TRUSTABL_OKTA_TOKEN") {
+		t.Errorf("exit %d: %s", code, errOut)
+	}
+}
+
+func TestConnect_BadValueNotStored(t *testing.T) {
+	d, term := connectDeps(t, registryOf(t, oktaConnectFake()))
+	bad := "bad-" + planted()
+	term.Line("acme.okta.com").Secret(bad)
+	code, out, errOut := runDeps(d, "connect", "okta", "--form", "token")
+	if code != 2 || !strings.Contains(errOut, "credential.token is not a valid token, so nothing was stored") {
+		t.Errorf("exit %d: %s", code, errOut)
+	}
+	if _, err := d.keyring(true).Get("okta"); !errors.Is(err, detect.ErrNotStored) {
+		t.Errorf("Get: %v", err)
+	}
+	if strings.Contains(out+errOut+term.Transcript(), bad) {
+		t.Error("the value was shown")
+	}
+}
+
+func TestConnect_EndOfInput(t *testing.T) {
+	d, term := connectDeps(t, registryOf(t, oktaConnectFake()))
+	term.Line("acme.okta.com").EOF()
+	code, _, errOut := runDeps(d, "connect", "okta", "--form", "token")
+	if code != 2 || !strings.Contains(errOut, "no answer was given, so nothing was stored") {
+		t.Errorf("exit %d: %s", code, errOut)
+	}
+	if _, err := d.keyring(true).Get("okta"); !errors.Is(err, detect.ErrNotStored) {
+		t.Errorf("Get: %v", err)
+	}
+}
+
+func TestConnect_NeverEchoesTheArgument(t *testing.T) {
+	d, term := connectDeps(t, registryOf(t, oktaConnectFake()))
+	tok := planted()
+	code, out, errOut := runDeps(d, "connect", tok)
+	if code != 2 || !strings.Contains(errOut, "there is no source with that name. Known sources: okta") {
+		t.Errorf("exit %d: %s", code, errOut)
+	}
+	if strings.Contains(out+errOut+term.Transcript(), tok) {
+		t.Error("the argument was echoed")
+	}
+}
+
+func TestConnect_NoConnectors(t *testing.T) {
+	d, _ := connectDeps(t, registryOf(t))
+	code, _, errOut := runDeps(d, "connect", "okta")
+	if code != 2 || !strings.Contains(errOut, "No connectors are built into this version.") {
+		t.Errorf("exit %d: %s", code, errOut)
+	}
+}
+
+func TestConnect_NoCredentialSource(t *testing.T) {
+	f := connectortest.NewFake("plain")
+	d, _ := connectDeps(t, registryOf(t, f))
+	code, out, errOut := runDeps(d, "connect", "plain")
+	if code != 0 || out != "plain takes no credential.\n" {
+		t.Errorf("exit %d: %q %s", code, out, errOut)
+	}
+}
+
+func storeOkta(t *testing.T, d deps) {
+	t.Helper()
+	err := d.keyring(true).Set("okta", detect.Item{Form: "token", Settings: map[string]string{"domain": "acme.okta.com"}, Credential: detect.Secret{"token": planted()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDisconnect_Removes(t *testing.T) {
+	d := testDeps(t, registryOf(t, oktaConnectFake()), machine())
+	storeOkta(t, d)
+	code, out, errOut := runDeps(d, "disconnect", "okta")
+	want := "Removed the okta credential from the OS keychain. A credential in TRUSTABL_OKTA_* variables or a CLI session is still used; pass --skip okta to leave it out of a run.\n"
+	if code != 0 || out != want {
+		t.Errorf("exit %d: %q %s", code, out, errOut)
+	}
+	if _, err := d.keyring(true).Get("okta"); !errors.Is(err, detect.ErrNotStored) {
+		t.Errorf("Get: %v", err)
+	}
+}
+
+func TestDisconnect_NothingStored(t *testing.T) {
+	d := testDeps(t, registryOf(t, oktaConnectFake()), machine())
+	code, out, _ := runDeps(d, "disconnect", "okta")
+	if code != 0 || out != "No credential is stored for okta.\n" {
+		t.Errorf("exit %d: %q", code, out)
+	}
+}
+
+func TestDisconnect_NeverEchoesAnUnknownName(t *testing.T) {
+	d := testDeps(t, registryOf(t, oktaConnectFake()), machine())
+	code, out, errOut := runDeps(d, "disconnect", "gone-source")
+	if code != 0 || out != "No credential is stored under that name.\n" || strings.Contains(out+errOut, "gone-source") {
+		t.Errorf("exit %d: %q %s", code, out, errOut)
+	}
+	tok := planted() + " Tok/en"
+	code, out, errOut = runDeps(d, "disconnect", tok)
+	if code != 2 || !strings.Contains(errOut, "that is not a source name") || strings.Contains(out+errOut, tok) {
+		t.Errorf("exit %d: %q %s", code, out, errOut)
+	}
+}
+
+func TestDisconnect_RemovesAnItemOfARemovedConnector(t *testing.T) {
+	d := testDeps(t, registryOf(t, oktaConnectFake()), machine())
+	if err := d.keyring(true).Set("gone-source", detect.Item{Form: "token", Credential: detect.Secret{"token": planted()}}); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ := runDeps(d, "disconnect", "gone-source")
+	if code != 0 || out != "Removed the credential stored under that name.\n" {
+		t.Errorf("exit %d: %q", code, out)
+	}
+}
+
+func TestDisconnect_NoKeychain(t *testing.T) {
+	d := testDeps(t, registryOf(t, oktaConnectFake()), machine())
+	kr := detecttest.BrokenKeyring(t, errors.New("locked"))
+	d.keyring = func(bool) detect.Keyring { return kr }
+	code, _, errOut := runDeps(d, "disconnect", "okta")
+	if code != 2 || !strings.Contains(errOut, "so there is nothing to remove") {
+		t.Errorf("exit %d: %s", code, errOut)
+	}
+}
+
+func TestConnect_ThenSurveyFindsIt(t *testing.T) {
+	d, term := connectDeps(t, registryOf(t, oktaConnectFake()))
+	term.Line("acme.okta.com").Secret(planted())
+	if code, _, errOut := runDeps(d, "connect", "okta", "--form", "token"); code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	dir := t.TempDir()
+	st, err := state.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	reg, _ := d.registry()
+	plan, err := detect.Survey(context.Background(), detect.Options{Registry: reg, Machine: d.machine(), Keyring: d.keyring(true), Store: st})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Sources) != 1 || plan.Sources[0].Status != detect.StatusReady || plan.Sources[0].From != "OS keychain" {
+		t.Errorf("source: %+v", plan.Sources[0])
+	}
+}
+
+// timeoutKeyring answers every write with ErrKeychainTimeout.
+type timeoutKeyring struct{}
+
+func (timeoutKeyring) Available() (bool, string)       { return true, "" }
+func (timeoutKeyring) Get(string) (detect.Item, error) { return detect.Item{}, detect.ErrNotStored }
+func (timeoutKeyring) Set(string, detect.Item) error   { return detect.ErrKeychainTimeout }
+func (timeoutKeyring) Delete(string) error             { return detect.ErrKeychainTimeout }
+
+func TestConnect_KeychainTimeout(t *testing.T) {
+	tok := planted()
+	d, term := connectDeps(t, registryOf(t, oktaConnectFake()))
+	d.keyring = func(bool) detect.Keyring { return timeoutKeyring{} }
+	term.Line("acme.okta.com").Secret(tok)
+	code, out, errOut := runDeps(d, "connect", "okta", "--form", "token")
+	want := "the OS keychain did not answer in time, so the credential may not be stored. Run \"trustabl-discover doctor\" to check"
+	if code != 2 || !strings.Contains(errOut, want) {
+		t.Errorf("exit %d: %s", code, errOut)
+	}
+	if strings.Contains(out+errOut, tok) {
+		t.Error("the credential was printed")
+	}
+}
+
+func TestDisconnect_KeychainTimeout(t *testing.T) {
+	d := testDeps(t, registryOf(t, oktaConnectFake()), machine())
+	d.keyring = func(bool) detect.Keyring { return timeoutKeyring{} }
+	code, _, errOut := runDeps(d, "disconnect", "okta")
+	want := "the OS keychain did not answer in time, so the credential may still be stored. Run \"trustabl-discover doctor\" to check"
+	if code != 2 || !strings.Contains(errOut, want) {
+		t.Errorf("exit %d: %s", code, errOut)
+	}
+}
+
+func TestConnect_AsksForAnInteractiveKeychain(t *testing.T) {
+	var asked []bool
+	d, term := connectDeps(t, registryOf(t, oktaConnectFake()))
+	inner := d.keyring
+	d.keyring = func(interactive bool) detect.Keyring { asked = append(asked, interactive); return inner(interactive) }
+	term.Line("acme.okta.com").Secret(planted())
+	runDeps(d, "connect", "okta", "--form", "token")
+	runDeps(d, "disconnect", "okta")
+	runDeps(d, "doctor")
+	if len(asked) != 3 || !asked[0] || !asked[1] || asked[2] {
+		t.Errorf("interactive flags = %v, want [true true false]", asked)
+	}
+}

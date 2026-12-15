@@ -1,0 +1,479 @@
+package detect_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/trustabl/shadow-ai/connector"
+	"github.com/trustabl/shadow-ai/connector/connectortest"
+	"github.com/trustabl/shadow-ai/detect"
+	"github.com/trustabl/shadow-ai/detect/detecttest"
+	"github.com/trustabl/shadow-ai/state"
+)
+
+func oktaSpec() connector.Spec {
+	return connector.Spec{
+		Settings: []connector.Field{{Name: "domain", Required: true}, {Name: "client_id"}},
+		Credentials: []connector.CredentialForm{
+			{Name: "token", Fields: []connector.Field{{Name: "token", Required: true}}},
+			{Name: "private_key", Fields: []connector.Field{{Name: "key_id", Required: true}, {Name: "private_key", Required: true}}},
+		},
+		FormSettings:    map[string][]string{"private_key": {"client_id"}},
+		AddressSettings: []string{"domain"},
+	}
+}
+
+func fake(id string) *connectortest.Fake {
+	f := connectortest.NewFake(id)
+	f.Meta.Spec = oktaSpec()
+	return f
+}
+
+func planted() string { return "tok-" + strconv.Itoa(os.Getpid()) }
+
+func registry(t *testing.T, cs ...connector.Connector) *connector.Registry {
+	t.Helper()
+	r, err := connector.NewRegistry(cs...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func opts(t *testing.T, reg *connector.Registry, m detecttest.Machine) detect.Options {
+	return detect.Options{Registry: reg, Machine: m.Machine(), Keyring: detecttest.MockKeyring(t), Store: state.New()}
+}
+
+func find(t *testing.T, p *detect.Plan, id string) detect.Source {
+	t.Helper()
+	for _, s := range p.Sources {
+		if s.ID == id {
+			return s
+		}
+	}
+	t.Fatalf("no source %s", id)
+	return detect.Source{}
+}
+
+func hasNote(s detect.Source, sub string) bool {
+	for _, n := range s.Notes {
+		if strings.Contains(n, sub) {
+			return true
+		}
+	}
+	return false
+}
+
+var foundOkta = func(context.Context, connector.Env) (connector.Availability, error) {
+	return connector.Availability{
+		Detected: true, Credential: map[string]string{"token": planted()}, From: "okta-cli",
+		Settings: map[string]string{"domain": "acme.okta.com"},
+	}, nil
+}
+
+func TestSurvey_NoCredentials(t *testing.T) {
+	a, b, c := fake("alpha"), fake("beta"), fake("gamma")
+	a.Meta.Probes = []connector.Probe{{Kind: connector.ProbeFile, Name: "~/.alpha/cfg"}}
+	m := detecttest.Machine{GOOS: "linux", Home: "/home/dana", Files: map[string][]byte{filepath.Join("/home/dana", ".alpha", "cfg"): nil}}
+	o := opts(t, registry(t, a, b, c), m)
+	p, err := detect.Survey(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"alpha": detect.StatusMissing, "beta": detect.StatusNotDetected, "gamma": detect.StatusNotDetected}
+	for id, st := range want {
+		if got := find(t, p, id).Status; got != st {
+			t.Errorf("%s: %q, want %q", id, got, st)
+		}
+	}
+	if !find(t, p, "alpha").Detected || len(find(t, p, "alpha").Signals) != 1 {
+		t.Error("alpha should be detected with one signal")
+	}
+	if len(p.Jobs()) != 0 {
+		t.Error("jobs not empty")
+	}
+}
+
+func TestSurvey_DetectGetsHiddenVariables(t *testing.T) {
+	f := fake("okta")
+	var seen atomic.Value
+	f.DetectFunc = func(_ context.Context, env connector.Env) (connector.Availability, error) {
+		_, ok := env.Getenv("TRUSTABL_OKTA_TOKEN")
+		seen.Store(ok)
+		return connector.Availability{}, nil
+	}
+	m := detecttest.Machine{GOOS: "linux", Vars: map[string]string{"TRUSTABL_OKTA_TOKEN": planted()}}
+	if _, err := detect.Survey(context.Background(), opts(t, registry(t, f), m)); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := seen.Load().(bool); !ok || v {
+		t.Errorf("Detect saw the variable: %v", v)
+	}
+}
+
+func TestSurvey_UnattendedRule(t *testing.T) {
+	cases := []struct {
+		name      string
+		yes       bool
+		ci        bool
+		only      []string
+		named     []string
+		keychain  bool
+		vars      bool
+		want      string
+		unattened bool
+	}{
+		{"interactive", false, false, nil, nil, false, false, detect.StatusReady, false},
+		{"yes", true, false, nil, nil, false, false, detect.StatusNotNamed, true},
+		{"ci", false, true, nil, nil, false, false, detect.StatusNotNamed, true},
+		{"yes only", true, false, []string{"okta"}, nil, false, false, detect.StatusReady, true},
+		{"ci named", false, true, nil, []string{"okta"}, false, false, detect.StatusReady, true},
+		{"yes keychain", true, false, nil, nil, true, false, detect.StatusReady, true},
+		{"ci variables", false, true, nil, nil, false, true, detect.StatusReady, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := fake("okta")
+			f.DetectFunc = foundOkta
+			m := detecttest.Machine{GOOS: "linux", Vars: map[string]string{}}
+			if c.ci {
+				m.Vars["CI"] = "true"
+			}
+			if c.vars {
+				m.Vars["TRUSTABL_OKTA_DOMAIN"] = "acme.okta.com"
+				m.Vars["TRUSTABL_OKTA_TOKEN"] = planted()
+			}
+			o := opts(t, registry(t, f), m)
+			o.Yes, o.Only, o.Named = c.yes, c.only, c.named
+			if c.keychain {
+				if err := o.Keyring.Set("okta", detect.Item{Form: "token", Settings: map[string]string{"domain": "acme.okta.com"}, Credential: detect.Secret{"token": planted()}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p, err := detect.Survey(context.Background(), o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := find(t, p, "okta")
+			if s.Status != c.want {
+				t.Errorf("status %q (%s), want %q", s.Status, s.Why, c.want)
+			}
+			if p.Unattended != c.unattened || (c.ci && p.CI != "CI") || (!c.ci && p.CI != "") {
+				t.Errorf("Unattended %v CI %q", p.Unattended, p.CI)
+			}
+			if c.want == detect.StatusNotNamed && !strings.Contains(s.Why, "--only") {
+				t.Errorf("why %q", s.Why)
+			}
+			if (c.want == detect.StatusReady) != (len(p.Jobs()) == 1) {
+				t.Errorf("jobs %d", len(p.Jobs()))
+			}
+		})
+	}
+}
+
+func TestSurvey_LeftOutAreNotDetected(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		o    func(*detect.Options)
+		out  string
+		in   string
+	}{
+		{"skip", func(o *detect.Options) { o.Skip = []string{"okta"} }, "okta", "github"},
+		{"only", func(o *detect.Options) { o.Only = []string{"github"} }, "okta", "github"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var calls atomic.Int32
+			okta, gh := fake("okta"), fake("github")
+			okta.DetectFunc = func(context.Context, connector.Env) (connector.Availability, error) {
+				calls.Add(1)
+				return connector.Availability{}, nil
+			}
+			gh.DetectFunc = okta.DetectFunc
+			o := opts(t, registry(t, okta, gh), detecttest.Machine{GOOS: "linux"})
+			c.o(&o)
+			p, err := detect.Survey(context.Background(), o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if s := find(t, p, c.out); s.Status != detect.StatusLeftOut || s.Detected {
+				t.Errorf("%s: %q detected %v", c.out, s.Status, s.Detected)
+			}
+			if find(t, p, c.in).Status == detect.StatusLeftOut {
+				t.Errorf("%s was left out", c.in)
+			}
+			if calls.Load() != 1 {
+				t.Errorf("Detect calls = %d", calls.Load())
+			}
+		})
+	}
+}
+
+func TestSurvey_UnknownIDs(t *testing.T) {
+	secretish := "nope-" + planted()
+	for _, set := range []func(*detect.Options){
+		func(o *detect.Options) { o.Only = []string{secretish} },
+		func(o *detect.Options) { o.Skip = []string{secretish} },
+		func(o *detect.Options) { o.Named = []string{secretish} },
+	} {
+		o := opts(t, registry(t, fake("okta"), fake("github")), detecttest.Machine{GOOS: "linux"})
+		set(&o)
+		_, err := detect.Survey(context.Background(), o)
+		if err == nil {
+			t.Fatal("no error")
+		}
+		if strings.Contains(err.Error(), secretish) || !strings.Contains(err.Error(), "Known sources: github, okta") || !strings.HasPrefix(err.Error(), "detect: there is no source with that name.") {
+			t.Errorf("error %q", err)
+		}
+	}
+	o := opts(t, registry(t), detecttest.Machine{GOOS: "linux"})
+	o.Only = []string{"x"}
+	if _, err := detect.Survey(context.Background(), o); err == nil || !strings.HasSuffix(err.Error(), "Known sources: none") {
+		t.Errorf("error %v", err)
+	}
+}
+
+func TestSurvey_Refused(t *testing.T) {
+	f := fake("okta")
+	f.DetectFunc = func(context.Context, connector.Env) (connector.Availability, error) {
+		a, _ := foundOkta(context.Background(), connector.Env{})
+		return a, connector.Problemf(connector.CodeCredentialRefused, "the vendor refused it")
+	}
+	reg := registry(t, f)
+	p, err := detect.Survey(context.Background(), opts(t, reg, detecttest.Machine{GOOS: "linux"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := find(t, p, "okta"); s.Status != detect.StatusRefused || s.Credential != nil {
+		t.Errorf("status %q", s.Status)
+	}
+	m := detecttest.Machine{GOOS: "linux", Vars: map[string]string{"TRUSTABL_OKTA_DOMAIN": "acme.okta.com", "TRUSTABL_OKTA_TOKEN": planted()}}
+	p, err = detect.Survey(context.Background(), opts(t, reg, m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := find(t, p, "okta")
+	if s.Status != detect.StatusReady || s.Origin != detect.OriginEnv || !hasNote(s, "refused") {
+		t.Errorf("status %q notes %v", s.Status, s.Notes)
+	}
+}
+
+func TestSurvey_DetectPanicsOrHangs(t *testing.T) {
+	boom, hang, ok := fake("boom"), fake("hang"), fake("fine")
+	boom.DetectFunc = func(context.Context, connector.Env) (connector.Availability, error) {
+		panic("kaboom " + planted())
+	}
+	hang.DetectFunc = func(ctx context.Context, _ connector.Env) (connector.Availability, error) {
+		<-ctx.Done()
+		time.Sleep(5 * time.Second)
+		return connector.Availability{}, nil
+	}
+	ok.DetectFunc = foundOkta
+	o := opts(t, registry(t, boom, hang, ok), detecttest.Machine{GOOS: "linux"})
+	o.Timeout = 100 * time.Millisecond
+	start := time.Now()
+	p, err := detect.Survey(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("took %v", d)
+	}
+	if s := find(t, p, "boom"); s.Status != detect.StatusFailed || !strings.Contains(s.Why, "panic") || strings.Contains(s.Why, planted()) {
+		t.Errorf("boom: %q %q", s.Status, s.Why)
+	}
+	if s := find(t, p, "hang"); s.Status != detect.StatusFailed || !strings.Contains(s.Why, "timeout") {
+		t.Errorf("hang: %q %q", s.Status, s.Why)
+	}
+	if s := find(t, p, "fine"); s.Status != detect.StatusReady {
+		t.Errorf("fine: %q %q", s.Status, s.Why)
+	}
+}
+
+func TestSurvey_DetectErrorKeepsVariableCredential(t *testing.T) {
+	f := fake("okta")
+	f.DetectFunc = func(context.Context, connector.Env) (connector.Availability, error) {
+		return connector.Availability{}, errors.New("whoami failed with " + planted())
+	}
+	m := detecttest.Machine{GOOS: "linux", Vars: map[string]string{"TRUSTABL_OKTA_DOMAIN": "acme.okta.com", "TRUSTABL_OKTA_TOKEN": planted()}}
+	p, err := detect.Survey(context.Background(), opts(t, registry(t, f), m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := find(t, p, "okta")
+	if s.Status != detect.StatusReady || !hasNote(s, "detection failed") || strings.Contains(fmt.Sprint(s.Notes), planted()) {
+		t.Errorf("status %q notes %v", s.Status, s.Notes)
+	}
+}
+
+func TestSurvey_ProblemCodeIsTheCause(t *testing.T) {
+	f := fake("okta")
+	f.DetectFunc = func(context.Context, connector.Env) (connector.Availability, error) {
+		return connector.Availability{}, connector.Problemf(connector.CodeUnreachable, "no route")
+	}
+	p, err := detect.Survey(context.Background(), opts(t, registry(t, f), detecttest.Machine{GOOS: "linux"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := find(t, p, "okta"); s.Status != detect.StatusFailed || !strings.Contains(s.Why, connector.CodeUnreachable) {
+		t.Errorf("%q %q", s.Status, s.Why)
+	}
+}
+
+func TestSurvey_KeychainDownUsesVariables(t *testing.T) {
+	f := fake("okta")
+	m := detecttest.Machine{GOOS: "linux", Vars: map[string]string{"TRUSTABL_OKTA_DOMAIN": "acme.okta.com", "TRUSTABL_OKTA_TOKEN": planted()}}
+	o := opts(t, registry(t, f), m)
+	o.Keyring = detecttest.BrokenKeyring(t, errors.New("locked"))
+	p, err := detect.Survey(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := find(t, p, "okta")
+	if s.Status != detect.StatusReady || s.Origin != detect.OriginEnv {
+		t.Errorf("status %q origin %q", s.Status, s.Origin)
+	}
+	if p.Keychain || p.KeychainWhy == "" {
+		t.Errorf("keychain %v why %q", p.Keychain, p.KeychainWhy)
+	}
+}
+
+func TestSurvey_NilKeyringIsDown(t *testing.T) {
+	o := opts(t, registry(t, fake("okta")), detecttest.Machine{GOOS: "linux"})
+	o.Keyring = nil
+	p, err := detect.Survey(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Keychain || !strings.Contains(p.KeychainWhy, "no keychain was given") {
+		t.Errorf("%v %q", p.Keychain, p.KeychainWhy)
+	}
+}
+
+func TestSurvey_KeychainCredentialAndDamagedItem(t *testing.T) {
+	f := fake("okta")
+	o := opts(t, registry(t, f), detecttest.Machine{GOOS: "linux"})
+	if err := o.Keyring.Set("okta", detect.Item{Form: "token", Settings: map[string]string{"domain": "acme.okta.com"}, Credential: detect.Secret{"token": planted()}}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := detect.Survey(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := find(t, p, "okta"); s.Status != detect.StatusReady || s.Origin != detect.OriginKeychain || s.From != "OS keychain" || s.Form != "token" {
+		t.Errorf("%q %q %q", s.Status, s.Origin, s.From)
+	}
+}
+
+func TestSurvey_NoSecretInPlan(t *testing.T) {
+	f := fake("okta")
+	f.DetectFunc = foundOkta
+	o := opts(t, registry(t, f), detecttest.Machine{GOOS: "linux"})
+	p, err := detect.Survey(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, verb := range []string{"%v", "%+v", "%#v"} {
+		if out := fmt.Sprintf(verb, p); strings.Contains(out, planted()) {
+			t.Errorf("%s holds the secret", verb)
+		}
+	}
+	if find(t, p, "okta").Credential["token"] != planted() {
+		t.Error("credential missing from the source")
+	}
+}
+
+func TestPlan_JobsAreCopies(t *testing.T) {
+	f := fake("okta")
+	f.DetectFunc = foundOkta
+	p, err := detect.Survey(context.Background(), opts(t, registry(t, f), detecttest.Machine{GOOS: "linux"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobs := p.Jobs()
+	if len(jobs) != 1 || jobs[0].Connector == nil || jobs[0].Credential["token"] != planted() || jobs[0].Settings["domain"] != "acme.okta.com" {
+		t.Fatalf("jobs %+v", jobs)
+	}
+	clear(jobs[0].Credential)
+	clear(jobs[0].Settings)
+	s := find(t, p, "okta")
+	if s.Credential["token"] != planted() || s.Settings["domain"] != "acme.okta.com" {
+		t.Error("the source changed")
+	}
+}
+
+func TestSurvey_ScopesCopied(t *testing.T) {
+	f := fake("okta")
+	f.DetectFunc = func(ctx context.Context, env connector.Env) (connector.Availability, error) {
+		a, _ := foundOkta(ctx, env)
+		a.Scopes = []string{"okta.users.read"}
+		a.Access = connector.AccessRead
+		a.Validated = true
+		return a, nil
+	}
+	g := fake("github")
+	g.DetectFunc = f.DetectFunc
+	m := detecttest.Machine{GOOS: "linux", Vars: map[string]string{"TRUSTABL_GITHUB_DOMAIN": "acme.okta.com", "TRUSTABL_GITHUB_TOKEN": planted()}}
+	p, err := detect.Survey(context.Background(), opts(t, registry(t, f, g), m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := find(t, p, "okta")
+	if len(s.Scopes) != 1 || s.Access != connector.AccessRead || !s.Validated {
+		t.Errorf("okta scopes %v access %q", s.Scopes, s.Access)
+	}
+	if s := find(t, p, "github"); len(s.Scopes) != 0 || s.Access != "" || s.Origin != detect.OriginEnv {
+		t.Errorf("github scopes %v access %q origin %q", s.Scopes, s.Access, s.Origin)
+	}
+}
+
+func TestSurvey_SkippedAndElevatedAndNilStore(t *testing.T) {
+	f := fake("okta")
+	st := state.New()
+	if err := st.MarkSkipped("okta"); err != nil {
+		t.Fatal(err)
+	}
+	m := detecttest.Machine{GOOS: "linux", Elevated: true}
+	o := opts(t, registry(t, f), m)
+	o.Store = st
+	p, err := detect.Survey(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !find(t, p, "okta").Skipped || !p.Elevated {
+		t.Error("skipped or elevated not carried")
+	}
+	o.Store = nil
+	if p, err = detect.Survey(context.Background(), o); err != nil || find(t, p, "okta").Skipped {
+		t.Errorf("nil store: %v", err)
+	}
+}
+
+func TestSurvey_OrderIsByID(t *testing.T) {
+	var fs []connector.Connector
+	for _, id := range []string{"d", "b", "a", "c"} {
+		f := fake(id)
+		d := map[string]time.Duration{"a": 30 * time.Millisecond, "b": 10 * time.Millisecond}[id]
+		f.DetectFunc = func(context.Context, connector.Env) (connector.Availability, error) {
+			time.Sleep(d)
+			return connector.Availability{}, nil
+		}
+		fs = append(fs, f)
+	}
+	p, err := detect.Survey(context.Background(), opts(t, registry(t, fs...), detecttest.Machine{GOOS: "linux"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, id := range []string{"a", "b", "c", "d"} {
+		if p.Sources[i].ID != id {
+			t.Errorf("source %d is %s", i, p.Sources[i].ID)
+		}
+	}
+}
