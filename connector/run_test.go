@@ -440,3 +440,112 @@ func TestRun_PassesTheSignatures(t *testing.T) {
 		t.Errorf("the passes saw %v, want the runner's bundle twice", seen)
 	}
 }
+
+func TestRun_DurationIsSet(t *testing.T) {
+	res := runOne(t, &Runner{}, jobOf("slow", func(context.Context, Input) (*Output, error) {
+		time.Sleep(20 * time.Millisecond)
+		return &Output{Read: 1}, nil
+	}))
+	if res[0].Duration < 20*time.Millisecond {
+		t.Errorf("duration %v, want at least 20ms", res[0].Duration)
+	}
+}
+
+func TestRun_NoCredentialNeverReachesSync(t *testing.T) {
+	var called atomic.Bool
+	job := jobOf("acme", func(context.Context, Input) (*Output, error) {
+		called.Store(true)
+		return &Output{Read: 1}, nil
+	}, settingsSpec)
+	job.Settings = map[string]string{"domain": "corp.test"}
+	res := runOne(t, &Runner{}, job)
+	if called.Load() {
+		t.Error("Sync ran with no credential")
+	}
+	r := res[0]
+	if r.Status != StatusNotConnected || r.Problem == nil || !strings.HasPrefix(r.Problem.Message, "credential.api_token ") {
+		t.Errorf("got %s %v, want not_connected naming the credential", r.Status, r.Problem)
+	}
+}
+
+func TestRun_AnEmptyCredentialIsFineWithoutForms(t *testing.T) {
+	job := jobOf("acme", nil)
+	job.Credential = map[string]string{}
+	if res := runOne(t, &Runner{}, job); res[0].Status != StatusUsed {
+		t.Errorf("got %s %v", res[0].Status, res[0].Problem)
+	}
+}
+
+func TestRun_ARefusedListClearsEveryCredential(t *testing.T) {
+	good := jobOf("acme", nil, settingsSpec)
+	good.Credential = map[string]string{"api_token": planted()}
+	bad := Job{Credential: map[string]string{"api_token": planted()}}
+	if _, err := (&Runner{}).Run(context.Background(), []Job{good, bad}); err == nil {
+		t.Fatal("a job with no connector was accepted")
+	}
+	if len(good.Credential) != 0 || len(bad.Credential) != 0 {
+		t.Error("a credential was left after the list was refused")
+	}
+}
+
+func TestRun_AStoppedRunClearsCredentials(t *testing.T) {
+	var called atomic.Bool
+	job := jobOf("acme", func(context.Context, Input) (*Output, error) {
+		called.Store(true)
+		return &Output{Read: 1}, nil
+	}, settingsSpec)
+	job.Settings = map[string]string{"domain": "corp.test"}
+	job.Credential = map[string]string{"api_token": planted()}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	res, err := (&Runner{}).Run(ctx, []Job{job})
+	if err == nil {
+		t.Fatal("Run did not report the stop")
+	}
+	if called.Load() || res[0].Status != StatusFailed {
+		t.Errorf("a stopped run started a job: %s", res[0].Status)
+	}
+	if len(job.Credential) != 0 {
+		t.Error("a job that never started kept its credential")
+	}
+}
+
+func TestRun_OwnGapsAreCleaned(t *testing.T) {
+	leaky := "s" + "k-" + strings.Repeat("a", 20)
+	res := runOne(t, &Runner{}, jobOf("acme", func(context.Context, Input) (*Output, error) {
+		return &Output{Read: 1, Gaps: []Gap{
+			{Name: "Bad Name!", Reason: CodeNotVisible},
+			{Name: leaky, Reason: "Not A Code"},
+		}}, nil
+	}))
+	r := res[0]
+	if r.Status != StatusPartial {
+		t.Errorf("status %s, want partial", r.Status)
+	}
+	if len(r.Gaps) != 1 || r.Gaps[0] != (Gap{Name: "unnamed-gap", Reason: CodePartial}) {
+		t.Errorf("gaps %v", r.Gaps)
+	}
+	for _, g := range append(r.Gaps, r.Output.Gaps...) {
+		if strings.Contains(g.Name, leaky) {
+			t.Error("a credential-like gap name was kept")
+		}
+	}
+}
+
+func TestRun_RunnerNowFeedsTheClient(t *testing.T) {
+	date := fixedNow.Add(30 * time.Second).UTC().Format(http.TimeFormat)
+	srv, _ := scripted(step{429, map[string]string{"Retry-After": date}, ""}, step{200, nil, "{}"})
+	defer srv.Close()
+	s := &sleeper{}
+	r := &Runner{
+		Now:    func() time.Time { return fixedNow },
+		Client: ClientOptions{AllowPlainHTTP: true, Sleep: s.sleep},
+	}
+	runOne(t, r, jobOf("acme", func(ctx context.Context, in Input) (*Output, error) {
+		if _, err := get(in.Client, srv.URL+"/x"); err != nil {
+			return nil, err
+		}
+		return &Output{Read: 1}, nil
+	}))
+	wantWaits(t, s, 30*time.Second)
+}

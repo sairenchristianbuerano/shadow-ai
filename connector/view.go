@@ -39,7 +39,9 @@ var hostName = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0
 // plus extraHosts.
 func newView(sources []viewSource, extraHosts []string) *view {
 	v := &view{platforms: map[string][]string{}, synced: map[string]bool{}}
-	hosts := slices.Clone(extraHosts)
+	// Hosts from evidence come from records a tenant can write, so an address
+	// that points inside a network is dropped. Listed hosts are kept as given.
+	var found []string
 	for _, s := range sources {
 		if s.Status != StatusUsed && s.Status != StatusPartial {
 			continue
@@ -51,12 +53,17 @@ func newView(sources []viewSource, extraHosts []string) *view {
 				v.addAgent(o)
 			}
 			if hostSource {
-				hosts = append(hosts, evidenceHosts(o.Evidence)...)
+				found = append(found, evidenceHosts(o.Evidence)...)
 			}
 		}
 	}
-	for _, h := range hosts {
+	for _, h := range extraHosts {
 		if n, ok := normalizeHost(h); ok {
+			v.hosts = append(v.hosts, n)
+		}
+	}
+	for _, h := range found {
+		if n, ok := normalizeHost(h); ok && !PrivateAddress(n) {
 			v.hosts = append(v.hosts, n)
 		}
 	}

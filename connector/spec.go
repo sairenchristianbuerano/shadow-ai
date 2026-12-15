@@ -58,8 +58,10 @@ func SplitList(value string) []string {
 // CheckSettings checks settings and a credential against a spec. It returns
 // the field at fault and why, or "" for both. A setting the Spec does not
 // name is refused, so a credential cannot be kept by mistake as a setting,
-// which is shown back. A credential must match one form, whole. A nil
-// credential means the stored one is kept, so it is not checked.
+// which is shown back. A credential must match one form, whole, and the
+// settings that form needs (Spec.FormSettings) must be set. A nil credential
+// means the stored one is kept, so it is not checked. An empty one is the same
+// as none for a connector that takes no credential.
 func CheckSettings(spec Spec, settings, credential map[string]string) (field, reason string) {
 	if f, r := checkFields("settings", spec.Settings, settings); r != "" {
 		return f, r
@@ -71,6 +73,11 @@ func CheckSettings(spec Spec, settings, credential map[string]string) (field, re
 	for _, form := range spec.Credentials {
 		f, r := checkFields("credential", form.Fields, credential)
 		if r == "" {
+			for _, name := range spec.FormSettings[form.Name] {
+				if strings.TrimSpace(settings[name]) == "" {
+					return "settings." + name, "is required with this credential"
+				}
+			}
 			return "", ""
 		}
 		if first[1] == "" {
@@ -78,6 +85,9 @@ func CheckSettings(spec Spec, settings, credential map[string]string) (field, re
 		}
 	}
 	if len(spec.Credentials) == 0 {
+		if len(credential) == 0 {
+			return "", ""
+		}
 		return "credential", "this connector takes no credential"
 	}
 	return first[0], first[1]

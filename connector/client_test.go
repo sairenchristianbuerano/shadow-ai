@@ -2,6 +2,7 @@ package connector
 
 import (
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"io"
@@ -330,7 +331,7 @@ func TestErrorCode(t *testing.T) {
 		``:                                                                     "",
 		`{"error":"` + planted() + `"}`:                                        "",
 		`{"error":{"code":"` + planted() + `"}}`:                               "",
-		`{"errorCode":"aB3dE9fG2hJ5kL8mN1pQ7rS4tU6"}`:                          "",
+		`{"errorCode":"` + strings.Repeat("aB3d", 7) + `"}`:                    "",
 		`{"errorCode":"E0000047"}`:                                             "E0000047",
 		`{"error":"invalid_token"}`:                                            "invalid_token",
 		`{"error":{"errors":[{"reason":"rateLimitExceeded"}]}}`:                "rateLimitExceeded",
@@ -834,5 +835,48 @@ func TestClient_RecordsOwnCodes(t *testing.T) {
 	}
 	if e.Statuses[302] != 1 || e.Statuses[0] != 2 {
 		t.Fatalf("statuses %+v", e.Statuses)
+	}
+}
+
+func TestClient_HugeRetryAfterIsCapped(t *testing.T) {
+	for _, ra := range []string{"10000000000", "9223372036854775807"} {
+		srv, _ := scripted(step{429, map[string]string{"Retry-After": ra}, ""}, step{200, nil, "{}"})
+		c, s := retryClient(ClientOptions{})
+		if _, err := get(c, srv.URL+"/x"); err != nil {
+			t.Fatal(err)
+		}
+		srv.Close()
+		wantWaits(t, s, MaxWait)
+	}
+	srv, _ := scripted(step{429, map[string]string{"X-Rate-Limit-Reset": "9223372036854775807"}, ""}, step{200, nil, "{}"})
+	defer srv.Close()
+	c, s := retryClient(ClientOptions{})
+	if _, err := get(c, srv.URL+"/x"); err != nil {
+		t.Fatal(err)
+	}
+	wantWaits(t, s, MaxWait)
+}
+
+func TestMissingScope_CredentialLooking(t *testing.T) {
+	if s := missingScope(`Bearer error="insufficient_scope", scope="` + planted() + `"`); s != "a scope" {
+		t.Errorf("scope %q", s)
+	}
+}
+
+func TestBaseTransport_TakesAnyDefault(t *testing.T) {
+	for name, rt := range map[string]http.RoundTripper{
+		"standard": http.DefaultTransport,
+		"replaced": http.NewFileTransport(http.Dir(t.TempDir())),
+	} {
+		got := baseTransport(rt)
+		if got == nil || got == http.DefaultTransport {
+			t.Fatalf("%s: want a new transport", name)
+		}
+		if got.TLSClientConfig == nil || got.TLSClientConfig.MinVersion != tls.VersionTLS12 {
+			t.Errorf("%s: TLS floor not set", name)
+		}
+		if got.Proxy == nil || got.DialContext == nil {
+			t.Errorf("%s: missing standard settings", name)
+		}
 	}
 }

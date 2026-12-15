@@ -122,11 +122,30 @@ func (c *Client) Interactions() *InteractionLog { return c.shared.log }
 // sharedTransport is the transport every client without one of its own uses, so
 // connections are reused across passes.
 func sharedTransport() *http.Transport {
-	defaultTransportOnce.Do(func() {
-		defaultTransport = http.DefaultTransport.(*http.Transport).Clone()
-		defaultTransport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
-	})
+	defaultTransportOnce.Do(func() { defaultTransport = baseTransport(http.DefaultTransport) })
 	return defaultTransport
+}
+
+// baseTransport is a copy of rt that asks for TLS 1.2 at least. A program may
+// have replaced the default transport with one of its own kind; then the copy
+// starts from the standard library's settings instead.
+func baseTransport(rt http.RoundTripper) *http.Transport {
+	var t *http.Transport
+	if std, ok := rt.(*http.Transport); ok {
+		t = std.Clone()
+	} else {
+		t = &http.Transport{
+			Proxy:                 http.ProxyFromEnvironment,
+			DialContext:           (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+			ForceAttemptHTTP2:     true,
+			MaxIdleConns:          100,
+			IdleConnTimeout:       90 * time.Second,
+			TLSHandshakeTimeout:   10 * time.Second,
+			ExpectContinueTimeout: time.Second,
+		}
+	}
+	t.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	return t
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {
@@ -188,9 +207,9 @@ func (c *Client) newHTTP(rt http.RoundTripper) *http.Client {
 }
 
 // WithRoots returns a copy that trusts the given roots alone, such as a private
-// authority's.
+// authority's. It replaces any Transport given in the options.
 func (c *Client) WithRoots(roots *x509.CertPool) *Client {
-	t := http.DefaultTransport.(*http.Transport).Clone()
+	t := sharedTransport().Clone()
 	t.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
 	cp := *c
 	cp.http = c.newHTTP(t)
@@ -199,9 +218,9 @@ func (c *Client) WithRoots(roots *x509.CertPool) *Client {
 
 // WithDialer returns a copy whose connections are all made by dial, such as a
 // dialer that refuses some addresses. It uses no proxy, so the address dialled
-// is the host's own.
+// is the host's own. It replaces any Transport given in the options.
 func (c *Client) WithDialer(dial func(ctx context.Context, network, addr string) (net.Conn, error)) *Client {
-	t := http.DefaultTransport.(*http.Transport).Clone()
+	t := sharedTransport().Clone()
 	t.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 	t.Proxy = nil
 	t.DialContext = dial
@@ -312,19 +331,41 @@ func (c *Client) waitFor(h http.Header, try int) time.Duration {
 	var wait time.Duration
 	if ra := strings.TrimSpace(h.Get("Retry-After")); ra != "" {
 		if secs, err := strconv.ParseInt(ra, 10, 64); err == nil {
-			wait = time.Duration(secs) * time.Second
+			wait = clampSeconds(secs)
 		} else if t, err := http.ParseTime(ra); err == nil {
 			wait = t.Sub(c.now())
 		}
 	} else if reset := strings.TrimSpace(h.Get("X-Rate-Limit-Reset")); reset != "" {
 		if secs, err := strconv.ParseInt(reset, 10, 64); err == nil {
-			wait = time.Unix(secs, 0).Sub(c.now()) + time.Second
+			// An instant far past the cap is just the cap. The test comes
+			// first so the arithmetic below cannot overflow.
+			now := c.now().Unix()
+			switch {
+			case secs > now+int64(MaxWait/time.Second):
+				wait = MaxWait
+			case secs < now:
+				wait = minWait
+			default:
+				wait = time.Unix(secs, 0).Sub(c.now()) + time.Second
+			}
 		}
 	}
 	if wait == 0 && h.Get("Retry-After") == "" && h.Get("X-Rate-Limit-Reset") == "" {
 		wait = time.Second << uint(try)
 	}
 	return min(max(wait, minWait), MaxWait)
+}
+
+// clampSeconds turns a count of seconds into a wait without overflowing: more
+// than MaxWait is MaxWait, and less than zero is the minimum wait.
+func clampSeconds(secs int64) time.Duration {
+	switch {
+	case secs > int64(MaxWait/time.Second):
+		return MaxWait
+	case secs < 0:
+		return minWait
+	}
+	return time.Duration(secs) * time.Second
 }
 
 // GetJSON sends r and decodes the JSON answer into out.
@@ -632,7 +673,7 @@ func missingScope(h string) string {
 		return ""
 	}
 	m := scopeInHeader.FindStringSubmatch(h)
-	if m == nil || !scopeShape.MatchString(m[1]) {
+	if m == nil || !scopeShape.MatchString(m[1]) || looksLikeCredential(m[1]) {
 		return "a scope"
 	}
 	return m[1]

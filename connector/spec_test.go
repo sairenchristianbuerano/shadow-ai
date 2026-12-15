@@ -98,3 +98,38 @@ func TestSplitList(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestCheckSettings_FormSettings(t *testing.T) {
+	spec := Spec{
+		Settings: []Field{{Name: "domain", Required: true}, {Name: "client_id"}},
+		Credentials: []CredentialForm{
+			{Name: "private_key", Fields: []Field{{Name: "private_key", Required: true}}},
+			{Name: "token", Fields: []Field{{Name: "api_token", Required: true}}},
+		},
+		FormSettings: map[string][]string{"private_key": {"client_id"}},
+	}
+	key := map[string]string{"private_key": "KEY-VALUE-5678"}
+	tok := map[string]string{"api_token": "TOKEN-VALUE-1234"}
+	field, why := CheckSettings(spec, map[string]string{"domain": "a.corp.test"}, key)
+	if field != "settings.client_id" || why != "is required with this credential" {
+		t.Errorf("got %q, %q", field, why)
+	}
+	if field, _ := CheckSettings(spec, map[string]string{"domain": "a.corp.test", "client_id": " "}, key); field != "settings.client_id" {
+		t.Errorf("a blank setting passed: %q", field)
+	}
+	if field, why := CheckSettings(spec, map[string]string{"domain": "a.corp.test", "client_id": "x"}, key); field != "" {
+		t.Errorf("got %q, %q", field, why)
+	}
+	if field, why := CheckSettings(spec, map[string]string{"domain": "a.corp.test"}, tok); field != "" {
+		t.Errorf("the token form needs no client id: %q, %q", field, why)
+	}
+	if field, why := CheckSettings(spec, map[string]string{"domain": "a.corp.test"}, nil); field != "" {
+		t.Errorf("a kept credential skips the check: %q, %q", field, why)
+	}
+}
+
+func TestCheckSettings_EmptyCredentialWithoutForms(t *testing.T) {
+	if field, why := CheckSettings(Spec{}, nil, map[string]string{}); field != "" {
+		t.Errorf("got %q, %q", field, why)
+	}
+}

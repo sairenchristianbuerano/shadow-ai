@@ -31,6 +31,9 @@ const (
 // gapPassTimeout is the gap a pass carries when it ran past its deadline.
 const gapPassTimeout = "pass-timeout"
 
+// gapUnnamed stands in for a gap name the report would refuse.
+const gapUnnamed = "unnamed-gap"
+
 // Job is one connector to sync, with what it is given.
 type Job struct {
 	Connector  Connector
@@ -83,16 +86,23 @@ type Result struct {
 func (r *Runner) Run(ctx context.Context, jobs []Job) ([]Result, error) {
 	infos := make([]Info, len(jobs))
 	seen := map[string]bool{}
+	// A refused list is returned with no credential left in the caller's hands.
+	refuse := func(err error) ([]Result, error) {
+		for _, j := range jobs {
+			clear(j.Credential)
+		}
+		return nil, err
+	}
 	for i, j := range jobs {
 		if j.Connector == nil {
-			return nil, fmt.Errorf("connector: job %d has no connector", i)
+			return refuse(fmt.Errorf("connector: job %d has no connector", i))
 		}
 		infos[i] = j.Connector.Info()
 		if err := CheckInfo(infos[i]); err != nil {
-			return nil, fmt.Errorf("connector: job %d: %w", i, err)
+			return refuse(fmt.Errorf("connector: job %d: %w", i, err))
 		}
 		if seen[infos[i].ID] {
-			return nil, fmt.Errorf("connector: job %d repeats the id %s", i, infos[i].ID)
+			return refuse(fmt.Errorf("connector: job %d repeats the id %s", i, infos[i].ID))
 		}
 		seen[infos[i].ID] = true
 	}
@@ -158,9 +168,9 @@ func (r *Runner) phase(ctx context.Context, n int, idx []int, jobs []Job, infos 
 }
 
 // pass runs one job.
-func (r *Runner) pass(ctx context.Context, phase int, job Job, info Info, run RunView) Result {
+func (r *Runner) pass(ctx context.Context, phase int, job Job, info Info, run RunView) (res Result) {
 	start := time.Now()
-	res := Result{ID: info.ID, Phase: phase}
+	res = Result{ID: info.ID, Phase: phase}
 	defer func() { res.Duration = time.Since(start) }()
 	defer clear(job.Credential)
 
@@ -170,7 +180,13 @@ func (r *Runner) pass(ctx context.Context, phase int, job Job, info Info, run Ru
 	}
 	log = log.With("connector", info.ID)
 
-	if field, reason := CheckSettings(info.Spec, job.Settings, job.Credential); field != "" {
+	// A missing credential is not "kept" here: nothing is stored for a pass to
+	// fall back on, so it is checked as an empty one.
+	given := job.Credential
+	if given == nil && len(info.Spec.Credentials) > 0 {
+		given = map[string]string{}
+	}
+	if field, reason := CheckSettings(info.Spec, job.Settings, given); field != "" {
 		res.Status = StatusNotConnected
 		res.Problem = Problemf(CodeNotConnected, "%s %s", field, reason)
 		res.Gaps = mergeGaps(info, nil)
@@ -180,6 +196,9 @@ func (r *Runner) pass(ctx context.Context, phase int, job Job, info Info, run Ru
 	opts := r.Client
 	opts.Budgets = info.Budgets
 	opts.Log = log
+	if opts.Now == nil {
+		opts.Now = r.Now
+	}
 	client := NewClient(opts)
 	res.Interactions = client.Interactions()
 
@@ -208,7 +227,9 @@ func (r *Runner) pass(ctx context.Context, phase int, job Job, info Info, run Ru
 	var own []Gap
 	if err == nil && out != nil {
 		res.Output = out
-		own = out.SortedGaps()
+		own = cleanGaps(out.SortedGaps())
+		// The output keeps the cleaned gaps too, so no raw name reaches a report.
+		out.Gaps = own
 		for i := range out.Observations {
 			out.Observations[i].Connector = info.ID
 			out.Observations[i].SchemaVersion = schema.Version2
@@ -246,7 +267,7 @@ func (r *Runner) pass(ctx context.Context, phase int, job Job, info Info, run Ru
 		}
 	default:
 		res.Status = StatusUsed
-		if ended || hasOwnGap(info, out) {
+		if ended || hasOwnGap(info, own) {
 			res.Status = StatusPartial
 		}
 	}
@@ -274,8 +295,8 @@ func safeSync(ctx context.Context, c Connector, in Input, log *slog.Logger) (out
 }
 
 // hasOwnGap reports whether the pass named a gap its Info does not list.
-func hasOwnGap(info Info, out *Output) bool {
-	for _, g := range out.Gaps {
+func hasOwnGap(info Info, own []Gap) bool {
+	for _, g := range own {
 		known := false
 		for _, name := range info.Gaps {
 			if name == g.Name {
@@ -288,6 +309,23 @@ func hasOwnGap(info Info, out *Output) bool {
 		}
 	}
 	return false
+}
+
+// cleanGaps makes the pass's own gaps fit the report: a name that is not a
+// gap name, or looks like a credential, becomes unnamed-gap, and a reason that
+// is not a code becomes partial.
+func cleanGaps(gaps []Gap) []Gap {
+	out := make([]Gap, len(gaps))
+	for i, g := range gaps {
+		if !ValidGapName(g.Name) || looksLikeCredential(g.Name) {
+			g.Name = gapUnnamed
+		}
+		if !ValidCode(g.Reason) {
+			g.Reason = CodePartial
+		}
+		out[i] = g
+	}
+	return out
 }
 
 // mergeGaps lists the connector's known gaps, with reason not_visible, and the

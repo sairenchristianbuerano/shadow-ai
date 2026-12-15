@@ -49,6 +49,8 @@ func KeepEvidenceValues(kind, field string, values []string) (kept []string, lef
 		kept = kept[:maxPlatformItems]
 	}
 	// A field may take fewer than maxPlatformItems, so trim to what it takes.
+	// The loop only trims for too many items, the one rule on a whole list that
+	// a list field has today. Any other whole-list rule would need its own check.
 	for len(kept) > 0 {
 		raw, err := json.Marshal(kept)
 		if err != nil {

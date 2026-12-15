@@ -125,3 +125,12 @@ func TestView_FailedPassesAddNothing(t *testing.T) {
 	wantStrings(t, v.HostsSeen(), nil)
 	wantStrings(t, v.PlatformIDs("acme"), nil)
 }
+
+func TestView_EvidenceHostsDropPrivateAddresses(t *testing.T) {
+	obs := []schema.Observation{
+		hostObs("169.254.169.254"), hostObs("127.0.0.1"), hostObs("api.corp.test"),
+		connectorsObs([]string{"mcp:10.0.0.5", "http:169.254.169.254/latest", "mcp:tools.corp.test"}),
+	}
+	v := newView([]viewSource{source("a", CategoryCloud, StatusUsed, obs...)}, []string{"10.1.2.3"})
+	wantStrings(t, v.HostsSeen(), []string{"10.1.2.3", "api.corp.test", "tools.corp.test"})
+}
