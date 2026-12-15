@@ -1,0 +1,137 @@
+package detect
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+func notElevated(t *testing.T) {
+	t.Helper()
+	old := isElevated
+	isElevated = func() bool { return false }
+	t.Cleanup(func() { isElevated = old })
+}
+
+// helperMode puts a copy of the test binary named helper first on PATH and
+// sets the mode the child runs in.
+func helperMode(t *testing.T, mode string) {
+	t.Helper()
+	notElevated(t)
+	dir := t.TempDir()
+	name := "helper"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	src, err := os.Open(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer src.Close()
+	dst, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_WRONLY, 0o755)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(dst, src); err != nil {
+		t.Fatal(err)
+	}
+	if err := dst.Close(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("DETECT_HELPER", mode)
+}
+
+func TestRunProgram_RefusesPaths(t *testing.T) {
+	notElevated(t)
+	for _, n := range []string{"../x", "a/b", `C:\x`, ""} {
+		if _, err := runProgram(context.Background(), n); err == nil {
+			t.Errorf("%q: no error", n)
+		}
+	}
+}
+
+func TestRunProgram_Output(t *testing.T) {
+	helperMode(t, "print")
+	got, err := runProgram(context.Background(), "helper")
+	if err != nil || string(got) != "hello\n" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
+func TestRunProgram_ErrorHoldsNoOutput(t *testing.T) {
+	secret := "tok-" + strconv.Itoa(os.Getpid())
+	helperMode(t, "fail")
+	t.Setenv("DETECT_HELPER_SECRET", secret)
+	out, err := runProgram(context.Background(), "helper")
+	if err == nil {
+		t.Fatal("no error")
+	}
+	if !strings.Contains(err.Error(), "exited with code 3") {
+		t.Errorf("err = %q", err)
+	}
+	if strings.Contains(err.Error(), secret) {
+		t.Error("error holds program output")
+	}
+	if len(out) != 0 {
+		t.Error("output returned with an error")
+	}
+}
+
+func TestRunProgram_TimesOut(t *testing.T) {
+	helperMode(t, "sleep")
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, err := runProgram(ctx, "helper"); err == nil {
+		t.Fatal("no error")
+	}
+	if time.Since(start) > 5*time.Second {
+		t.Error("took too long")
+	}
+}
+
+func TestRunProgram_OutputCap(t *testing.T) {
+	helperMode(t, "flood")
+	_, err := runProgram(context.Background(), "helper")
+	if err == nil || !strings.Contains(err.Error(), "more than 1 MiB") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestRunProgram_ElevatedRefuses(t *testing.T) {
+	old := isElevated
+	isElevated = func() bool { return true }
+	t.Cleanup(func() { isElevated = old })
+	if _, err := runProgram(context.Background(), "helper"); !errors.Is(err, errElevated) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestChildEnv(t *testing.T) {
+	got := childEnv([]string{"A=1", "NO_COLOR=0"})
+	want := []string{
+		"GH_NO_UPDATE_NOTIFIER=1", "GH_PROMPT_DISABLED=1",
+		"AZURE_CORE_COLLECT_TELEMETRY=false",
+		"CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true",
+		"CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true",
+		"CLOUDSDK_CORE_DISABLE_PROMPTS=1",
+		"SF_DISABLE_TELEMETRY=true", "SF_AUTOUPDATE_DISABLE=true",
+		"SFDX_DISABLE_TELEMETRY=true", "SFDX_AUTOUPDATE_DISABLE=true",
+		"DO_NOT_TRACK=1", "NO_COLOR=1",
+	}
+	if len(got) < 2 || got[0] != "A=1" || got[1] != "NO_COLOR=0" {
+		t.Fatalf("given entries lost: %v", got)
+	}
+	tail := got[2:]
+	if strings.Join(tail, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("tail = %v", tail)
+	}
+}
