@@ -1,24 +1,17 @@
 package awsread_test
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
-	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 
 	"github.com/trustabl/shadow-ai/connector"
@@ -198,40 +191,11 @@ func TestAuthFrom_RefusesHalfAKey(t *testing.T) {
 	}
 }
 
-// verifySigV4 recomputes the request's signature the way AWS would, from the
-// headers it lists as signed.
+// verifySigV4 recomputes the request's signature the way AWS would.
 func verifySigV4(t *testing.T, r *http.Request, body []byte, key, secret, service, region string) {
 	t.Helper()
-	auth := r.Header.Get("Authorization")
-	m := regexp.MustCompile(`^AWS4-HMAC-SHA256 Credential=([^/]+)/\d{8}/([^/]+)/([^/]+)/aws4_request, SignedHeaders=([^,]+), Signature=([0-9a-f]{64})$`).FindStringSubmatch(auth)
-	if m == nil {
-		t.Errorf("Authorization is not SigV4: %q", auth)
-		return
-	}
-	if m[1] != key || m[2] != region || m[3] != service {
-		t.Errorf("credential scope = %s %s %s", m[1], m[2], m[3])
-	}
-	when, err := time.Parse("20060102T150405Z", r.Header.Get("X-Amz-Date"))
-	if err != nil {
-		t.Errorf("X-Amz-Date: %v", err)
-		return
-	}
-	re, err := http.NewRequest(r.Method, "http://"+r.Host+r.URL.RequestURI(), bytes.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range strings.Split(m[4], ";") {
-		if name == "host" || name == "content-length" {
-			continue
-		}
-		re.Header.Set(name, r.Header.Get(name))
-	}
-	sum := sha256.Sum256(body)
-	if err := v4.NewSigner().SignHTTP(context.Background(), aws.Credentials{AccessKeyID: key, SecretAccessKey: secret}, re, hex.EncodeToString(sum[:]), service, region, when); err != nil {
-		t.Fatal(err)
-	}
-	if got := regexp.MustCompile(`Signature=([0-9a-f]+)`).FindStringSubmatch(re.Header.Get("Authorization")); got == nil || got[1] != m[5] {
-		t.Errorf("the signature does not verify")
+	if err := awsreadtest.CheckSignature(r, body, key, secret, service, region); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -256,7 +220,6 @@ func TestClient_SignsEveryTry(t *testing.T) {
 	c := &awsread.Client{
 		HTTP:    connectortest.Client(),
 		Creds:   credentials.NewStaticCredentialsProvider(envKey, envSecret, ""),
-		Signer:  v4.NewSigner(),
 		Service: "bedrock-agentcore", Region: "us-east-1", API: "agentcore", Base: base,
 	}
 	var out struct{ OK bool }
@@ -272,18 +235,68 @@ func TestClient_SignsEveryTry(t *testing.T) {
 	}
 }
 
-func TestClient_RefusalIsAnAPIError(t *testing.T) {
+// awsRefusal answers every request with status and AWS's error type, in the
+// header when header is set and in a JSON 1.1 body otherwise.
+func awsRefusal(t *testing.T, status int, kind string, header bool) error {
+	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = w.Write([]byte(`{"__type":"AccessDeniedException"}`))
+		if header {
+			w.Header().Set("X-Amzn-ErrorType", kind)
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(`{"message":"refused"}`))
+			return
+		}
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(`{"__type":"` + kind + `","message":"refused"}`))
 	}))
 	defer srv.Close()
 	base, _ := url.Parse(srv.URL)
 	c := &awsread.Client{HTTP: connectortest.Client(), Creds: credentials.NewStaticCredentialsProvider(envKey, envSecret, ""),
-		Signer: v4.NewSigner(), Service: "ecs", Region: "us-east-1", API: "ecs", Base: base}
-	err := c.Do(context.Background(), http.MethodGet, "/x", nil, nil, nil, nil)
+		Service: "ecs", Region: "us-east-1", API: "ecs", Base: base}
+	return c.Do(context.Background(), http.MethodPost, "/", nil, []byte(`{}`), nil, nil)
+}
+
+func TestClient_RefusalIsAnAPIError(t *testing.T) {
+	err := awsRefusal(t, http.StatusForbidden, "AccessDeniedException", false)
 	if !connector.IsStatus(err, http.StatusForbidden) {
 		t.Fatalf("error = %v, want a 403", err)
+	}
+	if got := connector.CodeOf(err); got != "AccessDeniedException" {
+		t.Errorf("code = %q", got)
+	}
+	if p := connector.ProblemOf(err); p.Code != connector.CodeMissingPermission {
+		t.Errorf("problem = %q", p.Code)
+	}
+}
+
+// AWS answers a key it does not know, a bad signature and an expired session
+// with a 400 or a 403 and an error type: the pass reads that as a refused
+// credential, not a missing permission.
+func TestClient_RefusalsReadAsWhatAWSSaid(t *testing.T) {
+	for _, c := range []struct {
+		status int
+		kind   string
+		header bool
+		want   string
+	}{
+		{http.StatusBadRequest, "UnrecognizedClientException", false, connector.CodeCredentialRefused},
+		{http.StatusForbidden, "com.amazonaws.ecs#InvalidSignatureException", false, connector.CodeCredentialRefused},
+		{http.StatusForbidden, "UnrecognizedClientException:http://internal.example/coral/", true, connector.CodeCredentialRefused},
+		{http.StatusBadRequest, "ExpiredTokenException", true, connector.CodeCredentialRefused},
+		{http.StatusForbidden, "AccessDeniedException", true, connector.CodeMissingPermission},
+		{http.StatusBadRequest, "ThrottlingException", false, connector.CodeRateLimited},
+		{http.StatusBadRequest, "ClusterNotFoundException", false, connector.CodeProviderError},
+	} {
+		err := awsRefusal(t, c.status, c.kind, c.header)
+		if p := connector.ProblemOf(err); p.Code != c.want {
+			t.Errorf("%d %s: problem %q, want %q", c.status, c.kind, p.Code, c.want)
+		}
+		if !connector.IsStatus(err, c.status) {
+			t.Errorf("%d %s: the status is lost: %v", c.status, c.kind, err)
+		}
+		if strings.Contains(err.Error(), "internal.example") {
+			t.Errorf("%d %s: the error repeats the type's detail: %v", c.status, c.kind, err)
+		}
 	}
 }
 
