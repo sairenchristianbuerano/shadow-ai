@@ -1,0 +1,105 @@
+package cli
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/trustabl/shadow-ai/code"
+	"github.com/trustabl/shadow-ai/schema"
+)
+
+const (
+	noteTail = "agents in code come from the Analyzer (trustabl), the free open-source scanner; " +
+		"without it these repos are listed as candidates. " +
+		"Install it and fill its rule cache with \"trustabl rules pull\" to list each agent."
+	noteNoAnalyze = "note: --no-analyze was set, so " + noteTail
+	noteMissing   = "note: " + noteTail
+)
+
+func newCodeCommand(now func() time.Time) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "code",
+		Short: "Scan local repos for AI agents and print one report",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runCode(cmd, now)
+		},
+	}
+	cmd.Flags().StringArray("repo", []string{"."}, "local repo to scan (repeatable)")
+	cmd.Flags().Bool("no-analyze", false, "do not run the Analyzer; repos are then reported as candidates")
+	return cmd
+}
+
+func runCode(cmd *cobra.Command, now func() time.Time) error {
+	paths, err := cmd.Flags().GetStringArray("repo")
+	if err != nil {
+		return err
+	}
+	noAnalyze, err := cmd.Flags().GetBool("no-analyze")
+	if err != nil {
+		return err
+	}
+	bundle, err := loadSignatures(cmd)
+	if err != nil {
+		return err
+	}
+	t := now().UTC().Truncate(time.Second)
+	warnIfStale(cmd.ErrOrStderr(), bundle, t)
+
+	repos := make([]code.RepoInput, 0, len(paths))
+	for _, p := range paths {
+		repos = append(repos, code.RepoInput{Path: p, Local: true})
+	}
+	res, err := code.Scan(cmd.Context(), code.Options{
+		Repos:     repos,
+		Bundle:    bundle,
+		NoAnalyze: noAnalyze,
+		Now:       t,
+	})
+	if err != nil {
+		return err
+	}
+
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		return errors.New("could not make a run id")
+	}
+	meta := code.ReportMeta{
+		Collector:   "discover",
+		ToolVersion: currentBuildInfo().Version,
+		Signatures:  bundle.Version,
+		RunID:       hex.EncodeToString(id[:]),
+		Now:         t,
+	}
+	if bundle.Stale(t) {
+		meta.Gaps = []string{schema.GapSignaturesStale}
+	}
+	report, err := code.BuildReport(res, meta)
+	if err != nil {
+		return err
+	}
+	raw, err := report.Canonical()
+	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s\n", raw); err != nil {
+		return err
+	}
+
+	for _, r := range res.Repos {
+		if r.Candidate != nil && (r.Analyzer == code.AnalyzerUnavailable || r.Analyzer == code.AnalyzerSkipped) {
+			note := noteMissing
+			if noAnalyze {
+				note = noteNoAnalyze
+			}
+			fmt.Fprintln(cmd.ErrOrStderr(), note)
+			break
+		}
+	}
+	return nil
+}

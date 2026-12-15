@@ -1,0 +1,250 @@
+# Code scan
+
+The `code` command looks through local repos for AI agents and prints one
+report on stdout. It reads files on your machine only. It makes no network
+calls.
+
+```
+trustabl-discover code --repo ./agents --repo ./tools
+trustabl-discover code --no-analyze
+```
+
+`--repo` can be repeated and defaults to `.`. `--no-analyze` skips the
+Analyzer (see below). The report is schema version 2, collector `discover`.
+The command exits 0 when the report is written and 2 when it is not (for
+example, a repo path that is not a readable folder). Run it with the
+`--signatures` flag to use a newer signatures bundle.
+
+## Two steps
+
+1. A light finder reads each repo and says where agents may be.
+2. For a repo where the finder saw something, the Analyzer lists the agents.
+
+Agent rows come only from the Analyzer. The finder never makes an agent row
+by itself.
+
+## What the finder reads
+
+A repo is worth a closer look when the finder sees any of these:
+
+- a framework package in a manifest, or a framework import in a source file;
+- an MCP client config;
+- a coding-agent setup file;
+- an A2A agent card.
+
+Deploy files (for example Bedrock or AgentCore settings) are read for image
+digests and ARNs. They do not make a repo a candidate on their own.
+
+The finder uses the signatures bundle for what to look for. It matches
+setup files and MCP configs at the repo root only. Limits:
+
+- depth 32 and 200,000 entries;
+- 1 MiB for each manifest, config or deploy file;
+- the first 256 KiB of each source file, for import lines;
+- 256 MiB read in all, and 2 minutes.
+
+These folders are not entered: `.git`, `node_modules`, `.venv`, `venv`,
+`__pycache__`, `site-packages`, `.tox`, `.nox`, `bower_components`,
+`vendor`, `.terraform`, `.next`, `.nuxt`, `dist`, `build`, `target`,
+`.gradle`, `.idea`, `.mypy_cache`, `.pytest_cache` and `.cache`. Links,
+devices, pipes and other entries that are not regular files are skipped and
+counted (`skipped_special_file`). A limit that is hit is named as a gap, and
+the scan still finishes.
+
+MCP configs keep server names only (at most 64 per file). JSON and JSONC
+configs are read. TOML configs are read for `[mcp_servers.<name>]` headers.
+YAML configs are noted as present, and nothing more is read.
+
+## The Analyzer
+
+The Analyzer is `trustabl`, the free open-source scanner. Install it so that
+`trustabl` is on your PATH. Discover runs it like this:
+
+```
+trustabl scan --format json --no-rules-update <absolute repo path>
+```
+
+- It runs in the repo folder, with your environment plus `CI=1` and
+  `TRUSTABL_TELEMETRY=disabled`, and with standard input closed.
+- It has 10 minutes. After that it is stopped.
+- Standard output is read up to 256 MiB. Standard error is kept only to
+  tell failures apart. It is never reported.
+- Exit 0 and exit 1 are read as results. Exit 2 is sorted by its message:
+  one that mentions a valid license gives `analyzer_wrong_binary` (it is the
+  licensed Trustabl CLI, not the open-source Analyzer), one that says no
+  rules are cached gives `analyzer_rules_not_cached`, and any other message
+  gives `analyzer_failed`. Any other exit, or a signal, is `analyzer_failed`.
+- The minimum version is 0.1.13. A `dev` build is accepted. A version line
+  that cannot be read is refused (`analyzer_version_unknown`), because the
+  program may not be the Analyzer.
+
+Discover never runs `trustabl rules pull`. The Analyzer needs a rule cache
+to report agents, so run `trustabl rules pull` yourself, once, and again when
+the cache gets old.
+
+When the Analyzer is missing, too old, skipped or failed, a repo where the
+finder saw something becomes a candidate (a `lead`). With `--no-analyze`
+every such repo is a candidate. When the cause is a missing, old or skipped
+Analyzer, the command prints one note on stderr that recommends installing
+it.
+
+## The agent id
+
+The id is `agt_` plus the first 8 hex digits of the SHA-256 of
+`sdk|class|path|name`, where `path` is the file path with every backslash
+turned into a slash. It is the Analyzer's own rule. Other Trustabl scanners
+use the same rule, so the same agent gets the same id wherever it is found.
+If two agents get the same id in one repo, the second gets the suffix `-2`,
+the third `-3`, and so on, in order of path and start line.
+
+## Observations and keys
+
+A repo needs a name. It is the name the caller gave, else the `origin`
+remote read with `git config --get remote.origin.url`, cleaned. User info
+and an ssh port are dropped, so `https://user:secret@github.com/acme/agents.git`
+and `ssh://git@github.com:22/acme/agents.git` both give
+`github.com/acme/agents`. The raw URL is never stored or printed. A repo with
+no usable name gives no rows, only its gaps (`repo_no_remote`).
+
+A folder that is not inside a git work tree (no `.git` in it or any parent)
+is a plain folder. Git is not run for it, it gets `repo_no_remote`, and no
+committer is looked up.
+
+An agent row has:
+
+- kind `agent`, layer 1, agent type `code_agent`, confidence 100;
+- source `repo:<host/path>`, for example `repo:github.com/acme/agents`;
+- fingerprint `repo:<host/path>:<path>#<agent id>`;
+- evidence `repo_file` with `path`, `start_line` (when above 0), and `sdk`
+  and `language` when they are safe to print;
+- a name: the Analyzer's name, else the file name without its extension,
+  else the agent id.
+
+A candidate becomes a lead: kind `lead`, confidence 50, name `<host/path>`,
+fingerprint `repo:<host/path>:<file>`. The file is the smallest path among
+the framework hits, else among the setup files, MCP configs and A2A cards. A
+lead may go without a `person` when its source is `repo:` and it carries a
+`repo-candidate` key.
+
+Keys:
+
+- an agent row carries its `repo:<host/path>:<path>#<id>` key, the repo's
+  `repo:<host/path>` key and the repo's image digests (`image:sha256:<hex>`).
+  The last two only link rows together;
+- a lead carries the repo key and the image digests;
+- a part row carries the repo key;
+- ARNs found in deploy files stay out of the report. An ARN is a strong key,
+  and on every agent row of a repo it would merge them;
+- at most 30 link keys per repo (`skipped_cap` past that).
+
+A report holds at most 1000 observations. Past that, the rest are left out
+and `skipped_cap` is named.
+
+Each agent also carries findings counts (info is not counted). They are the
+agent-scope findings on its file within its line range, plus the tool-scope
+findings for tools it references by name. An agent is marked privileged when
+it references a tool of kind `shell_invocation`, a tool whose
+`facts.shells_out` is `"true"`, or a hosted `ShellTool`, `LocalShellTool`,
+`ComputerTool`, `CodeInterpreterTool` or `ApplyPatchTool`. An agent the
+Analyzer could not read fully (`opaque`) leaves that check incomplete.
+
+## Setups and parts
+
+A coding-agent setup is recorded only for a repo where the Analyzer ran, so
+its finding counts are real. There is one entry for each client that has
+project or local files at the repo root, as listed in the signatures bundle.
+A path that two clients list (`.mcp.json`) counts for both.
+
+Parts come only for Claude Code (`claude`), because the Analyzer's JSON
+covers that client alone. They are each settings file, skill and subagent.
+Plugin manifests in a repo are published plugins, not loaded ones, so they
+are not parts. There are no hook parts, because the JSON has no single hooks.
+Every other client's setup has no parts and adds `setup_parts_not_read`.
+
+Flags read from repo settings:
+
+- `shell_any` on a settings part: the allow list has a bare `Bash` or
+  `Bash(*)`, and no settings file of the same client in the repo denies or
+  asks a bare `Bash` or `Bash(*)`;
+- `shell_any` on a skill: its `allowed_tools` holds a bare `Bash` or
+  `Bash(*)`;
+- `bypassPermissions` in a project or local file does not set
+  `approvals_off`, since Claude Code ignores it there;
+- `default_mode` is kept in lower case (`acceptedits`) when it is a plain
+  word.
+
+## Owners
+
+Each agent and each candidate gets an owner claim:
+
+- If CODEOWNERS names an address for its path, that is the owner. This is a
+  strong claim (`codeowners`).
+- Otherwise, for a local repo, the person with the most commits to that path
+  in the last 90 days is a weak claim (`committer`).
+- Team handles, comments, section headers and invalid addresses give no
+  owner, never a wrong one.
+
+The claim also records whether every lookup that applies could run. At most
+200 committer lookups are made for a repo.
+
+In the report, `person` on an agent row comes only from CODEOWNERS. A lead
+takes either claim. When no address is known, `person` is left out.
+
+## Gaps
+
+A gap says what the scan could not see. Gaps are listed on the `code` source
+entry and in `not_covered`. The source has status `used` with no gaps, else
+`partial`.
+
+| Gap | Meaning |
+| --- | --- |
+| `analyzer_not_installed` | The Analyzer was not found on the PATH. |
+| `analyzer_skipped` | `--no-analyze` was set. |
+| `analyzer_too_old` | The Analyzer is older than 0.1.13. |
+| `analyzer_version_unknown` | Its version line could not be read. |
+| `analyzer_failed` | It exited with an error. |
+| `analyzer_timeout` | It was stopped at the 10 minute limit. |
+| `analyzer_rules_not_cached` | It has no rules cached. Run `trustabl rules pull`. |
+| `analyzer_wrong_binary` | The program found is the licensed Trustabl CLI, not the Analyzer. |
+| `analyzer_bad_output` | Its output could not be read, or was too big. |
+| `analyzer_files_skipped` | It skipped some files. |
+| `analyzer_rules_stale` | Its cached rules are past their age limit, so finding counts may be low. |
+| `analyzer_rules_skipped` | It skipped some rules, so finding counts may be low. |
+| `repo_no_remote` | No usable remote origin, or not a git work tree. |
+| `git_not_installed` | git was not found. |
+| `git_failed` | A git command failed. |
+| `setup_parts_not_read` | A coding-agent setup was found but its parts were not read. |
+| `values_left_out` | The schema refused some values, and they were left out. |
+| `skipped_cap` | A limit was hit (link keys, or 1000 observations). |
+| `scan_deadline` | The finder ran out of time. |
+| `skipped_special_file` | Links, devices or pipes were skipped. |
+| `read_denied.repo` | A repo folder could not be read. |
+| `signatures_stale` | The signatures bundle is past its age limit. |
+
+## What is read from the Analyzer
+
+Only an allow-listed part of its JSON is decoded: agents (sdk, class,
+language, file path, lines, name, tool references, hosted tool references,
+MCP server class, `opaque`), tools (name, kind, `facts.shells_out`),
+findings (scope, file, lines, severity), skills, subagents, settings files
+and the coverage and rules counts. Unknown fields, nulls and wrong types in
+fields it does not read are ignored. A row whose values the schema refuses (an
+agent path that climbs out of the repo, for example) is left out and counted
+in `values_left_out`.
+
+The Analyzer's JSON does not hold:
+
+- its own version (Discover reads it from `trustabl version`);
+- hosts, so no host touches come from code;
+- MCP server names (only class and transport);
+- single hooks (only `has_hooks`);
+- the parts an SDK agent loads, so no part joins an agent's record and
+  `parts_read` stays unset;
+- Codex, Gemini CLI and editor settings facts.
+
+## What never leaves the machine
+
+The report holds no file contents, rule strings, commands, URLs or
+environment values. Git remote URLs, MCP server names and ARNs are used to
+work out names and keys, and are not printed as they are. Git runs with a
+fixed, minimal environment and only reads (`config`, `log`).
