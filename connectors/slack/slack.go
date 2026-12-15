@@ -3,6 +3,7 @@ package slack
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -150,6 +151,9 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 	if err := p.observeApproved(ctx, sink); err != nil {
 		return nil, err
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	next, err := p.observeAudit(ctx, st, sink)
 	if err != nil {
 		return nil, err
@@ -173,6 +177,9 @@ func (p *pass) get(ctx context.Context, rawURL, template, api string, out any, e
 		Header:   http.Header{"Authorization": {"Bearer " + p.in.Credential["token"]}},
 	}, out)
 	if err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
 		if code := connector.CodeOf(err); code != "" {
 			return code, nil
 		}
@@ -209,7 +216,7 @@ func (p *pass) refusal(code, gap, planSentence string) error {
 // failed handles a read that failed without a Slack code: a refused token fails
 // the pass, anything else is the source's gap.
 func (p *pass) failed(err error, gap string) error {
-	if connector.ProblemOf(err).Code == connector.CodeCredentialRefused {
+	if connector.ProblemOf(err).Code == connector.CodeCredentialRefused || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
 	idkit.Gap(p.out, p.in.Log, gap, idkit.ReadCode(err), "This source could not be read this pass. The next pass tries again.")
@@ -376,11 +383,28 @@ func (p *pass) observeAudit(ctx context.Context, st state, sink *idkit.Sink) (st
 	if leftOut {
 		idkit.Gap(p.out, p.in.Log, connector.GapValuesLeftOut, connector.CodeValuesLeftOut, "Some scopes were left out because the report cannot hold them.")
 	}
-	sort.Slice(out, func(i, j int) bool {
-		return out[i].Fingerprint+out[i].ObservedAt < out[j].Fingerprint+out[j].ObservedAt
+	// Two installs by one person and app in one second differ only in their
+	// scopes, so the scopes are the last part of the key.
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.Fingerprint != b.Fingerprint {
+			return a.Fingerprint < b.Fingerprint
+		}
+		if a.ObservedAt != b.ObservedAt {
+			return a.ObservedAt < b.ObservedAt
+		}
+		return scopeKey(a) < scopeKey(b)
 	})
 	for _, o := range out {
 		sink.Add(o, idkit.Extra{App: o.Name})
 	}
 	return next, nil
+}
+
+// scopeKey is an observation's scopes as one string, for ordering.
+func scopeKey(o schema.Observation) string {
+	if v, ok := o.Evidence["scopes"].([]string); ok {
+		return strings.Join(v, " ")
+	}
+	return ""
 }

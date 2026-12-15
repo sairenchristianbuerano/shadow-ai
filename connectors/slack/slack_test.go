@@ -3,6 +3,7 @@ package slack_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -430,4 +431,42 @@ func TestGolden(t *testing.T) {
 		return
 	}
 	goldentest.Run(t, slack.New(), goldentest.Load(t, slacktest.Golden, "testdata/golden/demo.json"), cred)
+}
+
+// Two installs by one person and app in one second differ only in their scopes;
+// their order is the same whichever way Slack lists them.
+func TestSync_SameSecondInstallsHaveAFixedOrder(t *testing.T) {
+	add := func(f *slacktest.Fake, first, second string) {
+		when := int(connectortest.Now.Add(-4 * time.Hour).Unix())
+		for i, scope := range []string{first, second} {
+			f.AddEntry(map[string]any{"id": "tie" + strconv.Itoa(i), "date_create": when, "action": "app_installed",
+				"actor":  map[string]any{"user": map[string]any{"email": "pat@corp.test"}},
+				"entity": map[string]any{"app": map[string]any{"id": slacktest.DemoClaudeApp, "name": "Claude", "scopes": []any{scope}}}})
+		}
+	}
+	scopesOf := func(first, second string) []string {
+		s := newSetup(t, func(f *slacktest.Fake) { add(f, first, second) })
+		var got []string
+		for _, o := range sync(t, s).Observations {
+			if o.Person == "pat@corp.test" {
+				got = append(got, strings.Join(o.Evidence["scopes"].([]string), " "))
+			}
+		}
+		return got
+	}
+	a, b := scopesOf("channels:read", "users:read"), scopesOf("users:read", "channels:read")
+	if len(a) != 2 || !slices.Equal(a, b) || a[0] != "channels:read" {
+		t.Fatalf("order %v and %v", a, b)
+	}
+}
+
+// A pass whose context has ended returns the context's error, not gaps.
+func TestSync_CancelledContext(t *testing.T) {
+	s := newSetup(t, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	out, err := slack.New().Sync(ctx, s.in)
+	if err == nil || !errors.Is(err, context.Canceled) || out != nil {
+		t.Fatalf("out %v, err %v", out, err)
+	}
 }
