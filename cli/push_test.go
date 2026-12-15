@@ -414,3 +414,67 @@ func TestCode_FailedPushExitsSix(t *testing.T) {
 		t.Errorf("last stderr line does not explain the 412: %q", errOut)
 	}
 }
+
+// A run on the fixture machine, and a report from a machine with a default
+// macOS name, reach the fake Console whole: every agent and lead of the
+// version 1 form is a row, and nothing is left out or refused.
+func TestPush_EndToEnd(t *testing.T) {
+	now := bundleNow(t)
+
+	t.Run("endpoint run", func(t *testing.T) {
+		useEnv(t, linuxFixtureEnv(t, fixtureDir()))
+		srv := console(t, "discover-endpoint", now)
+		code, out, errOut := runAt(now, "endpoint", "--person-domain", "corp.test", "--push", srv.URL)
+		if code != 0 {
+			t.Fatalf("exit %d, stderr %q", code, errOut)
+		}
+		if strings.Contains(errOut, "push: ") {
+			t.Errorf("something was left out or refused: %q", errOut)
+		}
+		rep, refused := schema.ParseReport([]byte(out), now)
+		if len(refused) != 0 {
+			t.Fatalf("report refused: %+v", refused)
+		}
+		form, left := schema.V1Form(rep, now)
+		if len(left) != 0 {
+			t.Errorf("the version 1 form left out %+v", left)
+		}
+		want := map[string]bool{}
+		for _, o := range form.Observations {
+			want[o.ContentSHA256()] = true
+		}
+		rows := srv.Rows()
+		if len(rows) == 0 || len(rows) != len(want) {
+			t.Fatalf("the Console keeps %d rows, want %d", len(rows), len(want))
+		}
+		for _, r := range rows {
+			if !want[r.ContentSHA256()] {
+				t.Errorf("row %q is not in the version 1 form", r.Fingerprint)
+			}
+		}
+	})
+
+	t.Run("default macOS name", func(t *testing.T) {
+		srv := console(t, "discover-endpoint", now)
+		file := handFile(t, "Sams-MacBook-Pro.local", now, now, now)
+		code, out, errOut := runAt(now, "push", file, "--to", srv.URL)
+		if code != 0 {
+			t.Fatalf("exit %d, stderr %q", code, errOut)
+		}
+		if errOut != "" {
+			t.Errorf("stderr = %q, want nothing left out or refused", errOut)
+		}
+		if out != "The Console accepted the report: 2 agents, 0 with no owner.\n" {
+			t.Errorf("stdout = %q", out)
+		}
+		rows := srv.Rows()
+		if len(rows) != 2 {
+			t.Fatalf("the Console keeps %d rows, want 2", len(rows))
+		}
+		for _, r := range rows {
+			if r.Source != "device:sams-macbook-pro.local" {
+				t.Errorf("row source %q", r.Source)
+			}
+		}
+	})
+}
