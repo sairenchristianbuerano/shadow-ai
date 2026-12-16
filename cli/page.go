@@ -2,6 +2,7 @@ package cli
 
 import (
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -99,15 +100,15 @@ func infoFor(catalog []connector.Info, id string) connector.Info {
 
 // whereOf is where a source's credential is sent, from its address
 // settings: a domain, a tenant or a region as given, and an address's host.
-// A value that names a file is left out, so the page holds no local path.
-// Never a credential.
+// Any other value is left out, such as a file path, a query or a user name,
+// so the page holds no local path and never a credential.
 func whereOf(info connector.Info, settings map[string]string) string {
 	var out []string
 	for _, name := range info.Spec.AddressSettings {
 		v := strings.TrimSpace(settings[name])
 		if u, err := url.Parse(v); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
 			v = u.Host
-		} else if strings.ContainsAny(v, `/\:`) {
+		} else if !plainName.MatchString(v) {
 			continue
 		}
 		if v != "" && !slices.Contains(out, v) {
@@ -116,6 +117,10 @@ func whereOf(info connector.Info, settings map[string]string) string {
 	}
 	return strings.Join(out, ", ")
 }
+
+// plainName is a domain, tenant, region or host name as a setting gives it:
+// letters, digits, dots, hyphens and underscores.
+var plainName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$`)
 
 // pushHost is the host of a push address, with no path and no credential.
 func pushHost(address string) string {

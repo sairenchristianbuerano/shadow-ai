@@ -12,7 +12,7 @@ func TestWhereOf(t *testing.T) {
 	got := whereOf(info, map[string]string{
 		"host":       "https://acme.my.salesforce.com/services",
 		"tenant":     "corp.test",
-		"token_file": `C:\Users\dana\token`,
+		"token_file": `D:\keys\token`,
 		"region":     "us-east-1",
 		"url":        "https://acme.my.salesforce.com",
 	})
@@ -21,6 +21,11 @@ func TestWhereOf(t *testing.T) {
 	}
 	if got := whereOf(info, map[string]string{"token_file": "/var/run/secrets/token"}); got != "" {
 		t.Errorf("a file path gave %q", got)
+	}
+	// A value that is not a plain name may hold a secret: a query, a user
+	// name, words.
+	if got := whereOf(info, map[string]string{"host": "corp.test?key=abc", "tenant": "dana@corp.test", "region": "us east 1"}); got != "" {
+		t.Errorf("values that are not plain names gave %q", got)
 	}
 }
 

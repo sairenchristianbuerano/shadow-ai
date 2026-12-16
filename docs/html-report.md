@@ -20,7 +20,7 @@ The page uses the same three states as the report. A column that no source could
 - **Nothing loads and nothing is sent.** The style and the script are inside the page. Its content security policy allows that one style and that one script by their hashes, and nothing else: no request of any kind, not even a font or an image. The page reads no cookie and keeps nothing in the browser.
 - **Values are text.** Every name, path and value is drawn as text, never as markup, so a name that holds a script shows as text. The data block is escaped for a script element.
 - **Keep it private.** It holds what `report.json` holds, people and devices included, and is written the same way: readable by you only.
-- **Pushed or not.** Without `--push`, the footer says nothing in the report left this machine. With `--push`, it names the Console the report went to and whether the push worked. The run writes `report.html` again once the push ends.
+- **Pushed or not.** Without `--push`, the footer says nothing in the report left this machine. With `--push`, it names the Console the report went to and whether the push worked. The run writes `report.html` again once the push ends. If the run stops before then, the footer still says it is sending the report.
 
 The page works by keyboard alone and is checked against WCAG 2.2 AA in CI. It has a dark and a light theme, and prints in the light theme with every row.
 
@@ -49,4 +49,4 @@ The page holds one JSON block, `<script type="application/json" id="report-data"
 | `members` | For each entry of the report's `agents`, in order, the indexes of its observations in the report's `observations`. |
 | `unlisted` | The indexes of agent observations that no agent entry names: records with low confidence and no id. |
 
-The page data never holds a credential, a token, a file path or a full address with a path. `where` keeps only the host of an address, and leaves out a setting that names a file.
+The page data never holds a credential, a token, a file path or a full address with a path. `where` keeps only the host of an address and settings that are plain names, and leaves out any other value, such as a file path, a query or a user name.
