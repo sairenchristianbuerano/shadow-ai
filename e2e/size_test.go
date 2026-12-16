@@ -21,6 +21,7 @@ import (
 	"github.com/trustabl/shadow-ai/correlate"
 	"github.com/trustabl/shadow-ai/report"
 	"github.com/trustabl/shadow-ai/report/pushtest"
+	"github.com/trustabl/shadow-ai/run"
 	"github.com/trustabl/shadow-ai/schema"
 	"github.com/trustabl/shadow-ai/signatures"
 	"github.com/trustabl/shadow-ai/state"
@@ -58,10 +59,11 @@ func TestRunSize(t *testing.T) {
 		laps[step] = now.Sub(last)
 		last = now
 	}
-	final, err := build(g, lap)
+	built, err := run.Build(g, lap)
 	if err != nil {
 		t.Fatal(err)
 	}
+	final := built.Report
 	dir := filepath.Join(t.TempDir(), report.DefaultDir)
 	written, err := report.Write(final, report.Options{Dir: dir, Formats: report.DefaultFormats(), Schema: 2, Now: at})
 	if err != nil {
@@ -72,8 +74,8 @@ func TestRunSize(t *testing.T) {
 	heap, held := mem.stop()
 	system := peakSystemMemory()
 
-	if len(final.Agents) != len(g.observations)/6*agentsPerUnit {
-		t.Fatalf("%d agents from %d observations: the synthetic org merged", len(final.Agents), len(g.observations))
+	if len(final.Agents) != len(g.Observations)/6*agentsPerUnit {
+		t.Fatalf("%d agents from %d observations: the synthetic org merged", len(final.Agents), len(g.Observations))
 	}
 	sizes := map[string]int64{}
 	for _, p := range written.Paths {
@@ -138,25 +140,26 @@ func TestRunSize(t *testing.T) {
 // code scan), plus the person and the machine themselves. Each observation has
 // the shape the connector that names it gives, and every agent has keys of its
 // own, so nothing merges. One agent in code in five has a high finding.
-func syntheticOrg(b *signatures.Bundle, at time.Time, units int) gathered {
+func syntheticOrg(b *signatures.Bundle, at time.Time, units int) run.Gathered {
 	const (
 		claudeClient = "0c1a0de0-0000-4000-8000-000000000001"
 		environment  = "5e000000-0000-4000-8000-000000000001"
 	)
 	stamp := at.Format(time.RFC3339)
 	cat := catalog()
-	g := gathered{
-		at: at, bundle: b, state: state.New(), catalog: cat,
-		observations: make([]schema.Observation, 0, 6*units),
-		from:         make([]source, 0, 6*units),
-		inCode:       map[string]code.Agent{},
+	g := run.Gathered{
+		At: at, RunID: runID(at), Collector: runCollector, ToolVersion: "0.0.0-dev",
+		Bundle: b, State: state.New(), Catalog: cat,
+		Observations: make([]schema.Observation, 0, 6*units),
+		From:         make([]run.Source, 0, 6*units),
+		InCode:       map[string]code.Agent{},
 	}
 	counts := map[string]int{}
 	looks := func(id string) bool { return hasRole(infoOf(cat, id).Roles, connector.RoleIdentity) }
 	add := func(id string, o schema.Observation, claim correlate.Claim, looked bool) {
 		o.SchemaVersion, o.Collector, o.ObservedAt, o.Connector = schema.Version2, runCollector, stamp, id
-		g.observations = append(g.observations, o)
-		g.from = append(g.from, source{id: id, claim: claim, looked: looked})
+		g.Observations = append(g.Observations, o)
+		g.From = append(g.From, run.Source{ID: id, Claim: claim, Looked: looked})
 		counts[id]++
 	}
 	guid := func(kind, i int) string { return fmt.Sprintf("%08x-0000-4000-8000-%012x", kind, i) }
@@ -220,7 +223,7 @@ func syntheticOrg(b *signatures.Bundle, at time.Time, units int) gathered {
 		if i%5 == 0 {
 			a.Findings.High = 1
 		}
-		g.inCode[fp] = a
+		g.InCode[fp] = a
 	}
 
 	for _, info := range cat {
@@ -230,12 +233,12 @@ func syntheticOrg(b *signatures.Bundle, at time.Time, units int) gathered {
 				roles[i] = string(r)
 			}
 			slices.Sort(roles)
-			g.sources = append(g.sources, schema.SourceEntry{
+			g.Sources = append(g.Sources, schema.SourceEntry{
 				ID: info.ID, Roles: roles, Status: connector.StatusUsed, Tested: info.Tested.Status(),
 				Observations: n, Gaps: []string{}, LastOK: stamp,
 			})
 		} else if info.ID != "endpoint" {
-			g.sources = append(g.sources, report.SkippedEntry(info, ""))
+			g.Sources = append(g.Sources, report.SkippedEntry(info, ""))
 		}
 	}
 	return g
