@@ -1,11 +1,18 @@
 package cli
 
 import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
 	"io"
+	"time"
 
 	"github.com/trustabl/shadow-ai/connector"
 	"github.com/trustabl/shadow-ai/connectors/all"
 	"github.com/trustabl/shadow-ai/detect"
+	"github.com/trustabl/shadow-ai/endpoint"
+	"github.com/trustabl/shadow-ai/report"
 	"github.com/trustabl/shadow-ai/state"
 )
 
@@ -18,16 +25,30 @@ type deps struct {
 	keyring  func(interactive bool) detect.Keyring
 	terminal func(w io.Writer) detect.Terminal
 	stateDir func() (string, error)
+
+	// The rest are what a discovery run reads besides those.
+	endpoint        func() (endpoint.Env, error)
+	machineDeadline time.Duration // zero: the scan's own limit
+	analyzer        string        // empty: the Analyzer on PATH
+	runID           func() (string, error)
+	client          *connector.ClientOptions // nil: the real network
+	endpoints       map[string]string
+	hosts           []string
+	sleep           func(ctx context.Context, d time.Duration) error // nil: waits on the clock
+	inWorkTree      func(dir string) bool
 }
 
 // defaultDeps is the real machine, keychain, terminal and state folder.
 func defaultDeps() deps {
 	return deps{
-		registry: all.Registry,
-		machine:  detect.OS,
-		keyring:  osKeyring,
-		terminal: detect.OSTerminal,
-		stateDir: state.DefaultDir,
+		registry:   all.Registry,
+		machine:    detect.OS,
+		keyring:    osKeyring,
+		terminal:   detect.OSTerminal,
+		stateDir:   state.DefaultDir,
+		endpoint:   func() (endpoint.Env, error) { return localEnv() },
+		runID:      newRunID,
+		inWorkTree: report.InWorkTree,
 	}
 }
 
@@ -38,4 +59,13 @@ func osKeyring(interactive bool) detect.Keyring {
 		return detect.NewKeyring(detect.KeyringOptions{Timeout: detect.InteractiveTimeout})
 	}
 	return detect.OSKeyring()
+}
+
+// newRunID is 16 random bytes in hex.
+func newRunID() (string, error) {
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		return "", errors.New("could not make a run id")
+	}
+	return hex.EncodeToString(id[:]), nil
 }

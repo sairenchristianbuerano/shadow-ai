@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -78,6 +79,8 @@ func runPush(cmd *cobra.Command, file string, now func() time.Time) error {
 // pushTarget is where a push goes and the token it sends.
 type pushTarget struct {
 	url, token string
+	// sleep waits between tries. Nil waits on the clock.
+	sleep func(ctx context.Context, d time.Duration) error
 }
 
 // checkPush checks the Console address given with flag, and the token, so a
@@ -111,6 +114,7 @@ func sendReport(cmd *cobra.Command, r *schema.Report, t pushTarget, collector st
 		MachineGaps: endpoint.CollectorGaps(),
 		UserAgent:   "trustabl-discover/" + toolVersion(),
 		Now:         now,
+		Sleep:       t.sleep,
 	})
 	report.WritePushNotes(cmd.ErrOrStderr(), res)
 	if err != nil {

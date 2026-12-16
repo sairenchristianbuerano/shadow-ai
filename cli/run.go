@@ -1,0 +1,291 @@
+package cli
+
+import (
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/trustabl/shadow-ai/code"
+	"github.com/trustabl/shadow-ai/connector"
+	"github.com/trustabl/shadow-ai/detect"
+	"github.com/trustabl/shadow-ai/feedback"
+	"github.com/trustabl/shadow-ai/report"
+	"github.com/trustabl/shadow-ai/repos"
+	discover "github.com/trustabl/shadow-ai/run"
+)
+
+const htmlNotBuilt = "HTML is not in this build yet; use --format json,sarif"
+
+// discoverFlags are the flags of the root command, which runs the discovery.
+type discoverFlags struct {
+	src        sourceFlags
+	out        string
+	format     string
+	schema     int
+	repos      []string
+	orgs       []string
+	noEndpoint bool
+	noAnalyze  bool
+	push       string
+	collector  string
+}
+
+func addDiscoverFlags(cmd *cobra.Command, f *discoverFlags) {
+	fl := cmd.Flags()
+	fl.StringVar(&f.out, "out", report.DefaultDir, "write the report files to folder `DIR`")
+	fl.StringVar(&f.format, "format", "json,sarif", "report files to write, as a comma list of `FORMATS`: json, sarif")
+	fl.IntVar(&f.schema, "schema", 2, "JSON schema version `N` to write, 1 or 2")
+	fl.StringArrayVar(&f.repos, "repo", nil, "scan the local repo at `PATH` (repeatable; default: the current folder when it is in a git work tree)")
+	fl.StringArrayVar(&f.orgs, "org", nil, "scan every repo of an organization, as `PROVIDER:NAME` such as github:acme (repeatable)")
+	addSourceFlags(cmd, &f.src)
+	fl.BoolVar(&f.noEndpoint, "no-endpoint", false, "do not scan this machine")
+	fl.BoolVar(&f.noAnalyze, "no-analyze", false, "do not run the Analyzer; repos are then reported as candidates")
+	fl.StringVar(&f.push, "push", "", "send the report to the Trustabl Console at `URL` (token in "+report.TokenVariable+")")
+	fl.StringVar(&f.collector, "collector", "discover", "collector `NAME` to put in the report and push under")
+}
+
+// runDiscovery is the whole run: it checks the flags, detects the sources,
+// reads them, writes the report and sends it.
+func runDiscovery(cmd *cobra.Command, f *discoverFlags, now func() time.Time, d deps) error {
+	stdout, stderr := cmd.OutOrStdout(), cmd.ErrOrStderr()
+
+	// 1. Every flag, before anything is read or written.
+	for _, word := range strings.Split(f.format, ",") {
+		if strings.EqualFold(strings.TrimSpace(word), "html") {
+			return usageError(htmlNotBuilt)
+		}
+	}
+	formats, err := report.ParseFormats(f.format)
+	if err != nil {
+		return usageError("--format: %v", err)
+	}
+	if f.schema != 1 && f.schema != 2 {
+		return usageError("--schema must be 1 or 2")
+	}
+	if err := checkCollector(f.collector); err != nil {
+		return err
+	}
+	orgs, orgIDs, err := parseOrgs(f.orgs)
+	if err != nil {
+		return err
+	}
+	for _, p := range f.repos {
+		if fi, err := os.Stat(p); err != nil || !fi.IsDir() {
+			return usageError("--repo %s is not a folder", p)
+		}
+	}
+	var target pushTarget
+	if f.push != "" {
+		if target, err = checkPush("--push", f.push); err != nil {
+			return err
+		}
+		target.sleep = d.sleep
+	}
+
+	// 2. Signatures, state and detection.
+	bundle, err := loadSignatures(cmd)
+	if err != nil {
+		return err
+	}
+	at := now()
+	warnIfStale(stderr, bundle, at)
+	reg, err := d.registry()
+	if err != nil {
+		return err
+	}
+	runID, err := d.runID()
+	if err != nil {
+		return err
+	}
+	st, err := openState(cmd, d)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	stateDir, err := stateFolder(cmd, d)
+	if err != nil {
+		return err
+	}
+	var clientOpts connector.ClientOptions
+	if d.client != nil {
+		clientOpts = *d.client
+	}
+	term := d.terminal(stderr)
+	plan, err := detect.Prepare(cmd.Context(), detect.Options{
+		Registry: reg,
+		Machine:  withOrgs(d.machine(), orgs),
+		Keyring:  d.keyring(!f.src.yes && term.Interactive()),
+		Store:    st,
+		Terminal: term,
+		Yes:      f.src.yes,
+		Only:     f.src.only,
+		Skip:     f.src.skip,
+		Named:    append(slices.Clone(f.src.only), orgIDs...),
+		Client:   connector.NewClient(clientOpts),
+	})
+	if err != nil {
+		return err
+	}
+	if err := st.Save(); err != nil {
+		fmt.Fprintf(stderr, "warning: the state could not be saved: %v\n", err)
+	}
+
+	// 3. The run.
+	opts := discover.Options{
+		Now: at, RunID: runID, Collector: f.collector, ToolVersion: toolVersion(),
+		Bundle: bundle, State: st, Catalog: catalog(reg),
+		Jobs: plan.Jobs(), Skips: planSkips(plan),
+		Client: clientOpts, Endpoints: d.endpoints, Hosts: d.hosts,
+		MachineDeadline: d.machineDeadline,
+		NoAnalyze:       f.noAnalyze, AnalyzerPath: d.analyzer,
+	}
+	if !f.noEndpoint {
+		env, err := d.endpoint()
+		if err != nil {
+			opts.MachineErr = err
+		} else {
+			opts.Machine = &env
+		}
+	}
+	switch {
+	case len(f.repos) > 0:
+		for _, p := range f.repos {
+			opts.Repos = append(opts.Repos, code.RepoInput{Path: p, Local: true})
+		}
+	case d.inWorkTree("."):
+		opts.Repos = []code.RepoInput{{Path: ".", Local: true}}
+	}
+	res, err := discover.Discover(cmd.Context(), opts)
+	if err != nil {
+		return err
+	}
+	final := res.Report
+
+	// What each pass sent is kept for the feedback command.
+	version := toolVersion()
+	warned := false
+	for _, pass := range res.Passes {
+		if pass.Interactions == nil {
+			continue
+		}
+		if err := feedback.Save(stateDir, feedback.FromResult(pass, version, at)); err != nil && !warned {
+			warned = true
+			fmt.Fprintf(stderr, "warning: feedback for %s could not be saved\n", pass.ID)
+		}
+	}
+
+	// 4. Write, summarize and send.
+	written, err := report.Write(final, report.Options{Dir: f.out, Formats: formats, Schema: f.schema, Now: at})
+	if err != nil {
+		return usageError("the report could not be written: %v", err)
+	}
+	if err := report.Summary(stdout, final, written, opts.Catalog); err != nil {
+		return err
+	}
+	if res.Code != nil {
+		for _, note := range stderrNotes(res.Code, f.noAnalyze) {
+			fmt.Fprintln(stderr, note)
+		}
+	}
+	pushFailed := false
+	if f.push != "" {
+		line, err := sendReport(cmd, final, target, "", at)
+		if err != nil {
+			pushFailed = true
+			fmt.Fprintln(stderr, err)
+		} else {
+			fmt.Fprintln(stdout, line)
+		}
+	}
+
+	// 5. State, then the exit code.
+	for _, s := range final.Sources {
+		if s.Status == connector.StatusUsed {
+			if err := st.SetLastOK(s.ID, at); err != nil {
+				fmt.Fprintf(stderr, "warning: the state could not be updated: %v\n", err)
+				break
+			}
+		}
+	}
+	if err := st.Save(); err != nil {
+		fmt.Fprintf(stderr, "warning: the state could not be saved: %v\n", err)
+	}
+	if code := report.ExitCode(report.Outcome{
+		NoneInFull: !report.ReadInFull(final.Sources),
+		PushFailed: pushFailed,
+	}); code != report.ExitOK {
+		return &exitError{code: code}
+	}
+	return nil
+}
+
+// parseOrgs reads every --org. It returns the names of each provider, in the
+// order given, and the providers in id order.
+func parseOrgs(values []string) (map[string][]string, []string, error) {
+	orgs := map[string][]string{}
+	for _, v := range values {
+		id, name, err := repos.ParseOrg(v)
+		if err != nil {
+			return nil, nil, usageError("--org: %v", err)
+		}
+		if !slices.Contains(orgs[id], name) {
+			orgs[id] = append(orgs[id], name)
+		}
+	}
+	ids := make([]string, 0, len(orgs))
+	for id := range orgs {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	return orgs, ids, nil
+}
+
+// withOrgs gives detection the organizations named with --org as each
+// provider's orgs setting, ahead of a variable of the same name.
+func withOrgs(m detect.Machine, orgs map[string][]string) detect.Machine {
+	if len(orgs) == 0 {
+		return m
+	}
+	vars := make(map[string]string, len(orgs))
+	for id, names := range orgs {
+		vars[detect.VarName(id, repos.OrgsSetting)] = strings.Join(names, ",")
+	}
+	base := m.Getenv
+	m.Getenv = func(name string) (string, bool) {
+		if v, ok := vars[name]; ok {
+			return v, true
+		}
+		if base == nil {
+			return "", false
+		}
+		return base(name)
+	}
+	return m
+}
+
+// planSkips turns the sources detection did not connect into the entries the
+// report shows for them.
+func planSkips(p *detect.Plan) []discover.Skip {
+	var out []discover.Skip
+	for _, s := range p.Sources {
+		switch s.Status {
+		case detect.StatusReady:
+		case detect.StatusMissing, detect.StatusIncomplete:
+			out = append(out, discover.Skip{ID: s.ID, Status: connector.StatusNotConnected,
+				Problem: connector.Problemf(connector.CodeNotConnected, "no credential or setting is set for this source")})
+		case detect.StatusRefused:
+			out = append(out, discover.Skip{ID: s.ID, Status: connector.StatusFailed,
+				Problem: connector.Problemf(connector.CodeCredentialRefused, "the provider refused the credential")})
+		case detect.StatusFailed:
+			out = append(out, discover.Skip{ID: s.ID, Status: connector.StatusFailed,
+				Problem: connector.Problemf(connector.CodeProviderError, "detection failed")})
+		default: // not detected, left out, not named
+			out = append(out, discover.Skip{ID: s.ID, Status: "skipped"})
+		}
+	}
+	return out
+}

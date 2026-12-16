@@ -32,13 +32,20 @@ func newRootCommand(now func() time.Time) *cobra.Command {
 // newRootWith builds the command tree with injected dependencies, so tests
 // replace the registry, machine, keychain, terminal and state folder.
 func newRootWith(now func() time.Time, d deps) *cobra.Command {
+	var flags discoverFlags
 	root := &cobra.Command{
 		Use:   "trustabl-discover",
 		Short: "Find the AI agents a company runs",
 		Long: "Trustabl Discover finds the AI agents a company runs.\n\n" +
-			"The discovery run itself is not in this build yet.",
-		// No Args validator here. Cobra's own check for a root command with
-		// subcommands rejects an unknown command and names the closest one.
+			"With no command it does one run: it finds the sources this machine can reach, reads them\n" +
+			"and the local repos, scans this machine, joins what it found into agents with owners and\n" +
+			"a risk score, and writes the report files. It makes read-only calls only. With --push it\n" +
+			"then sends the report to a Trustabl Console.\n\n" +
+			"Exit codes: 0 the report was written and a source was read in full, 2 bad flags or an\n" +
+			"internal error, 5 the report was written but no source was read in full, 6 the push failed.",
+		// Cobra's own check for a root command with subcommands rejects an
+		// unknown command and names the closest one.
+		Args:          rootArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -49,9 +56,10 @@ func newRootWith(now func() time.Time, d deps) *cobra.Command {
 			if showVersion {
 				return printVersion(cmd, now())
 			}
-			return cmd.Help()
+			return runDiscovery(cmd, &flags, now, d)
 		},
 	}
+	addDiscoverFlags(root, &flags)
 	// This hides the completion command. Cobra's hidden __complete commands
 	// stay: they only print suggestions and return success.
 	root.CompletionOptions.DisableDefaultCmd = true
@@ -80,7 +88,7 @@ func newHelpCommand(root *cobra.Command) *cobra.Command {
 		Short: "Help about any command",
 		RunE: func(_ *cobra.Command, args []string) error {
 			target, _, err := root.Find(args)
-			if err != nil || target == nil {
+			if err != nil || target == nil || (len(args) > 0 && target == root) {
 				return fmt.Errorf("unknown help topic %q", strings.Join(args, " "))
 			}
 			target.InitDefaultHelpFlag()
@@ -123,4 +131,25 @@ func runWith(args []string, stdout, stderr io.Writer, now func() time.Time, d de
 		return ExitError
 	}
 	return ExitOK
+}
+
+// rootArgs takes no arguments. The root command has subcommands, so a word
+// that is not a flag is a command that does not exist, and the error names
+// the closest ones, as cobra's own check does when a command has no Args.
+func rootArgs(cmd *cobra.Command, args []string) error {
+	if len(args) == 0 {
+		return nil
+	}
+	msg := fmt.Sprintf("unknown command %q for %q", args[0], cmd.CommandPath())
+	// Cobra's own check uses its default distance of 2 when none is set.
+	if cmd.SuggestionsMinimumDistance <= 0 {
+		cmd.SuggestionsMinimumDistance = 2
+	}
+	if sugg := cmd.SuggestionsFor(args[0]); len(sugg) > 0 {
+		msg += "\n\nDid you mean this?\n"
+		for _, s := range sugg {
+			msg += "\t" + s + "\n"
+		}
+	}
+	return errors.New(msg)
 }

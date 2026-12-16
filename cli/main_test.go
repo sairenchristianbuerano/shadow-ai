@@ -2,8 +2,12 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,6 +16,7 @@ import (
 	"github.com/trustabl/shadow-ai/connector"
 	"github.com/trustabl/shadow-ai/detect"
 	"github.com/trustabl/shadow-ai/detect/detecttest"
+	"github.com/trustabl/shadow-ai/endpoint"
 	"github.com/trustabl/shadow-ai/signatures"
 )
 
@@ -34,6 +39,12 @@ func testDeps(t *testing.T, reg *connector.Registry, m detecttest.Machine) deps 
 			return &detecttest.Terminal{Off: true}
 		},
 		stateDir: func() (string, error) { return dir, nil },
+		endpoint: func() (endpoint.Env, error) { return endpoint.Env{}, errors.New("no machine in tests") },
+		// A path that does not exist, so no Analyzer on this machine runs.
+		analyzer:   filepath.Join(t.TempDir(), "no-analyzer"),
+		inWorkTree: func(string) bool { return false },
+		runID:      func() (string, error) { return strings.Repeat("ab", 16), nil },
+		sleep:      func(ctx context.Context, _ time.Duration) error { return ctx.Err() },
 	}
 }
 
