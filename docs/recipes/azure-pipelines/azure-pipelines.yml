@@ -5,6 +5,9 @@ pool:
   vmImage: ubuntu-latest
 
 steps:
+- checkout: self
+  persistCredentials: true   # the scan step fetches the target branch
+
 - script: |
     set -euo pipefail
     D=$(mktemp -d)
@@ -32,7 +35,7 @@ steps:
     T=${SYSTEM_PULLREQUEST_TARGETBRANCH:-}
     if [ -n "$T" ]; then
       B=${T#refs/heads/}
-      git fetch --no-tags --depth=1 origin "$B:base"
+      git fetch --no-tags --depth=1 origin "+$B:base"
       trustabl-discover --repo . --no-endpoint --fail-on high --base base
     else
       trustabl-discover --repo . --no-endpoint

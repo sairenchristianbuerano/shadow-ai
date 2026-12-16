@@ -22,7 +22,7 @@ This page is about running the scan through Fleet. To read Fleet's own host inve
 ## Set it up
 
 1. In the script, replace `corp.test` with your staff's email domain and `https://console.corp.test` with your Console's address. Before you scan staff machines, read [deploying-to-employees.md](../deploying-to-employees.md).
-2. Add the token as a Fleet custom variable named `TRUSTABL_COLLECTOR_TOKEN`. The script reads it as `$FLEET_SECRET_TRUSTABL_COLLECTOR_TOKEN` and never prints it.
+2. Add the token as a Fleet custom variable named `TRUSTABL_COLLECTOR_TOKEN`. When Fleet sends the script to a Mac, it writes the token in place of `$FLEET_SECRET_TRUSTABL_COLLECTOR_TOKEN`, so the copy on the Mac holds it while it runs. Fleet masks it in its own views, and the script never prints it.
 3. Add the script under Controls > Scripts.
 4. Add a policy that passes while the marker is less than a day old, and set its automation to run `trustabl-discover.sh` when a Mac fails it:
 

@@ -21,7 +21,7 @@ Trustabl Discover has no release yet. Until it has, the SHA-256 line beside its 
 ## What each recipe does
 
 - It downloads Trustabl Discover and the Analyzer and checks each archive before installing it. The GitHub recipes check Trustabl Discover's build attestation; the others check the SHA-256 written beside its version. Every recipe checks the Analyzer against the SHA-256 beside its version, because its releases carry no attestation. A failed check stops the job.
-- It pulls the Analyzer's production rules before the scan. Trustabl Discover never pulls rules itself.
+- It pulls the Analyzer's production rules before the scan. Trustabl Discover never pulls rules itself. The rules are the latest at each run, so a result can change without a change to the recipe.
 - On a pull request, it fetches the base commit, or the target branch into a local branch named `base`, and scans with `--fail-on high --base`, so only agents the pull request adds or changes can fail it.
 - On the default branch, it scans without a gate, so no agent that is already there fails the build.
 - The job fails when the gate is met (exit code 4), and when the scan could not read the code in full (exit code 5). [run.md](../run.md) lists the exit codes.

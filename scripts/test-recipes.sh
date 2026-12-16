@@ -97,6 +97,7 @@ j gh-nightly '.permissions == {"contents": "read"}'
 j gh-nightly '[.jobs.discover.steps[] | select(has("run"))][2].env | keys == ["TRUSTABL_COLLECTOR_TOKEN", "TRUSTABL_GITHUB_APP_ID", "TRUSTABL_GITHUB_PRIVATE_KEY"]'
 j gh-nightly '[.jobs.discover.steps[] | select(.name == "Keep the report for 7 days")][0] | .if == "${{ !cancelled() }}" and .with.path == "trustabl-discover-report/" and .with["retention-days"] == 7'
 j gitlab '.["trustabl-discover"].artifacts == {"when": "always", "paths": ["trustabl-discover-report/"]}'
+j azure '.steps[0] | .checkout == "self" and .persistCredentials == true'
 j azure '[.steps[] | select(has("publish"))][0] | .publish == "trustabl-discover-report" and .condition == "succeededOrFailed()"'
 j bitbucket '.pipelines["pull-requests"]["**"][0].step.artifacts.upload[0] | .paths == ["trustabl-discover-report/**"] and .["capture-on"] == "always"'
 post=$(sed -n '/^  post {/,$p' "$recipes/jenkins/Jenkinsfile")
@@ -329,9 +330,9 @@ for r in github-pr gitlab azure bitbucket jenkins; do
   case $r in
     github-pr) pr="BASE=$base"; ref=$base; at=$base ;;
     gitlab) pr="CI_MERGE_REQUEST_DIFF_BASE_SHA=$base"; ref=$base; at=$base ;;
-    azure) pr="SYSTEM_PULLREQUEST_TARGETBRANCH=refs/heads/main"; ref=main:base; at=base ;;
-    bitbucket) pr="BITBUCKET_PR_DESTINATION_BRANCH=main"; ref=main:base; at=base ;;
-    jenkins) pr="CHANGE_TARGET=main"; ref=main:base; at=base ;;
+    azure) pr="SYSTEM_PULLREQUEST_TARGETBRANCH=refs/heads/main"; ref=+main:base; at=base ;;
+    bitbucket) pr="BITBUCKET_PR_DESTINATION_BRANCH=main"; ref=+main:base; at=base ;;
+    jenkins) pr="CHANGE_TARGET=main"; ref=+main:base; at=base ;;
   esac
 
   # A pull request: install after the checks, pull the rules, fetch the

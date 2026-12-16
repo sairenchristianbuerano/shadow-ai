@@ -24,7 +24,7 @@ pipeline {
           trustabl rules pull --rules-source production
           B=${CHANGE_TARGET:-}
           if [ -n "$B" ]; then
-            git fetch --no-tags --depth=1 origin "$B:base"
+            git fetch --no-tags --depth=1 origin "+$B:base"
             trustabl-discover --repo . --no-endpoint --fail-on high --base base
           else
             trustabl-discover --repo . --no-endpoint

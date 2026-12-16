@@ -197,22 +197,22 @@ new_case() {
 }
 
 # run_script [token] runs the copy as an MDM would: as root, from /, with
-# a bare environment and, given "token", the Console token.
+# a bare environment and, given "token", the Console token. Fleet writes a
+# secret's value into the script it sends; Jamf and Intune read the file.
 run_script() {
-  local env_token=
+  local run="$case_dir/script.sh"
   if [ "${1:-}" = token ]; then
     if [ "$token_from" = fleet ]; then
-      env_token=FLEET_SECRET_TRUSTABL_COLLECTOR_TOKEN=$token
+      run="$case_dir/script-sent.sh"
+      sed 's|[$]FLEET_SECRET_TRUSTABL_COLLECTOR_TOKEN|'"$token"'|g' "$case_dir/script.sh" >"$run"
+      grep -qF -- "$token" "$run" || die "$name: the token was not written into the script"
     else
       printf '%s\n' "$token" >"$case_dir/collector-token"
-      env_token=NO_TOKEN_VARIABLE=1
     fi
-  else
-    env_token=NO_TOKEN_VARIABLE=1
   fi
   rc=0
-  (cd / && env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LANG=C TMPDIR="$case_dir/tmp" "$env_token" \
-    /bin/sh "$case_dir/script.sh") >"$case_dir/log" 2>&1 || rc=$?
+  (cd / && env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LANG=C TMPDIR="$case_dir/tmp" \
+    /bin/sh "$run") >"$case_dir/log" 2>&1 || rc=$?
   stop_console
 }
 

@@ -43,7 +43,7 @@ Signing for a platform turns on when its settings are present: the five macOS se
 - Run `brew install trustabl/tap/trustabl-discover`.
 - Run `scoop bucket add trustabl https://github.com/trustabl/scoop-bucket`, then `scoop install trustabl-discover`.
 - After the first release, add the install commands to the README.
-- Pin the recipes in `docs/recipes` to the release, and open a pull request with the result. Download `checksums.txt` and the two archives the recipes install, check them, then run the pin script:
+- Pin the recipes in `docs/recipes` to the release, and open a pull request with the result. On Linux, download `checksums.txt` and the two archives the recipes install, check them, then run the pin script:
 
   ```sh
   v=<version>

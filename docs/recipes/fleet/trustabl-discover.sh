@@ -26,7 +26,7 @@ fi
 "$BIN" endpoint --person-domain corp.test --interval-seconds 86400 \
   > "$DIR/report.json" || { rc=$?; [ "$rc" -eq 5 ] || exit "$rc"; }
 
-TOKEN=$FLEET_SECRET_TRUSTABL_COLLECTOR_TOKEN
+TOKEN="$FLEET_SECRET_TRUSTABL_COLLECTOR_TOKEN"
 touch "$DIR/last-attempt"
 TRUSTABL_COLLECTOR_TOKEN=$TOKEN \
   "$BIN" push "$DIR/report.json" --to https://console.corp.test
