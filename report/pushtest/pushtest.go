@@ -149,10 +149,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	status, body := s.handle(w, r, &req)
 	req.Status = status
+	// Keep the request before answering or dropping the connection, so a
+	// client that has seen the outcome always finds the request in Requests.
 	s.mu.Lock()
 	s.requests = append(s.requests, req)
 	s.mu.Unlock()
 	if status == 0 {
+		drop(w)
 		return
 	}
 	if b, ok := body.(raw); ok {
@@ -165,8 +168,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(body)
 }
 
-// handle works out the answer. A status of 0 means the connection was
-// dropped and nothing is to be written.
+// handle works out the answer. A status of 0 means the connection is to be
+// dropped with no answer.
 func (s *Server) handle(w http.ResponseWriter, r *http.Request, req *Request) (int, any) {
 	if r.URL.Path != Path {
 		return http.StatusNotFound, message("not found")
@@ -221,13 +224,7 @@ func (s *Server) nextStep() (Step, bool) {
 
 func (s *Server) scripted(w http.ResponseWriter, step Step) (int, any) {
 	if step.Drop {
-		if hj, ok := w.(http.Hijacker); ok {
-			if conn, _, err := hj.Hijack(); err == nil {
-				_ = conn.Close()
-				return 0, nil
-			}
-		}
-		panic(http.ErrAbortHandler)
+		return 0, nil
 	}
 	if step.RetryAfter != "" {
 		w.Header().Set("Retry-After", step.RetryAfter)
@@ -239,6 +236,17 @@ func (s *Server) scripted(w http.ResponseWriter, step Step) (int, any) {
 		return step.Status, raw(step.Body)
 	}
 	return step.Status, message(http.StatusText(step.Status))
+}
+
+// drop closes the connection without an answer.
+func drop(w http.ResponseWriter) {
+	if hj, ok := w.(http.Hijacker); ok {
+		if conn, _, err := hj.Hijack(); err == nil {
+			_ = conn.Close()
+			return
+		}
+	}
+	panic(http.ErrAbortHandler)
 }
 
 // raw is an answer sent as it is.
