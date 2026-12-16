@@ -45,13 +45,13 @@ Connectors for services such as GitHub, Okta and Microsoft Entra ID are built in
 - `connect ID` asks for a source's credential at a hidden prompt and keeps it in the OS keychain. It takes no secret on the command line and makes no network call.
 - `disconnect ID` removes the stored credential.
 
-Each source's page in [connectors](connectors/README.md) lists the least permissions it needs. Give Discover a read-only credential. In CI and scripts, set variables named `TRUSTABL_<ID>_<FIELD>` instead, such as `TRUSTABL_OKTA_DOMAIN` and `TRUSTABL_OKTA_TOKEN`. [credentials.md](credentials.md) says where a credential can come from and how it is kept.
+Each source's page in [connectors](connectors/README.md) lists the least permissions it needs. Give Discover a read-only credential. In CI and scripts, set variables named `TRUSTABL_<ID>_<FIELD>` instead, such as `TRUSTABL_OKTA_DOMAIN` and `TRUSTABL_OKTA_API_TOKEN`. [credentials.md](credentials.md) says where a credential can come from and how it is kept.
 
 No connector has run against a real account yet, so each is marked "Untested, use at your own risk". `trustabl-discover feedback ID` writes a source's call log to a local file, with a link to tell us how it went.
 
 ## Send reports to a Trustabl Console (optional)
 
-A scan keeps its report on your machine. If your organization runs a Trustabl Console, a scan can also send its report there. This is the only call Discover makes to anything Trustabl, and it happens only when you ask for it.
+A scan prints its report on stdout and sends it nowhere by itself. If your organization runs a Trustabl Console, `--push` also sends the report there. This is the only call Discover makes to anything Trustabl, and it happens only when you ask for it.
 
 ### On the Console
 
