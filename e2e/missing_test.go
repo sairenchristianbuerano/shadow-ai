@@ -2,7 +2,7 @@ package e2e
 
 import (
 	"maps"
-	"net/http/httptest"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -213,8 +213,7 @@ func TestMissing_RisksOnlyFromTheAnalyzer(t *testing.T) {
 // A run that read no source in full exits 5, a failed push exits 6, and 5
 // comes before 6. The report is written in every case.
 func TestMissing_ExitCodes(t *testing.T) {
-	gone := httptest.NewServer(nil)
-	gone.Close()
+	gone := unreachable(t)
 	cases := []struct {
 		name       string
 		setup      func(t *testing.T, o *org, fake *fakeorg.Org, console *pushtest.Server)
@@ -237,7 +236,7 @@ func TestMissing_ExitCodes(t *testing.T) {
 		}, 6, 401},
 		{"the Console could not be reached", func(t *testing.T, o *org, fake *fakeorg.Org, _ *pushtest.Server) {
 			o.jobs = pick(fake, "fleet")
-			o.push, o.token = gone.URL, collectorToken
+			o.push, o.token = gone, collectorToken
 		}, 6, 0},
 		{"nothing read and the push refused", func(t *testing.T, o *org, fake *fakeorg.Org, console *pushtest.Server) {
 			o.jobs = revoked(pick(fake, "fleet"))
@@ -279,6 +278,28 @@ func TestMissing_ExitCodes(t *testing.T) {
 			}
 		})
 	}
+}
+
+// unreachable returns an http address where no Console answers. A listener
+// holds the port for the whole test and closes every connection it accepts,
+// so no other test's server can take the port and answer in its place.
+func unreachable(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+	return "http://" + ln.Addr().String()
 }
 
 // v1 keeps no observation sets between runs, so an agent a failed source saw
