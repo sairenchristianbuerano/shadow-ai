@@ -1,6 +1,8 @@
 # Third-party notices
 
-The trustabl-discover release binaries include the software below.
+The trustabl-discover release binaries include the software below. The
+last section covers images in this repository that the binaries do not
+include.
 
 ## Go standard library and runtime
 
@@ -273,3 +275,13 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+## Repository banner images
+
+Files: `docs/assets/banner-dark.png`, `docs/assets/banner-light.png` and
+`docs/assets/social-preview.png`. They are not part of the release
+binaries.
+
+These images are adapted from a free banner template supplied by the
+maintainer. They are not covered by this repository's Apache-2.0
+license.
