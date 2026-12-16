@@ -8,7 +8,7 @@ trustabl-discover endpoint --push https://console.example.com > report.json
 trustabl-discover code --repo ./agents --push https://console.example.com
 ```
 
-`push FILE --to URL` sends a report file that a run wrote. `--push URL` on the `endpoint` and `code` commands sends the run's report once it is printed.
+`push FILE --to URL` sends a report file that a run wrote. `--push URL` on the run, and on the `endpoint` and `code` commands, sends the report once it is written or printed.
 
 ## The token
 
@@ -47,7 +47,7 @@ A part is sent again when the Console, or a proxy in front of it, answers 429, 5
 
 ## What it prints
 
-On success, one line: `The Console accepted the report: 12 agents, 3 with no owner.` `push` prints it on stdout. `endpoint --push` and `code --push` print it on stderr, because stdout holds the report. `endpoint` prints it before its summary line, which stays the last line.
+On success, one line: `The Console accepted the report: 12 agents, 3 with no owner.` `push` prints it on stdout, and so does the run, after its summary. `endpoint --push` and `code --push` print it on stderr, because stdout holds the report. `endpoint` prints it before its summary line, which stays the last line.
 
 The line counts the agents the Console took. A version 2 report lists its agents, and an agent has no owner when its entry names none. A version 1 report has no such list, so each agent fingerprint counts once, with no owner when none of its observations names a person. Leads are not agents.
 
