@@ -1,0 +1,86 @@
+# Set up Trustabl Discover
+
+This page is for the person who installs Trustabl Discover and runs it for a team. It covers installing it, connecting sources, and sending reports to a Trustabl Console, which is optional. To try it first on one machine and one repo, see [evaluate.md](evaluate.md).
+
+## Install
+
+There is no release yet, so build from source. You need Go 1.25 or newer, and git.
+
+```sh
+git clone https://github.com/trustabl/shadow-ai.git
+cd shadow-ai
+go build ./cmd/trustabl-discover
+./trustabl-discover version
+```
+
+`version` prints the build and the date of its detection data. On Windows, the program is `trustabl-discover.exe`.
+
+Releases will have an archive for each platform, with SHA-256 checksums, build attestations and an SBOM for each binary. [verifying-releases.md](verifying-releases.md) shows how to check a download. Release binaries are checksummed and attested. They are not code signed yet.
+
+### The Analyzer, for the code scan
+
+The code scan lists the agents in a repo only when the [Trustabl Analyzer](https://github.com/trustabl/agent-reliability-analyzer), the free open-source `trustabl` scanner, is on your PATH. It needs version 0.1.13 or newer. Run `trustabl rules pull` once, and again when its rule cache gets old. Without the Analyzer, repos where something was seen are listed as candidates.
+
+## Check the machine
+
+```sh
+./trustabl-discover doctor
+```
+
+`doctor` shows the age of the detection data, whether the OS keychain can be used and whether it sees a CI system. For each source it shows whether the source was found, which credential it would use and where that comes from, and whether the source has been tested against a real account. It never shows a credential's value. To find a signed-in session it may run a service's own command line tool, such as `az`, except when it runs as an administrator. To check a credential it found, it makes a read-only call to that service.
+
+## Connect sources
+
+The machine scan (`endpoint`) and the code scan (`code`) need no credentials.
+
+Connectors for services such as GitHub, Okta and Microsoft Entra ID are built in, but no command runs them yet. You can set up their credentials now:
+
+```sh
+./trustabl-discover sources
+./trustabl-discover connect okta
+./trustabl-discover disconnect okta
+```
+
+- `sources` lists every source, what it fills, whether it has been tested and its setup page.
+- `connect ID` asks for a source's credential at a hidden prompt and keeps it in the OS keychain. It takes no secret on the command line and makes no network call.
+- `disconnect ID` removes the stored credential.
+
+Each source's page in [connectors](connectors/README.md) lists the least permissions it needs. Give Discover a read-only credential. In CI and scripts, set variables named `TRUSTABL_<ID>_<FIELD>` instead, such as `TRUSTABL_OKTA_DOMAIN` and `TRUSTABL_OKTA_TOKEN`. [credentials.md](credentials.md) says where a credential can come from and how it is kept.
+
+No connector has run against a real account yet, so each is marked "Untested, use at your own risk". `trustabl-discover feedback ID` writes a source's call log to a local file, with a link to tell us how it went.
+
+## Send reports to a Trustabl Console (optional)
+
+A scan keeps its report on your machine. If your organization runs a Trustabl Console, a scan can also send its report there. This is the only call Discover makes to anything Trustabl, and it happens only when you ask for it.
+
+### On the Console
+
+The Console needs no change for Trustabl Discover, only a token for each collector name. Its operator:
+
+1. Makes one token per collector name, a random string of at least 32 characters, for example with `openssl rand -hex 32`.
+2. Adds the tokens to the Console's `INVENTORY_COLLECTOR_TOKENS` setting as `name=token` pairs, comma separated: `discover=<token>,discover-endpoint=<token>`. `endpoint` reports as `discover-endpoint` and `code` as `discover`.
+3. Restarts the Console service. It reads `INVENTORY_COLLECTOR_TOKENS` only when it starts.
+
+A kind of run that should keep its own coverage, such as a nightly CI scan, gets its own name and token: `--collector ci-nightly` with `ci-nightly=<token>`.
+
+### Where Discover runs
+
+Put the token for the run's collector name in the `TRUSTABL_COLLECTOR_TOKEN` environment variable, and add `--push` with the Console's address:
+
+```sh
+export TRUSTABL_COLLECTOR_TOKEN="$(cat discover-endpoint.token)"
+./trustabl-discover endpoint --push https://console.example.com > machine-report.json
+```
+
+`code --push URL` works the same way with the `discover` token, and `push FILE --to URL` sends a report file that a run wrote earlier. Discover sends the token as a bearer token and never prints it. [push.md](push.md) covers the address rules, parts, retries, what is printed and the exit codes.
+
+### Known limits
+
+These hold until the Console reads schema version 2.
+
+- **Each collector has one fixed list of gaps.** The Console keeps one coverage row per collector, so an endpoint report is sent with the same `not_covered` list from every machine: everything this release does not read on any operating system, plus `signatures_stale` when the detection data is old. A machine's own gaps stay in its local report and in its summary line on stderr.
+- **The refused count can be too low for a push sent in parts.** A report with more than 1,000 observations or 2 MiB goes in parts, and the Console shows only the last part's refused count. `push` lists every part's refusals on stderr.
+
+### From the osquery endpoint collector
+
+If your machines send reports to a Trustabl Console through Trustabl's osquery-based endpoint collector, `trustabl-discover endpoint --schema 1` writes a report in the same version 1 form, with no osquery needed. Use it where a script expects that report. `--push` sends the version 1 form with or without `--schema 1`. The reports go under the collector name `discover-endpoint`, so the Console needs a token for that name.
