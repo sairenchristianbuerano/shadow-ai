@@ -1,4 +1,4 @@
-//go:build unix
+//go:build linux || darwin
 
 package e2e
 
@@ -14,8 +14,8 @@ func peakSystemMemory() uint64 {
 	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &u); err != nil {
 		return 0
 	}
-	if runtime.GOOS == "darwin" {
-		return uint64(u.Maxrss) // bytes on macOS
+	if runtime.GOOS == "darwin" || runtime.GOOS == "ios" {
+		return uint64(u.Maxrss) // bytes on Apple systems
 	}
-	return uint64(u.Maxrss) * 1024 // kilobytes elsewhere
+	return uint64(u.Maxrss) * 1024 // kilobytes on Linux
 }
