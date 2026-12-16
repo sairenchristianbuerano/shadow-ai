@@ -1,0 +1,86 @@
+{
+  "token": "fleet-fixture-token",
+  "exchanges": [
+    {
+      "method": "GET",
+      "path": "/api/v1/fleet/hosts",
+      "query": "disable_issues=true&order_direction=asc&order_key=id&page=0&per_page=25&populate_software=without_vulnerability_details",
+      "status": 200,
+      "body": {
+        "hosts": [
+          {
+            "id": 201,
+            "hostname": "Sams-MacBook-Pro.local",
+            "display_name": "Sams-MacBook-Pro.local",
+            "computer_name": "Sams-MacBook-Pro.local",
+            "uuid": "aaaaaaaa-1111-4222-8333-444444444444",
+            "hardware_serial": "FIXTURESN0001",
+            "platform": "darwin",
+            "os_version": "macOS 15.2.0",
+            "status": "online",
+            "team_id": null,
+            "seen_time": "2026-01-15T08:00:00Z",
+            "software_updated_at": "2026-01-15T07:00:00Z",
+            "software": [
+              {
+                "id": 1,
+                "name": "Claude",
+                "version": "0.9.0",
+                "source": "apps",
+                "generated_cpe": "",
+                "vulnerabilities": [],
+                "installed_paths": [
+                  "/Applications/Claude.app"
+                ]
+              },
+              {
+                "id": 2,
+                "name": "Cursor",
+                "version": "0.45.0",
+                "source": "apps",
+                "generated_cpe": "",
+                "vulnerabilities": [],
+                "installed_paths": [
+                  "/Applications/Cursor.app"
+                ]
+              }
+            ]
+          },
+          {
+            "id": 202,
+            "hostname": "build-07",
+            "display_name": "build-07",
+            "computer_name": "build-07",
+            "uuid": "bbbbbbbb-1111-4222-8333-444444444444",
+            "hardware_serial": "",
+            "platform": "ubuntu",
+            "os_version": "Ubuntu 24.04.1 LTS",
+            "status": "online",
+            "team_id": null,
+            "seen_time": "2026-01-15T08:00:00Z",
+            "software_updated_at": "2026-01-15T07:00:00Z",
+            "software": [
+              {
+                "id": 3,
+                "name": "aider-chat",
+                "version": "0.70.0",
+                "source": "python_packages",
+                "generated_cpe": "",
+                "vulnerabilities": []
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/fleet/hosts",
+      "query": "disable_issues=true&order_direction=asc&order_key=id&page=1&per_page=25&populate_software=without_vulnerability_details",
+      "status": 200,
+      "body": {
+        "hosts": []
+      }
+    }
+  ]
+}
