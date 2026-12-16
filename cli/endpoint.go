@@ -173,8 +173,12 @@ func runEndpoint(cmd *cobra.Command, now func() time.Time) error {
 	if _, err := w.Write(append(canon, '\n')); err != nil {
 		return err
 	}
-	// The untested notice and the push go before the summary, which stays
-	// the last line: an MDM keeps only the last line of a script's output.
+	// The notes and the push go before the summary, which stays the last
+	// line: an MDM keeps only the last line of a script's output.
+	if person != "" {
+		fmt.Fprintf(stderr, "note: the report names the person given with --person, and staff may need to be told about the scan. See %s\n",
+			docsFile(currentBuildInfo().Version, "docs/deploying-to-employees.md"))
+	}
 	untestedNotice(stderr, info)
 	pushFailed := false
 	if f.Changed("push") {

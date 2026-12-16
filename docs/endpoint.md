@@ -41,7 +41,7 @@ A name that is not a plain label (for example one with a line break, `<`, or an 
 | Flag | Meaning |
 |---|---|
 | `--machine NAME` | The device name to report. Default: the machine's host name, lower-cased. |
-| `--person ADDRESS` | The person who owns the machine (see "Who owns what"). Optional. |
+| `--person ADDRESS` | The person who owns the machine (see "Who owns what"). Optional. A note on stderr then says that staff may need to be told (see [deploying-to-employees.md](deploying-to-employees.md)). |
 | `--person-domain DOMAIN` | A mail domain. Each account `dana` is then `dana@DOMAIN`. Optional. |
 | `--at TIME` | The report time, RFC 3339 UTC to the second, such as `2026-12-15T09:30:00Z`. Default: now. |
 | `--interval-seconds N` | How often the report repeats. 0 (the default) leaves it out. |

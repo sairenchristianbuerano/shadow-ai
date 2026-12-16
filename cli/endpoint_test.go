@@ -199,3 +199,54 @@ func TestEndpoint_HelpListsCommand(t *testing.T) {
 		t.Errorf("help lacks endpoint: %q", out)
 	}
 }
+
+// With --person the report names a person, so one line on stderr reminds
+// that staff may need to be told. It comes before the summary, which stays
+// the last line.
+func TestEndpoint_PersonReminder(t *testing.T) {
+	useEnv(t, linuxFixtureEnv(t, fixtureDir()))
+	now := bundleNow(t)
+	const page = "docs/deploying-to-employees.md"
+	if _, err := os.Stat(filepath.Join("..", filepath.FromSlash(page))); err != nil {
+		t.Fatalf("the page the reminder links: %v", err)
+	}
+	link := docsFile(currentBuildInfo().Version, page)
+
+	code, out, errOut := runAt(now, "endpoint", "--person", "dana@corp.test")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if strings.Contains(out, "staff may need to be told") {
+		t.Error("the reminder reached stdout")
+	}
+	var reminders []string
+	for line := range strings.SplitSeq(strings.TrimRight(errOut, "\n"), "\n") {
+		if strings.Contains(line, "staff may need to be told") {
+			reminders = append(reminders, line)
+		}
+	}
+	if len(reminders) != 1 {
+		t.Fatalf("got %d reminder lines, want 1: %q", len(reminders), errOut)
+	}
+	if !strings.HasPrefix(reminders[0], "note: ") || !strings.Contains(reminders[0], "--person") ||
+		!strings.HasSuffix(reminders[0], link) {
+		t.Errorf("reminder %q, want a note on --person that ends with %s", reminders[0], link)
+	}
+	if !strings.HasPrefix(lastLine(errOut), "endpoint: ") {
+		t.Errorf("last stderr line %q", lastLine(errOut))
+	}
+
+	for _, args := range [][]string{
+		{"endpoint"},
+		{"endpoint", "--person-domain", "corp.test"},
+		{"endpoint", "--person", " "},
+	} {
+		code, _, errOut := runAt(now, args...)
+		if code != 0 {
+			t.Fatalf("%v: exit %d, stderr %q", args, code, errOut)
+		}
+		if strings.Contains(errOut, "staff may need to be told") {
+			t.Errorf("%v printed the reminder: %q", args, errOut)
+		}
+	}
+}

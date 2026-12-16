@@ -131,3 +131,20 @@ func TestDocsBase(t *testing.T) {
 		t.Errorf("docsPage = %q", got)
 	}
 }
+
+func TestDocsFile(t *testing.T) {
+	const repo = "https://github.com/trustabl/shadow-ai/blob/"
+	for version, ref := range map[string]string{
+		"1.0.0":                             "v1.0.0",
+		"0.1.0-rc.1":                        "v0.1.0-rc.1",
+		"dev":                               "main",
+		"":                                  "main",
+		"0.0.0-20261215123456-abcdef123456": "main",
+		"1.0.0/../../x":                     "main",
+	} {
+		got := docsFile(version, "docs/deploying-to-employees.md")
+		if want := repo + ref + "/docs/deploying-to-employees.md"; got != want {
+			t.Errorf("docsFile(%q) = %q, want %q", version, got, want)
+		}
+	}
+}

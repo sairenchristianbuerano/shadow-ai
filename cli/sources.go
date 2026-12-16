@@ -73,12 +73,22 @@ func printSources(w io.Writer, infos []connector.Info, version string) error {
 // docsPage is a source's setup page, from the top of the repo.
 func docsPage(id string) string { return "docs/connectors/" + id + ".md" }
 
-// docsBase is the folder of setup pages that matches this build: the release
-// tag for a release, else main.
-func docsBase(version string) string {
-	ref := "main"
+// docsRef is the git ref whose docs match this build: the release tag for a
+// release, else main.
+func docsRef(version string) string {
 	if releaseVersion.MatchString(version) && !pseudoVersion.MatchString(version) {
-		ref = "v" + version
+		return "v" + version
 	}
-	return docsRepo + "/tree/" + ref + "/docs/connectors"
+	return "main"
+}
+
+// docsBase is the folder of setup pages that matches this build.
+func docsBase(version string) string {
+	return docsRepo + "/tree/" + docsRef(version) + "/docs/connectors"
+}
+
+// docsFile is the web address of a file in the repo, path from the top of
+// the repo, as it stands for this build.
+func docsFile(version, path string) string {
+	return docsRepo + "/blob/" + docsRef(version) + "/" + path
 }
