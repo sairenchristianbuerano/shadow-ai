@@ -6,7 +6,7 @@ How large a run Trustabl Discover v1 handles, what it costs in time, memory and 
 
 Runs of up to **100,000 agents**, the largest size measured. Larger runs are not measured.
 
-At that size the run's own work (correlating, scoring, and writing the JSON and SARIF reports) took about a minute and at most 2.5 GiB of memory, and the JSON report was 163 MiB. The time the connectors take to read your sources comes on top: each connector has 10 minutes, and the machine scan 5.
+At that size the run's own work (correlating, scoring, and writing the JSON and SARIF reports) took about a minute and at most 2.5 GiB of memory, and the JSON report was 163 MiB. The time the connectors take to read your sources comes on top: a connector's pass may run 10 minutes by default, a pass over the repos of a large org up to 6 hours, and the machine scan 5 minutes.
 
 Time and memory grow in a straight line with the number of agents: about half a millisecond and 25 KiB of memory for each one.
 
@@ -41,7 +41,7 @@ Peak memory is what the operating system reports for the whole process at its pe
 ## The files
 
 - **JSON** grows by about 1.7 KB for each agent at this mix. An agent seen by more sources carries more observations, and each observation adds to the file. `push FILE` reads a report of at most 256 MiB: about 150,000 agents at this mix, and fewer when agents carry more observations.
-- **SARIF** holds one result for each agent declared in code, each possible agent in code that no key could name, and each repo setup with findings. Every other agent goes into the run's properties, without names. [GitHub code scanning](https://docs.github.com/en/code-security/code-scanning/integrating-with-code-scanning/sarif-support-for-code-scanning) refuses a SARIF file over 10 MB gzipped, or a run with more than 25,000 results. A report with more than 25,000 of those results therefore cannot be uploaded to code scanning. At this mix, 100,000 agents make exactly 25,000. The gzipped sizes above come from made-up names that repeat. Real names and paths compress less, so expect a larger file.
+- **SARIF** holds one result for each agent declared in code, each possible agent in code that no key could name, and each repo setup with findings. Every other agent goes into the run's properties, without names. [GitHub code scanning](https://docs.github.com/en/code-security/code-scanning/integrating-with-code-scanning/sarif-support-for-code-scanning) refuses a SARIF file over 10 MB gzipped, or a run with more than 25,000 results. A report with more than 25,000 of those results therefore cannot be uploaded to code scanning. At this mix, 100,000 agents make exactly 25,000. Code scanning also keeps only the 5,000 most severe results of a run, which at this mix is reached at 20,000 agents. The gzipped sizes above come from made-up names that repeat. Real names and paths compress less, so expect a larger file.
 - **The push** sends at most 1,000 observations and 2 MiB in one request: those are the schema's limits for one report sent. The local report is one file that holds every observation, so a push sends it in parts, one for each 1,000 agents and leads in these runs. The times above are for a Console on the same machine. Over a network, each part adds its round trip.
 
 ## How it was measured
