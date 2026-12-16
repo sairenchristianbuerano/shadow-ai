@@ -31,10 +31,10 @@ From a device management tool, pass the address of the machine's assigned user w
 
 ## The reminder
 
-When `--person` is set, `endpoint` prints one line on stderr before its summary:
+When `--person` or `--person-domain` is set, `endpoint` prints one line on stderr before its summary. It names the flags that were given:
 
 ```
-note: the report names the person given with --person, and staff may need to be told about the scan. See https://github.com/trustabl/shadow-ai/blob/main/docs/deploying-to-employees.md
+note: the report names people (--person-domain), and staff may need to be told about the scan. See https://github.com/trustabl/shadow-ai/blob/main/docs/deploying-to-employees.md
 ```
 
 A release build links this page as it stands at that release. The summary stays the last line on stderr.

@@ -32,6 +32,8 @@ func newEndpointCommand(now func() time.Time) *cobra.Command {
 		Long: "Scan this machine for AI agents, and print one report on stdout.\n\n" +
 			"The scan reads names and settings only, never the contents of your files,\n" +
 			"and installs nothing. Run it as an administrator to read every account.\n" +
+			"With --person or --person-domain the report names people, and a note on\n" +
+			"stderr says that staff may need to be told.\n" +
 			"A one-line summary goes to stderr. With --push the report is also sent to a\n" +
 			"Trustabl Console, with the collector token from TRUSTABL_COLLECTOR_TOKEN.\n\n" +
 			"Exit codes: 0 read in full, 2 bad usage, 3 no home could be read, 5 report\n" +
@@ -175,9 +177,16 @@ func runEndpoint(cmd *cobra.Command, now func() time.Time) error {
 	}
 	// The notes and the push go before the summary, which stays the last
 	// line: an MDM keeps only the last line of a script's output.
+	var namedBy []string
 	if person != "" {
-		fmt.Fprintf(stderr, "note: the report names the person given with --person, and staff may need to be told about the scan. See %s\n",
-			docsFile(currentBuildInfo().Version, "docs/deploying-to-employees.md"))
+		namedBy = append(namedBy, "--person")
+	}
+	if domain != "" {
+		namedBy = append(namedBy, "--person-domain")
+	}
+	if len(namedBy) > 0 {
+		fmt.Fprintf(stderr, "note: the report names people (%s), and staff may need to be told about the scan. See %s\n",
+			strings.Join(namedBy, " and "), docsFile(currentBuildInfo().Version, "docs/deploying-to-employees.md"))
 	}
 	untestedNotice(stderr, info)
 	pushFailed := false
