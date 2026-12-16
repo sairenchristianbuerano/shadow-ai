@@ -63,3 +63,53 @@ func TestPackages_Brew(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+// nvm for Windows keeps each Node version's global packages in its own
+// folder, under Local AppData (older installs: Roaming AppData).
+func TestPackages_NpmUnderNvmForWindows(t *testing.T) {
+	env, root := testEnv(t, "windows")
+	writeTree(t, root, map[string]string{
+		"C/Users/dana/AppData/Local/nvm/v20.1.0/node_modules/openclaw/package.json":      `{"version":"2.1.0"}`,
+		"C/Users/dana/AppData/Roaming/nvm/v18.2.0/node_modules/opencode-ai/package.json": `{"version":"1.0.3"}`,
+		"C/Users/dana/AppData/Local/nvm/nvm.exe":                                         "x",
+	})
+	s := newTestScanner(t, env)
+	s.homes = []Home{{Account: "dana", Path: "C:/Users/dana", Person: true}}
+	got := map[string]string{}
+	for _, f := range s.packages() {
+		got[f.Product.ID+" "+f.Version] = f.Evidence["path"].(string)
+	}
+	want := map[string]string{
+		"openclaw 2.1.0": "~/AppData/Local/nvm/v20.1.0/node_modules/openclaw",
+		"opencode 1.0.3": "~/AppData/Roaming/nvm/v18.2.0/node_modules/opencode-ai",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v", got)
+	}
+}
+
+// Scoop names an app's folder after the app. An app the bundle knows only
+// by its install path is still found there. With no current folder to
+// read, the version is the name of the highest version folder.
+func TestPackages_ScoopAppKnownByPath(t *testing.T) {
+	env, root := testEnv(t, "windows")
+	writeTree(t, root, map[string]string{
+		"C/Users/dana/scoop/apps/opencode/1.0.3/manifest.json":  `{"version":"1.0.3"}`,
+		"C/Users/dana/scoop/apps/opencode/1.0.10/manifest.json": `{"version":"1.0.10"}`,
+		"C/Users/dana/scoop/apps/7zip/24.09/manifest.json":      `{"version":"24.09"}`,
+		"C/ProgramData/scoop/apps/cursor/current/manifest.json": `{"version":"0.9.1"}`,
+	})
+	s := newTestScanner(t, env)
+	s.homes = []Home{{Account: "dana", Path: "C:/Users/dana", Person: true}}
+	got := map[string]schema.Evidence{}
+	for _, f := range s.packages() {
+		got[f.Product.ID] = f.Evidence
+	}
+	want := map[string]schema.Evidence{
+		"opencode": {"kind": "installed_app", "app": "opencode", "version": "1.0.10", "path": "~/scoop/apps/opencode"},
+		"cursor":   {"kind": "installed_app", "app": "cursor", "version": "0.9.1", "path": "C:/ProgramData/scoop/apps/cursor"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v", got)
+	}
+}

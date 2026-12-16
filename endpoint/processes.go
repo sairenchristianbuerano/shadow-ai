@@ -46,6 +46,20 @@ func (s *scanner) inProgramFolder(p string) bool {
 	return false
 }
 
+// homeOfSID returns the home of the account with the Windows SID sid, or
+// nil.
+func (s *scanner) homeOfSID(sid string) *Home {
+	if sid == "" {
+		return nil
+	}
+	for i := range s.homes {
+		if strings.EqualFold(s.homes[i].SID, sid) {
+			return &s.homes[i]
+		}
+	}
+	return nil
+}
+
 // processes matches running processes by name and program path. Command
 // lines and environments are never read.
 func (s *scanner) processes() []Finding {
@@ -77,12 +91,17 @@ func (s *scanner) processes() []Finding {
 				shown = rp
 			}
 		}
+		// A program outside every home (an MSIX app runs from
+		// WindowsApps) belongs to the account that runs it.
+		if h == nil {
+			h = s.homeOfSID(pr.SID)
+		}
 		m, ok := s.bundle.Match(signatures.Row{Kind: signatures.RowProcess, Name: name, Path: rp})
 		if !ok {
 			continue
 		}
 		ver := appVersion(m, "")
-		key := m.Product.ID + "\x00" + name + "\x00" + rp
+		key := m.Product.ID + "\x00" + name + "\x00" + rp + "\x00" + homeKey(h)
 		if seen[key] {
 			continue
 		}

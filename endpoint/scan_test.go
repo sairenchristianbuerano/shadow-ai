@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/trustabl/shadow-ai/schema"
 )
 
 func scanOpts(t *testing.T, env Env) Options {
@@ -153,4 +155,43 @@ func TestScan_OwnerClaims(t *testing.T) {
 	if c["dana"].Via != "home_account" || c["dana"].Person != "dana@corp.test" {
 		t.Errorf("single account %+v", c)
 	}
+}
+
+// A plain Windows run sees the MSIX Claude desktop that the signed-in
+// account runs from Program Files, and reports it as that account's lead.
+func TestScan_WindowsRunnerOwnsItsLead(t *testing.T) {
+	const danaSID = "S-1-5-21-1-2-3-1001"
+	env, root := testEnv(t, "windows")
+	env.Elevated = false
+	env.Current.SID = danaSID
+	writeTree(t, root, map[string]string{"C/Users/dana/": ""})
+	env.Processes = func() ([]Process, error) {
+		return []Process{{Name: "Claude.exe",
+			Path: "C:/Program Files/WindowsApps/Claude_1.2.3.0_x64__abc123/app/Claude.exe", SID: danaSID}}, nil
+	}
+	o := scanOpts(t, env)
+	o.PersonDomain = "corp.test"
+	res, err := Scan(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := BuildReport(res, ReportOptions{
+		Tool: schema.Tool{Name: "trustabl-discover", Version: "0.0.0-dev"},
+		Now:  time.Now(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := out.Summary.Gaps[GapLeadNoPerson]; n != 0 {
+		t.Fatalf("lead_without_person = %d", n)
+	}
+	for _, obs := range out.Report.Observations {
+		if obs.Fingerprint == "process:claude-desktop" {
+			if obs.Kind != "lead" || obs.Person != "dana@corp.test" {
+				t.Fatalf("lead %+v", obs)
+			}
+			return
+		}
+	}
+	t.Fatal("no claude-desktop lead in the report")
 }

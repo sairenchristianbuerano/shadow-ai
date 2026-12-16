@@ -88,7 +88,7 @@ func windowsProcesses() ([]Process, error) {
 	var out []Process
 	for {
 		p := Process{Name: syscall.UTF16ToString(pe.ExeFile[:])}
-		p.Path = imagePath(pe.ProcessID)
+		p.Path, p.SID = processInfo(pe.ProcessID)
 		if p.Name != "" {
 			out = append(out, p)
 		}
@@ -99,20 +99,28 @@ func windowsProcesses() ([]Process, error) {
 	return out, nil
 }
 
-// imagePath returns the program path of a process, or "" when it is refused.
-func imagePath(pid uint32) string {
+// processInfo returns the program path of a process and the SID of the
+// account that runs it, each "" when it is refused.
+func processInfo(pid uint32) (path, sid string) {
 	h, err := syscall.OpenProcess(processQueryLimitedInformation, false, pid)
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	defer syscall.CloseHandle(h)
 	buf := make([]uint16, 32768)
 	n := uint32(len(buf))
 	r, _, _ := procQueryFullImageName.Call(uintptr(h), 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&n)))
-	if r == 0 {
-		return ""
+	if r != 0 {
+		path = slashes(syscall.UTF16ToString(buf[:n]))
 	}
-	return slashes(syscall.UTF16ToString(buf[:n]))
+	var tok syscall.Token
+	if syscall.OpenProcessToken(h, tokenQuery, &tok) == nil {
+		if u, err := tok.GetTokenUser(); err == nil {
+			sid, _ = u.User.Sid.String()
+		}
+		tok.Close()
+	}
+	return path, sid
 }
 
 func windowsFirmware() (string, string, error) {
