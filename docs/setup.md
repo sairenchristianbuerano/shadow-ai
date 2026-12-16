@@ -35,7 +35,7 @@ Either way, a repo needs an `origin` remote, because the report names a repo by 
 
 The machine scan (`endpoint`) and the code scan (`code`) need no credentials.
 
-Connectors for services such as GitHub, Okta and Microsoft Entra ID are built in, but no command runs them yet. You can set up their credentials now:
+Connectors for services such as GitHub, Okta and Microsoft Entra ID are built in. The discovery run (`./trustabl-discover` with no command, see [run.md](run.md)) reads every source it finds a credential for. Set up their credentials with:
 
 ```sh
 ./trustabl-discover sources
@@ -53,7 +53,7 @@ No connector has run against a real account yet, so each is marked "Untested, us
 
 ## Send reports to a Trustabl Console (optional)
 
-A scan prints its report on stdout and sends it nowhere by itself. If your organization runs a Trustabl Console, `--push` also sends the report there. This is the only call Discover makes to anything Trustabl, and it happens only when you ask for it.
+The `endpoint` and `code` scans print their report on stdout, and the discovery run writes its report files to a folder. None of them sends a report anywhere by itself. If your organization runs a Trustabl Console, `--push` also sends the report there. This is the only call Discover makes to anything Trustabl, and it happens only when you ask for it.
 
 ### On the Console
 

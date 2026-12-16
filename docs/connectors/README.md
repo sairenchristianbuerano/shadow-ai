@@ -14,7 +14,7 @@ Each page says:
 
 ## Status in this version
 
-`doctor` finds these sources on your machine, `connect` stores their credentials and `sources` lists them, but no command runs the connectors yet. The code scan and the endpoint scan do run, as `trustabl-discover code` and `trustabl-discover endpoint`. Each connector page says what the connector reads once it runs.
+`doctor` finds these sources on your machine, `connect` stores their credentials and `sources` lists them. The discovery run (`trustabl-discover` with no command, see [run.md](../run.md)) reads every source it finds a credential for. Each connector page says what the connector reads.
 
 ## Test status
 
