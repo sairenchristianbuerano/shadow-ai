@@ -199,3 +199,58 @@ func TestEndpoint_HelpListsCommand(t *testing.T) {
 		t.Errorf("help lacks endpoint: %q", out)
 	}
 }
+
+// With --person or --person-domain the report names people, so one line on
+// stderr reminds that staff may need to be told. It names the flags given and
+// comes before the summary, which stays the last line.
+func TestEndpoint_PersonReminder(t *testing.T) {
+	useEnv(t, linuxFixtureEnv(t, fixtureDir()))
+	now := bundleNow(t)
+	const page = "docs/deploying-to-employees.md"
+	if _, err := os.Stat(filepath.Join("..", filepath.FromSlash(page))); err != nil {
+		t.Fatalf("the page the reminder links: %v", err)
+	}
+	link := docsFile(currentBuildInfo().Version, page)
+
+	for _, tc := range []struct {
+		args []string
+		by   string // the flags the reminder names; empty for no reminder
+	}{
+		{[]string{"--person", "dana@corp.test"}, "--person"},
+		{[]string{"--person-domain", "corp.test"}, "--person-domain"},
+		{[]string{"--person", "dana@corp.test", "--person-domain", "corp.test"}, "--person and --person-domain"},
+		{nil, ""},
+		{[]string{"--person", " "}, ""},
+		{[]string{"--person-domain", " "}, ""},
+	} {
+		code, out, errOut := runAt(now, append([]string{"endpoint"}, tc.args...)...)
+		if code != 0 {
+			t.Fatalf("%v: exit %d, stderr %q", tc.args, code, errOut)
+		}
+		if strings.Contains(out, "staff may need to be told") {
+			t.Errorf("%v: the reminder reached stdout", tc.args)
+		}
+		if !strings.HasPrefix(lastLine(errOut), "endpoint: ") {
+			t.Errorf("%v: last stderr line %q", tc.args, lastLine(errOut))
+		}
+		var reminders []string
+		for line := range strings.SplitSeq(strings.TrimRight(errOut, "\n"), "\n") {
+			if strings.Contains(line, "staff may need to be told") {
+				reminders = append(reminders, line)
+			}
+		}
+		if tc.by == "" {
+			if len(reminders) != 0 {
+				t.Errorf("%v printed the reminder: %q", tc.args, errOut)
+			}
+			continue
+		}
+		if len(reminders) != 1 {
+			t.Fatalf("%v: got %d reminder lines, want 1: %q", tc.args, len(reminders), errOut)
+		}
+		want := "note: the report names people (" + tc.by + "), "
+		if !strings.HasPrefix(reminders[0], want) || !strings.HasSuffix(reminders[0], link) {
+			t.Errorf("%v: reminder %q, want one that starts %q and ends with %s", tc.args, reminders[0], want, link)
+		}
+	}
+}

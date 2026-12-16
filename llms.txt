@@ -1,0 +1,31 @@
+# Trustabl Discover
+
+> Trustabl Discover (command `trustabl-discover`) is an open-source command-line tool that finds the AI agents a company runs, on its machines and in its code. Each scan prints one JSON report on stdout. It reads names and settings only. The machine and code scans make no network call, and nothing goes to Trustabl unless you push a report.
+
+Discover is written in Go and licensed under Apache-2.0. There is no release yet: build it from source with Go 1.26 or newer (`go build ./cmd/trustabl-discover`).
+
+Commands: `endpoint` scans this machine, `code` scans local repositories, `push` sends a report file to a Trustabl Console, `doctor` shows the sources and credentials it finds, `sources` lists every source, `connect` and `disconnect` store and remove a source's credential, `feedback` writes a source's call log to a local file, and `version` prints the build. Connectors for services such as GitHub, Okta and Microsoft Entra ID are built, but no command runs them yet.
+
+## Docs
+
+- [README](https://raw.githubusercontent.com/trustabl/shadow-ai/main/README.md): what it finds, quick start, outputs and status
+- [Evaluate](https://raw.githubusercontent.com/trustabl/shadow-ai/main/docs/evaluate.md): try it on one machine and one repo, and read the report
+- [Setup](https://raw.githubusercontent.com/trustabl/shadow-ai/main/docs/setup.md): install, connect sources and send reports to a Trustabl Console
+- [Security model](https://raw.githubusercontent.com/trustabl/shadow-ai/main/docs/security-model.md): what it reads, never reads, keeps or sends, and how to check a release
+- [Deploying to employees](https://raw.githubusercontent.com/trustabl/shadow-ai/main/docs/deploying-to-employees.md): what a machine report says about people, a notice for staff and retention
+- [Machine scan](https://raw.githubusercontent.com/trustabl/shadow-ai/main/docs/endpoint.md): the `endpoint` command's flags, readers, exit codes and gaps
+- [Code scan](https://raw.githubusercontent.com/trustabl/shadow-ai/main/docs/code-scan.md): the `code` command, the Analyzer, owners and gaps
+- [Report schema](https://raw.githubusercontent.com/trustabl/shadow-ai/main/docs/report-schema.md): what a report holds and how versions work
+- [Push](https://raw.githubusercontent.com/trustabl/shadow-ai/main/docs/push.md): sending a report to a Trustabl Console, its token, answers and exit codes
+- [Credentials](https://raw.githubusercontent.com/trustabl/shadow-ai/main/docs/credentials.md): where credentials come from and how they are kept
+- [Connectors](https://raw.githubusercontent.com/trustabl/shadow-ai/main/docs/connectors/README.md): one setup page per source, with the least permissions it needs
+- [Signatures](https://raw.githubusercontent.com/trustabl/shadow-ai/main/docs/signatures.md): the dated detection bundle built into the program
+- [State](https://raw.githubusercontent.com/trustabl/shadow-ai/main/docs/state.md): what is kept between runs and how it is guarded
+- [Verifying releases](https://raw.githubusercontent.com/trustabl/shadow-ai/main/docs/verifying-releases.md): checksums, attestations and SBOMs
+
+## Optional
+
+- [Org scan](https://raw.githubusercontent.com/trustabl/shadow-ai/main/docs/org-scan.md): scanning every repository of a GitHub, GitLab, Azure DevOps or Bitbucket organization, built but not yet run by a command
+- [Releasing](https://raw.githubusercontent.com/trustabl/shadow-ai/main/docs/releasing.md): how maintainers cut a release
+- [Contributing](https://raw.githubusercontent.com/trustabl/shadow-ai/main/CONTRIBUTING.md): how to contribute, with a DCO sign-off
+- [Security policy](https://raw.githubusercontent.com/trustabl/shadow-ai/main/SECURITY.md): how to report a vulnerability
