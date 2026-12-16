@@ -86,3 +86,18 @@ These hold until the Console reads schema version 2.
 ### From the osquery endpoint collector
 
 If your machines send reports to a Trustabl Console through Trustabl's osquery-based endpoint collector, `trustabl-discover endpoint --schema 1` writes a report in the same version 1 form, with no osquery needed. Use it where a script expects that report. `--push` sends the version 1 form with or without `--schema 1`. The reports go under the collector name `discover-endpoint`, so the Console needs a token for that name.
+
+## Run size
+
+A run reads every connected source into one report. No command runs the connectors yet, so the numbers here come from a test that calls the same code a run will call.
+
+Discover supports a run of up to 100,000 agents. That is the most one report can hold: a report with more agents is refused as a whole when it is read.
+
+At 100,000 agents, the run's own work (grouping what was found into agents, scoring each one, and writing the JSON and SARIF reports) took about a minute and at most 2.5 GiB of memory, and the JSON report was 161 MiB. That was on Windows 11 with a 12-core Intel Core i7-12700K and 32 GB of memory. Time and memory grow in a straight line, about half a millisecond and 25 KiB for each agent.
+
+Reading the sources comes on top. Each source has up to 10 minutes, except the repo sources (GitHub, GitLab, Azure DevOps and Bitbucket), which may take up to 6 hours over a large organization. The machine scan has up to 5 minutes.
+
+Two limits apply near that size:
+
+- `push FILE` reads a report of at most 256 MiB. A run near the ceiling with many observations for each agent can write a report too large to push later from the file.
+- GitHub code scanning refuses a SARIF file over 10 MB gzipped or with more than 25,000 results, and keeps only the 5,000 most severe. Discover's SARIF has one result for each agent or possible agent found in code, and one for each repo setup with findings.
