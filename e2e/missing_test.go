@@ -385,7 +385,11 @@ func TestMissing_MachineScan(t *testing.T) {
 	t.Run("out of time", func(t *testing.T) {
 		o, _ := base(t)
 		o.machine = machineAt(t, hostname)
-		o.deadline = time.Nanosecond
+		// The scan's clock moves an hour at each reading, so its limit has
+		// passed by the first check, on any system and however late its
+		// timers fire.
+		o.deadline = time.Minute
+		o.machineClock = steps(o.now)
 		out := discover(t, o)
 		ep := sourceOf(out.report, "endpoint")
 		if ep.Status != connector.StatusPartial || !slices.Contains(notCovered(out.report), schema.GapScanDeadline) {

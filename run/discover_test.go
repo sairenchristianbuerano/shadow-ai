@@ -4,10 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -180,6 +185,101 @@ func TestDiscover_MachineErrors(t *testing.T) {
 			t.Fatalf("code status = %q", got)
 		}
 	})
+}
+
+// fixtureMachine is the machine of the endpoint package's fixture, with its
+// homes.
+func fixtureMachine(t *testing.T) *endpoint.Env {
+	t.Helper()
+	m := machineWithoutHome(t)
+	m.Root = filepath.Join("..", "endpoint", "testdata", "darwin", "root")
+	return m
+}
+
+// steps is a clock that moves an hour at each reading, so a time limit set on
+// it has passed by its first check, however coarse the real clock is.
+func steps(from time.Time) func() time.Time {
+	var mu sync.Mutex
+	next := from
+	return func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		now := next
+		next = next.Add(time.Hour)
+		return now
+	}
+}
+
+// TestDiscover_MachineTimeLimit: the machine scan's time limit runs on the
+// clock given for it, never on the run's start, which does not move. A scan
+// past its limit stops, and the report says so.
+func TestDiscover_MachineTimeLimit(t *testing.T) {
+	o := options(t)
+	o.Machine = fixtureMachine(t)
+	o.MachineDeadline = time.Minute
+	o.MachineClock = steps(o.Now)
+	r, err := Discover(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := entry(t, r.Report, "endpoint").Status; got != connector.StatusPartial {
+		t.Errorf("endpoint status = %q, want partial", got)
+	}
+	if r.Report.NotCovered == nil || !slices.Contains(*r.Report.NotCovered, schema.GapScanDeadline) {
+		t.Errorf("not covered = %v, want %s", r.Report.NotCovered, schema.GapScanDeadline)
+	}
+}
+
+// TestDiscover_ClientWaitsFromNow: a pass's client turns a rate-limit reset
+// time into a wait from the time now, not from the run's start. The run here
+// started an hour before the reset, so a client on the run's clock would wait
+// the longest it may, a minute, instead of a few seconds.
+func TestDiscover_ClientWaitsFromNow(t *testing.T) {
+	var tries atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if tries.Add(1) == 1 {
+			w.Header().Set("Retry-After", time.Now().Add(3*time.Second).UTC().Format(http.TimeFormat))
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, "{}")
+	}))
+	defer srv.Close()
+
+	f := connectortest.NewFake("a")
+	f.SyncFunc = func(ctx context.Context, in connector.Input) (*connector.Output, error) {
+		var out map[string]any
+		if _, err := in.Client.GetJSON(ctx, connector.Request{URL: srv.URL + "/x", API: "x"}, &out); err != nil {
+			return nil, err
+		}
+		return &connector.Output{Read: 1}, nil
+	}
+	o := options(t, f)
+	o.Now = time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	var (
+		mu    sync.Mutex
+		waits []time.Duration
+	)
+	o.Client.Now = nil // a run's client has no clock of its own
+	o.Client.Sleep = func(ctx context.Context, d time.Duration) error {
+		mu.Lock()
+		waits = append(waits, d)
+		mu.Unlock()
+		return ctx.Err()
+	}
+	r, err := Discover(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := entry(t, r.Report, "a").Status; got != connector.StatusUsed {
+		t.Errorf("a status = %q, want used", got)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(waits) != 1 || waits[0] > 5*time.Second {
+		t.Errorf("waits = %v, want one of a few seconds", waits)
+	}
 }
 
 func TestDiscover_StaleBundle(t *testing.T) {
