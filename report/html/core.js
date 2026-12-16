@@ -219,6 +219,15 @@ const STATUS = {
 
 const TESTED = { untested: 'Untested', live: 'Tested live' };
 
+// ORIGIN names where a source's credential came from (PAGE.sources[id].origin).
+const ORIGIN = {
+  env: 'Environment variable',
+  keychain: 'Keychain',
+  prompt: 'Typed in this run',
+  found: 'Found on this machine',
+  built_in: 'Built in',
+};
+
 const NOT_CHECKED = 'Not checked';
 
 // ---------------------------------------------------------------- the model
@@ -353,6 +362,7 @@ function card(title, opts) {
 const SCREENS = {};
 let PRINTING = false;
 let firstDraw = true;
+let draws = 0;
 
 function signatureAge() {
   const tool = REPORT.tool || {};
@@ -446,6 +456,8 @@ function draw(name, arg) {
   const main = document.getElementById('main');
   const screen = SCREENS[name](arg);
   main.replaceChildren(screen.node);
+  // A count of draws, so a check can tell when a new screen is in.
+  main.setAttribute('data-draws', String(++draws));
   document.title = (screen.title ? screen.title + ' · ' : '') + 'Agent Exposure Report';
   const current = screen.tab || name;
   document.querySelectorAll('.frame-h .tab').forEach((t) => {

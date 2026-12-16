@@ -64,7 +64,9 @@
   --color-terminal-prompt:#2DD4BF;
   --color-terminal-error:#F87171;
 }
-[data-theme="light"]{
+/* Light theme: the status text colors are darker than the design system's,
+   so they keep 4.5:1 on their tinted backgrounds (WCAG 2.2 AA). */
+[data-theme="light"]{--color-neutral-bg:#F1F2F6;--color-neutral-text:#4E5064;
   --color-bg-page:#F8F9FB;
   --color-bg-surface:#FFFFFF;
   --color-bg-overlay:#F4F5F8;
@@ -81,14 +83,14 @@
   --color-accent-border:#BAE6FD;
   --color-ai-text:#7C3AED;
   --color-ai-bg:#EDE4FB;
-  --color-danger-text:#DC2626;
+  --color-danger-text:#B91C1C;
   --color-danger-bg:#FEF2F2;
   --color-danger-border:#FECACA;
-  --color-success-text:#16A34A;
+  --color-success-text:#15803D;
   --color-success-bg:#F0FDF4;
-  --color-warning-text:#D97706;
+  --color-warning-text:#B45309;
   --color-warning-bg:#FFFBEB;
-  --color-info-text:#2DD4BF;
+  --color-info-text:#0F766E;
   --color-info-bg:#D0F5EB;
   --color-medium-text:#2563EB;
   --color-medium-bg:#EFF6FF;
@@ -231,6 +233,8 @@ body{margin:0;font-family:var(--font-sans);font-size:14px;line-height:21px;backg
 a{color:var(--color-text-primary)}
 a:hover{color:var(--color-accent-default)}
 :focus-visible{outline:2px solid var(--color-accent-default);outline-offset:2px}
+/* A card title is a heading for screen readers, drawn as the boards draw it. */
+.card-h>.title{margin:0;font-size:14px;line-height:20px;font-weight:600;color:var(--color-text-primary)}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .skip{position:absolute;left:16px;top:-48px;z-index:var(--z-critical);padding:8px 12px;border-radius:var(--radius-sharp);background:var(--color-bg-raised);color:var(--color-text-primary)}
 .skip:focus{top:8px}
@@ -258,7 +262,7 @@ svg.ic{width:16px;height:16px;flex:none}
 .sev-low{fill:var(--color-chart-severity-low)}
 .print-only{display:none}
 @media print{
-:root,[data-theme]{--color-bg-page:#F8F9FB;
+:root,[data-theme]{--color-neutral-bg:#F1F2F6;--color-neutral-text:#4E5064;--color-bg-page:#F8F9FB;
   --color-bg-surface:#FFFFFF;
   --color-bg-overlay:#F4F5F8;
   --color-bg-raised:#EDEEF2;
@@ -274,14 +278,14 @@ svg.ic{width:16px;height:16px;flex:none}
   --color-accent-border:#BAE6FD;
   --color-ai-text:#7C3AED;
   --color-ai-bg:#EDE4FB;
-  --color-danger-text:#DC2626;
+  --color-danger-text:#B91C1C;
   --color-danger-bg:#FEF2F2;
   --color-danger-border:#FECACA;
-  --color-success-text:#16A34A;
+  --color-success-text:#15803D;
   --color-success-bg:#F0FDF4;
-  --color-warning-text:#D97706;
+  --color-warning-text:#B45309;
   --color-warning-bg:#FFFBEB;
-  --color-info-text:#2DD4BF;
+  --color-info-text:#0F766E;
   --color-info-bg:#D0F5EB;
   --color-medium-text:#2563EB;
   --color-medium-bg:#EFF6FF;
@@ -304,3 +308,5 @@ tr{break-inside:avoid}
 a{text-decoration:none}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none !important;animation:none !important}}
+/* A page prints as it is drawn: no colour is caught halfway through a fade. */
+@media print{*,*::before,*::after{transition:none !important;animation:none !important}}
