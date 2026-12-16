@@ -1,0 +1,42 @@
+pipeline {
+  agent any
+  stages {
+    stage('Scan for agents') {
+      steps {
+        sh '''
+          D=$(mktemp -d)
+          V=1.0.0
+          S=0000000000000000000000000000000000000000000000000000000000000000
+          AV=0.1.17
+          AS=98859152dba35d69cc592af16195ebc7c911395287d0e4f6481cfd2c2bc59789
+          R=https://github.com/trustabl
+          DB=$R/shadow-ai/releases/download/v$V
+          AB=$R/agent-reliability-analyzer/releases/download/v$AV
+          A=trustabl-discover_${V}_linux_amd64.tar.gz
+          AA=trustabl_${AV}_linux_amd64.tar.gz
+          curl -fsSL -o "$D/$A" "$DB/$A"
+          echo "$S  $D/$A" | sha256sum -c -
+          curl -fsSL -o "$D/$AA" "$AB/$AA"
+          echo "$AS  $D/$AA" | sha256sum -c -
+          tar -xzf "$D/$A" -C "$D" trustabl-discover
+          tar -xzf "$D/$AA" -C "$D" trustabl
+          export PATH="$D:$PATH"
+          trustabl rules pull --rules-source production
+          B=${CHANGE_TARGET:-}
+          if [ -n "$B" ]; then
+            git fetch --no-tags --depth=1 origin "$B:base"
+            trustabl-discover --repo . --no-endpoint --fail-on high --base base
+          else
+            trustabl-discover --repo . --no-endpoint
+          fi
+        '''
+      }
+    }
+  }
+  post {
+    always {
+      archiveArtifacts artifacts: 'trustabl-discover-report/**',
+                       allowEmptyArchive: true
+    }
+  }
+}

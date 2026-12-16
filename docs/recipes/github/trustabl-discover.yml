@@ -1,0 +1,70 @@
+name: Trustabl Discover
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  security-events: write   # upload report.sarif to code scanning
+  actions: read            # code scanning needs it in private repositories
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Trustabl Discover 1.0.0
+        working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.0.0 --repo trustabl/shadow-ai \
+            --pattern 'trustabl-discover_1.0.0_linux_amd64.tar.gz'
+          gh attestation verify trustabl-discover_1.0.0_linux_amd64.tar.gz \
+            --repo trustabl/shadow-ai \
+            --signer-workflow trustabl/shadow-ai/.github/workflows/release.yml
+          tar -xzf trustabl-discover_1.0.0_linux_amd64.tar.gz trustabl-discover
+          sudo install trustabl-discover /usr/local/bin/
+
+      - name: Install the Analyzer 0.1.17
+        working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=0.1.17
+          S=98859152dba35d69cc592af16195ebc7c911395287d0e4f6481cfd2c2bc59789
+          A=trustabl_${V}_linux_amd64.tar.gz
+          gh release download v$V --repo trustabl/agent-reliability-analyzer --pattern "$A"
+          echo "$S  $A" | sha256sum -c -
+          tar -xzf "$A" trustabl
+          sudo install trustabl /usr/local/bin/
+          trustabl rules pull --rules-source production
+
+      - name: Scan for agents
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -n "$BASE" ]; then
+            git fetch --no-tags --depth=1 origin "$BASE"
+            trustabl-discover --repo . --no-endpoint --fail-on high --base "$BASE"
+          else
+            trustabl-discover --repo . --no-endpoint
+          fi
+
+      - name: Upload SARIF to code scanning
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trustabl-discover-report/report.sarif
+          category: trustabl-discover
+
+      - name: Upload the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trustabl-discover-report
+          path: trustabl-discover-report/

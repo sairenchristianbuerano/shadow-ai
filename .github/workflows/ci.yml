@@ -63,6 +63,10 @@ jobs:
         run: bash scripts/check-action-pins.sh
       - name: Script self-test
         run: bash scripts/selftest.sh
+      - name: actionlint the GitHub recipes
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -shellcheck= -pyflakes= docs/recipes/github/*.yml
+      - name: Recipe tests
+        run: bash scripts/test-recipes.sh "$RUNNER_TEMP/recipes"
 
   test:
     runs-on: ${{ matrix.os }}
@@ -86,6 +90,17 @@ jobs:
         run: go test ./...
       - name: Run the version command
         run: go run ./cmd/trustabl-discover version
+      # The Fleet script, run as root against a local archive and a fake
+      # Console. The program is built at the script's version.
+      - name: Run the MDM script as root
+        if: runner.os != 'Windows'
+        run: |
+          v=$(sed -n 's/^V=//p' docs/recipes/fleet/trustabl-discover.sh)
+          mkdir -p "$RUNNER_TEMP/mdm-bin"
+          go build -trimpath -ldflags "-X github.com/trustabl/shadow-ai/cli.version=$v" \
+            -o "$RUNNER_TEMP/mdm-bin/trustabl-discover" ./cmd/trustabl-discover
+          sudo env "PATH=$PATH" bash scripts/test-mdm.sh docs/recipes/fleet/trustabl-discover.sh \
+            "$RUNNER_TEMP/mdm-bin/trustabl-discover" "$RUNNER_TEMP/mdm-fleet"
       - name: Test with the race detector
         if: runner.os == 'Linux'
         env:

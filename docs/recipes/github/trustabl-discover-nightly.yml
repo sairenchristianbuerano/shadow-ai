@@ -1,0 +1,55 @@
+name: Trustabl Discover nightly
+
+on:
+  schedule:
+    - cron: '17 2 * * *'   # every day at 02:17 UTC
+  workflow_dispatch:         # or by hand from the Actions tab
+
+permissions:
+  contents: read
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install Trustabl Discover 1.0.0
+        working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.0.0 --repo trustabl/shadow-ai \
+            --pattern 'trustabl-discover_1.0.0_linux_amd64.tar.gz'
+          gh attestation verify trustabl-discover_1.0.0_linux_amd64.tar.gz \
+            --repo trustabl/shadow-ai \
+            --signer-workflow trustabl/shadow-ai/.github/workflows/release.yml
+          tar -xzf trustabl-discover_1.0.0_linux_amd64.tar.gz trustabl-discover
+          sudo install trustabl-discover /usr/local/bin/
+
+      - name: Install the Analyzer 0.1.17
+        working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=0.1.17
+          S=98859152dba35d69cc592af16195ebc7c911395287d0e4f6481cfd2c2bc59789
+          A=trustabl_${V}_linux_amd64.tar.gz
+          gh release download v$V --repo trustabl/agent-reliability-analyzer --pattern "$A"
+          echo "$S  $A" | sha256sum -c -
+          tar -xzf "$A" trustabl
+          sudo install trustabl /usr/local/bin/
+          trustabl rules pull --rules-source production
+
+      - name: Scan every repository in corp
+        env:
+          TRUSTABL_GITHUB_APP_ID: ${{ vars.DISCOVER_APP_ID }}
+          TRUSTABL_GITHUB_PRIVATE_KEY: ${{ secrets.DISCOVER_APP_PRIVATE_KEY }}
+          TRUSTABL_COLLECTOR_TOKEN: ${{ secrets.TRUSTABL_COLLECTOR_TOKEN }}
+        run: trustabl-discover --org github:corp --no-endpoint --push https://console.corp.test
+
+      - name: Keep the report for 7 days
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trustabl-discover-report
+          path: trustabl-discover-report/
+          retention-days: 7

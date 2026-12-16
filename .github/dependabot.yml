@@ -1,7 +1,8 @@
 version: 2
 updates:
   - package-ecosystem: github-actions
-    directory: /
+    # The GitHub recipes pin actions by SHA too.
+    directories: [/, /docs/recipes/github]
     schedule:
       interval: weekly
     commit-message:

@@ -27,6 +27,7 @@ With no command, `trustabl-discover` does the whole run (flags such as `--org`, 
 ## Optional
 
 - [Org scan](https://raw.githubusercontent.com/trustabl/shadow-ai/main/docs/org-scan.md): scanning every repository of a GitHub, GitLab, Azure DevOps or Bitbucket organization with `--org`
+- [Recipes](https://raw.githubusercontent.com/trustabl/shadow-ai/main/docs/recipes/README.md): CI and MDM files to copy (GitHub Actions, GitLab, Azure Pipelines, Bitbucket Pipelines, Jenkins, Fleet), each marked with whether it has run for real
 - [Run size](https://raw.githubusercontent.com/trustabl/shadow-ai/main/docs/run-size.md): how large a run it handles, with the time, memory and file sizes measured
 - [Releasing](https://raw.githubusercontent.com/trustabl/shadow-ai/main/docs/releasing.md): how maintainers cut a release
 - [Contributing](https://raw.githubusercontent.com/trustabl/shadow-ai/main/CONTRIBUTING.md): how to contribute, with a DCO sign-off
