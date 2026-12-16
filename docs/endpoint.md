@@ -118,3 +118,14 @@ An empty value, a placeholder value on the bundle's junk list, and an all-`F` UU
 - On macOS, managed preferences are read at the device level only (`/Library/Managed Preferences/<domain>.plist`). The per-user folders under it name an account, so they are not read.
 - A signed-in command line tool's address is not read. The owner fields in the bundle hold git only.
 - Parts for Gemini CLI, VS Code and Cursor, and Codex hooks, JetBrains, browser extensions, MSIX and WSL apps, and rpm, snap and flatpak packages are not read in this release.
+
+## Moving from the V1 endpoint collector
+
+Machines that send reports to a Trustabl Console through Trustabl's V1 endpoint collector, the one that needs osquery, can run `trustabl-discover endpoint --schema 1` instead, with no osquery. The agents and leads it reports carry the same fingerprints as the V1 collector's: `process:<id>`, with the same tool ids, names, kinds, layers and agent types. The Console keeps one agent record per fingerprint and counts a machine once by its name, so a machine you move keeps its records and does not show twice. Keep the same machine name (both commands default to the host name in lower case) and the same `--person` or `--person-domain`. With `--push`, the report goes in the version 1 form with or without `--schema 1`.
+
+The tests in `endpoint/v1compat_test.go` check this against the V1 golden report (`schema/testdata/v1/report-endpoint.json`) and against every tool the V1 collector knows.
+
+Two things differ:
+
+- The reports go under the collector name `discover-endpoint`, so the Console needs a token for that name (see [push.md](push.md)).
+- A running process named like an MCP server that no signature names is not reported. The V1 collector reports one by a hash of its program file (`binary:sha256:<digest>`), and this command never reads the contents of program files.
