@@ -324,17 +324,46 @@ func (s *scanner) pkgBrewCellar() []Finding {
 	return out
 }
 
+// pkgScoop reads scoop app folders. An app is known by its folder name, or
+// else by a bundle path pattern for its install folder.
 func (s *scanner) pkgScoop(dirs []string, h *Home) []Finding {
 	var out []Finding
 	for _, d := range dirs {
 		name := appBase(d)
+		rp := reportPath(d, h)
 		m, ok := s.bundle.Match(signatures.Row{Kind: signatures.RowPackage, Name: name})
+		if !ok {
+			m, ok = s.bundle.Match(signatures.Row{Kind: signatures.RowFile, Path: rp + "/"})
+		}
 		if !ok {
 			continue
 		}
-		ver := appVersion(m, s.pkgJSONField(d+"/current/manifest.json", "version"))
+		ver := appVersion(m, s.scoopVersion(d))
 		out = append(out, Finding{Product: m.Product, Version: ver, Home: h,
-			Evidence: appEvidence("installed_app", "app", name, "version", ver, "path", reportPath(d, h))})
+			Evidence: appEvidence("installed_app", "app", name, "version", ver, "path", rp)})
 	}
 	return out
+}
+
+// scoopVersion reads an app's version from its current folder. Scoop makes
+// that folder a link (a junction) to the version folder, and a link is never
+// followed, so then the version is the name of the highest version folder.
+func (s *scanner) scoopVersion(d string) string {
+	if e, err := s.fs.Stat(d + "/current"); err == nil && e.Dir {
+		return s.pkgJSONField(d+"/current/manifest.json", "version")
+	}
+	ents, err := s.fs.ReadDir(d, pkgClass)
+	if err != nil {
+		return ""
+	}
+	best := ""
+	for _, e := range ents {
+		if !e.Dir || e.Name == "current" || strings.HasPrefix(e.Name, ".") {
+			continue
+		}
+		if best == "" || pkgVersionLess(best, e.Name) {
+			best = e.Name
+		}
+	}
+	return best
 }

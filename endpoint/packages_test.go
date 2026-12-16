@@ -87,3 +87,29 @@ func TestPackages_NpmUnderNvmForWindows(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 }
+
+// Scoop names an app's folder after the app. An app the bundle knows only
+// by its install path is still found there. With no current folder to
+// read, the version is the name of the highest version folder.
+func TestPackages_ScoopAppKnownByPath(t *testing.T) {
+	env, root := testEnv(t, "windows")
+	writeTree(t, root, map[string]string{
+		"C/Users/dana/scoop/apps/opencode/1.0.3/manifest.json":  `{"version":"1.0.3"}`,
+		"C/Users/dana/scoop/apps/opencode/1.0.10/manifest.json": `{"version":"1.0.10"}`,
+		"C/Users/dana/scoop/apps/7zip/24.09/manifest.json":      `{"version":"24.09"}`,
+		"C/ProgramData/scoop/apps/cursor/current/manifest.json": `{"version":"0.9.1"}`,
+	})
+	s := newTestScanner(t, env)
+	s.homes = []Home{{Account: "dana", Path: "C:/Users/dana", Person: true}}
+	got := map[string]schema.Evidence{}
+	for _, f := range s.packages() {
+		got[f.Product.ID] = f.Evidence
+	}
+	want := map[string]schema.Evidence{
+		"opencode": {"kind": "installed_app", "app": "opencode", "version": "1.0.10", "path": "~/scoop/apps/opencode"},
+		"cursor":   {"kind": "installed_app", "app": "cursor", "version": "0.9.1", "path": "C:/ProgramData/scoop/apps/cursor"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v", got)
+	}
+}

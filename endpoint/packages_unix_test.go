@@ -64,3 +64,26 @@ func TestPackages_NpmLinkedScopeCounted(t *testing.T) {
 		t.Fatalf("skipped_link = %d", n)
 	}
 }
+
+// Scoop makes an app's current folder a link (a junction) to its version
+// folder. The link is never followed: the version comes from the version
+// folder's name, and nothing is counted as skipped.
+func TestPackages_ScoopCurrentLinkNotFollowed(t *testing.T) {
+	env, root := testEnv(t, "windows")
+	app := "C/Users/dana/scoop/apps/opencode"
+	writeTree(t, root, map[string]string{
+		app + "/1.0.10/manifest.json": `{"version":"1.0.10"}`,
+	})
+	if err := os.Symlink("1.0.10", filepath.Join(root, app, "current")); err != nil {
+		t.Fatal(err)
+	}
+	s := newTestScanner(t, env)
+	s.homes = []Home{{Account: "dana", Path: "C:/Users/dana", Person: true}}
+	got := s.packages()
+	if len(got) != 1 || got[0].Product.ID != "opencode" || got[0].Version != "1.0.10" {
+		t.Fatalf("got %+v", got)
+	}
+	if n := s.fs.Gaps()["skipped_link"]; n != 0 {
+		t.Fatalf("skipped_link = %d", n)
+	}
+}
