@@ -1,0 +1,21 @@
+{"agents":[
+{"sdk":"openai_agents","class":"Agent","language":"python","file_path":"src/agents/support.py","start_line":12,"end_line":30,"name":"support_agent","v1_id":"agt_27b7c9b0"},
+{"sdk":"openai_agents","class":"Agent","language":"python","file_path":"src/agents/support.py","start_line":40,"end_line":52,"name":"","v1_id":"agt_f7e7b7d2"},
+{"sdk":"openai_agents","class":"SandboxAgent","language":"python","file_path":"src/agents/sandbox.py","start_line":7,"end_line":20,"name":"builder","v1_id":"agt_6f10a0e4"},
+{"sdk":"openai_agents","class":"Agent","language":"python","file_path":"src/agents/triage.py","start_line":90,"end_line":95,"name":"","v1_id":"agt_53c59c21-3"},
+{"sdk":"openai_agents","class":"Agent","language":"python","file_path":"src/agents/triage.py","start_line":5,"end_line":12,"name":"","v1_id":"agt_53c59c21"},
+{"sdk":"openai_agents","class":"Agent","language":"python","file_path":"src/agents/triage.py","start_line":40,"end_line":48,"name":"","v1_id":"agt_53c59c21-2"},
+{"sdk":"openai_agents","class":"Agent","language":"python","file_path":"src/agents/billing.py","start_line":5,"end_line":12,"name":"","v1_id":"agt_364159f7"},
+{"sdk":"claude_agent_sdk","class":"AgentDefinition","language":"typescript","file_path":"agents\\review.ts","start_line":3,"end_line":14,"name":"reviewer","v1_id":"agt_d08ab83e"},
+{"sdk":"claude_agent_sdk","class":"QueryMainAgent","language":"typescript","file_path":"src/main.ts","start_line":20,"end_line":44,"name":"","v1_id":"agt_de9ad0b4"},
+{"sdk":"claude_agent_sdk","class":"AgentDefinition","language":"typescript","file_path":"src\\agents\\deep\\planner.ts","start_line":30,"end_line":40,"name":"planner","v1_id":"agt_b7654006-2"},
+{"sdk":"claude_agent_sdk","class":"AgentDefinition","language":"typescript","file_path":"src\\agents\\deep\\planner.ts","start_line":11,"end_line":20,"name":"planner","v1_id":"agt_b7654006"},
+{"sdk":"google_adk","class":"LlmAgent","language":"python","file_path":"app/agent.py","start_line":8,"end_line":19,"name":"root_agent","v1_id":"agt_51350c58"},
+{"sdk":"google_adk","class":"SequentialAgent","language":"python","file_path":"app/agent.py","start_line":25,"end_line":31,"name":"pipeline","v1_id":"agt_4bb78acb"},
+{"sdk":"google_adk","class":"LlmAgent","language":"python","file_path":"app/agent.py","start_line":40,"end_line":52,"name":"agente_b\u00fasqueda","v1_id":"agt_14bdceae"},
+{"sdk":"langchain","class":"create_react_agent","language":"python","file_path":"graphs/research.py","start_line":15,"end_line":18,"name":"researcher","v1_id":"agt_4c47ef53"},
+{"sdk":"crewai","class":"Agent","language":"python","file_path":"crew/agents.py","start_line":4,"end_line":10,"name":"Senior Analyst","v1_id":"agt_0b3309ee"},
+{"sdk":"pydantic_ai","class":"Agent","language":"python","file_path":"bots/helpdesk.py","start_line":9,"end_line":9,"name":"helpdesk","v1_id":"agt_52a4e6ab"},
+{"sdk":"openai_agents","class":"Agent","language":"python","file_path":"src/agents/odd.py","start_line":3,"end_line":5,"name":"a|b","v1_id":"agt_5bc310cb"},
+{"sdk":"openai_agents","class":"Agent","language":"python","file_path":"My Agents/bot.py","start_line":2,"end_line":6,"name":"bot","v1_id":"agt_afbc2894"}
+]}
