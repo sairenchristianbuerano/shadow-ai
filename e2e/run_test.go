@@ -4,52 +4,53 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/trustabl/shadow-ai/cli"
 	"github.com/trustabl/shadow-ai/code"
 	"github.com/trustabl/shadow-ai/connector"
 	"github.com/trustabl/shadow-ai/connectors/all"
-	"github.com/trustabl/shadow-ai/correlate"
+	"github.com/trustabl/shadow-ai/detect"
+	"github.com/trustabl/shadow-ai/detect/detecttest"
 	"github.com/trustabl/shadow-ai/endpoint"
 	"github.com/trustabl/shadow-ai/report"
-	"github.com/trustabl/shadow-ai/run"
 	"github.com/trustabl/shadow-ai/schema"
 	"github.com/trustabl/shadow-ai/signatures"
-	"github.com/trustabl/shadow-ai/state"
 )
 
-// This file is the stand-in for the discovery run, which is not a command in
-// this build yet. It does the steps of one run in order, with the packages the
-// command will call:
+// This file drives the discovery run through the real command: it builds the
+// command line and the machine a test describes, runs cli.RunWith, and reads
+// back what the command wrote and printed. Nothing here does a step of the run
+// itself.
 //
-//  1. sync the connected connectors (connector.Runner, both phases);
-//  2. scan the machine (endpoint.Scan and endpoint.BuildReport);
-//  3. scan the local repos (code.Scan and code.BuildReport);
-//  4. correlate every observation into agents (correlate.Run, Record.Fill);
-//  5. score each agent (risk.Assess, Result.Fill);
-//  6. finish, write and print the report (report.Finish, report.Write,
-//     report.Summary);
-//  7. push it when asked (report.Push), and choose the exit code
-//     (report.ExitCode).
-//
-// What no package does yet is turn an agent's observations into the facts the
-// score reads. The run here judges only what this build can judge, and only
-// from a source whose sources entry claims the column's role and that read the
-// agent in full: privileged access and risks from the code scan and the
-// Analyzer, for agents in code, and controls from this machine's managed
-// settings, for the coding agents on it. Every other column is "not checked",
-// and the score says so. Touches and reach are never judged here.
+// The run judges what this build can judge. Privileged access and risks come
+// from the code scan and the Analyzer, for agents in code, and controls from
+// this machine's managed settings, for the coding agents on it. Every other
+// column is "not checked", and the score says so. Touches and reach are never
+// judged here.
 
 // runCollector is the collector name a full run reports under.
 const runCollector = "discover"
+
+// home is this package's folder. Tests change the working folder, so every
+// path to a fixture is made from here.
+var home = func() string {
+	wd, err := os.Getwd()
+	if err != nil {
+		panic(err)
+	}
+	return wd
+}()
 
 // org is what one run reads and where its report goes.
 type org struct {
@@ -57,38 +58,40 @@ type org struct {
 	now    time.Time
 	bundle *signatures.Bundle
 	// jobs are the connected connectors, each pointed at its fake through
-	// endpoints. A connector with no job is listed as skipped.
+	// endpoints. The command finds them the way it finds the real ones: the
+	// settings and credential of each job are given as variables. A connector
+	// with no job is listed as skipped.
 	jobs      []connector.Job
 	endpoints map[string]string
 	hosts     []string
 	client    connector.ClientOptions
-	// machine is the machine to scan, nil for none. person and personDomain
-	// are the endpoint scan's --person and --person-domain.
-	machine              *endpoint.Env
-	person, personDomain string
+	// machine is the machine to scan, nil for none (--no-endpoint).
+	machine *endpoint.Env
 	// deadline, when set, is the machine scan's time limit.
 	deadline time.Duration
-	// repos are the local repos to scan, none for no code scan. analyzer is
-	// the Analyzer to run on them; empty runs the code scan with --no-analyze.
-	repos    []code.RepoInput
+	// repos are the local repo folders to scan (--repo), none for no code
+	// scan. analyzer is the Analyzer to run on them; empty runs the code scan
+	// with --no-analyze.
+	repos    []string
 	analyzer string
-	// state is kept between runs. Nil uses a new empty state.
-	state *state.State
+	// stateDir is kept between runs. Empty uses a new empty folder.
+	stateDir string
 	// out is the report folder. Empty uses a new temporary folder.
 	out string
 	// push is the Console address to push to, empty for no push. token is
 	// the collector token.
 	push, token string
+	// args are more command line words, after the ones above.
+	args []string
 }
 
 // outcome is what one run did.
 type outcome struct {
-	report  *schema.Report // the report as written
+	report  *schema.Report // the JSON file the run wrote, read back
 	written report.Written
-	summary string // the terminal summary
-	results []connector.Result
-	pushed  report.PushResult
-	pushErr error
+	stdout  string
+	stderr  string
+	summary string // the terminal summary: what the run printed
 	exit    int
 	at      time.Time // the run's clock
 }
@@ -152,7 +155,45 @@ func noSleep(ctx context.Context, _ time.Duration) error { return ctx.Err() }
 // scan never reads this repo's history.
 func copyRepo(t testing.TB) string {
 	t.Helper()
-	return copyTree(t, filepath.Join("testdata", "repo"))
+	dir := copyTree(t, filepath.Join(home, "testdata", "repo"))
+	hermeticGit(t)
+	git(t, dir, "init", "-q", "-b", "main")
+	git(t, dir, "remote", "add", "origin", "https://github.com/acme/support-agents.git")
+	git(t, dir, "add", "-A")
+	commit(t, dir, "the fixture repo")
+	return dir
+}
+
+// hermeticGit keeps git from reading this machine's own configuration, for
+// the commands a test runs and the ones the command runs.
+func hermeticGit(t testing.TB) {
+	t.Helper()
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+}
+
+// git runs git in dir for a test's set up and fails the test on an error. It
+// returns what git printed.
+func git(t testing.TB, dir string, args ...string) string {
+	t.Helper()
+	hermeticGit(t)
+	full := append([]string{"-c", "user.name=Dana", "-c", "user.email=dana@corp.test", "-c", "commit.gpgsign=false"}, args...)
+	cmd := exec.Command("git", full...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// commit commits what is staged, dated 2020-01-01: outside the 90 days the
+// code scan reads committers from, so no committer is named in a report.
+func commit(t testing.TB, dir, message string) {
+	t.Helper()
+	t.Setenv("GIT_AUTHOR_DATE", "2020-01-01T00:00:00Z")
+	t.Setenv("GIT_COMMITTER_DATE", "2020-01-01T00:00:00Z")
+	git(t, dir, "commit", "-q", "--allow-empty", "-m", message)
 }
 
 // copyTree copies the folder src into a new temporary folder.
@@ -183,208 +224,100 @@ func copyTree(t testing.TB, src string) string {
 	return dst
 }
 
-// discover does one run over o and fails the test when the run itself breaks.
+// discover does one run over o through the command and fails the test when
+// the run cannot be read back.
 func discover(t testing.TB, o org) outcome {
 	t.Helper()
-	ctx := context.Background()
+	hermeticGit(t)
+	// A run with no --repo scans the folder it is in when that is a git work
+	// tree, so every run starts in an empty folder.
+	t.Chdir(t.TempDir())
 	at := o.now.UTC().Truncate(time.Second)
 	clock := func() time.Time { return at }
-	stamp := at.Format(time.RFC3339)
-	st := o.state
-	if st == nil {
-		st = state.New()
-	}
-	cat := catalog()
 
-	var (
-		observations []schema.Observation
-		from         []run.Source
-		sources      []schema.SourceEntry
-		notCovered   []string
-		setups       []schema.Setup
-	)
-	lastOK := func(id string, used bool) string {
-		if used {
-			return stamp
-		}
-		if when, ok := st.LastOK(id); ok {
-			return when.UTC().Format(time.RFC3339)
-		}
-		return ""
-	}
-
-	// 1. The connectors.
-	var results []connector.Result
-	if len(o.jobs) > 0 {
-		client := o.client
-		client.Now = clock
-		runner := connector.Runner{
-			Client: client, Endpoints: o.endpoints, Hosts: o.hosts,
-			Signatures: o.bundle, Now: clock,
-		}
-		var err error
-		results, err = runner.Run(ctx, o.jobs)
-		if err != nil {
-			t.Fatalf("connector runner: %v", err)
-		}
-	}
-	ran := map[string]bool{}
-	for _, res := range results {
-		info := infoOf(cat, res.ID)
-		used := res.Status == connector.StatusUsed
-		sources = append(sources, report.SourceEntry(info, res, lastOK(res.ID, used)))
-		ran[res.ID] = true
-		if res.Output == nil {
-			continue
-		}
-		looked := used && hasRole(info.Roles, connector.RoleIdentity)
-		for _, obs := range res.Output.Observations {
-			// A connector leaves the collector blank: the run names it.
-			obs.Collector = runCollector
-			observations = append(observations, obs)
-			from = append(from, run.Source{ID: res.ID, Looked: looked})
-		}
-	}
-	for _, c := range all.Connectors() {
-		if info := c.Info(); !ran[info.ID] {
-			sources = append(sources, report.SkippedEntry(info, lastOK(info.ID, false)))
-		}
-	}
-
-	// 2. This machine.
-	var machine *endpoint.Result
-	if o.machine != nil {
-		res, err := endpoint.Scan(ctx, endpoint.Options{
-			Bundle: o.bundle, Env: *o.machine, Person: o.person, PersonDomain: o.personDomain,
-			Deadline: o.deadline, Now: clock,
-		})
-		switch {
-		case errors.Is(err, endpoint.ErrNoReadableHome):
-			sources = append(sources, report.SourceEntry(endpointInfo(), connector.Result{
-				ID: "endpoint", Status: connector.StatusFailed,
-				Problem: connector.Problemf(connector.CodeMissingPermission, "no home on this machine could be read"),
-			}, lastOK("endpoint", false)))
-		case err != nil:
-			t.Fatalf("endpoint scan: %v", err)
-		default:
-			out, err := endpoint.BuildReport(res, endpoint.ReportOptions{
-				Collector: runCollector, At: at,
-				Tool:  schema.Tool{Name: code.ToolName, Version: "0.0.0-dev", Signatures: o.bundle.Version},
-				Stale: o.bundle.Stale(at), Now: at,
-			})
-			if err != nil {
-				t.Fatalf("endpoint report: %v", err)
-			}
-			machine = res
-			entry := out.Report.Sources[0]
-			entry.LastOK = lastOK("endpoint", entry.Status == connector.StatusUsed)
-			sources = append(sources, entry)
-			if out.Report.NotCovered != nil {
-				notCovered = append(notCovered, *out.Report.NotCovered...)
-			}
-			for i, obs := range out.Report.Observations {
-				c := out.Owners[i]
-				observations = append(observations, obs)
-				from = append(from, run.Source{
-					ID: "endpoint", Claim: correlate.Claim{Via: c.Via, Person: c.Person, Account: c.Account},
-					Looked: c.OwnerLooked,
-				})
-			}
-		}
-	}
-
-	// 3. The local repos.
-	agentsInCode := map[string]code.Agent{}
-	if len(o.repos) > 0 {
-		res, err := code.Scan(ctx, code.Options{
-			Repos: o.repos, Bundle: o.bundle, NoAnalyze: o.analyzer == "", AnalyzerPath: o.analyzer, Now: at,
-		})
-		if err != nil {
-			t.Fatalf("code scan: %v", err)
-		}
-		rep, err := code.BuildReport(res, code.ReportMeta{
-			Collector: runCollector, ToolVersion: "0.0.0-dev", Signatures: o.bundle.Version,
-			RunID: runID(at), Now: at,
-		})
-		if err != nil {
-			t.Fatalf("code report: %v", err)
-		}
-		claims := map[string]code.OwnerClaim{}
-		for _, rr := range res.Repos {
-			for _, a := range rr.Agents {
-				fp := "repo:" + rr.Name + ":" + a.Path + "#" + a.ID
-				claims[fp] = a.Owner
-				agentsInCode[fp] = a
-			}
-			if c := rr.Candidate; c != nil {
-				claims["repo:"+rr.Name+":"+c.Path] = c.Owner
-			}
-		}
-		entry := rep.Sources[0]
-		entry.LastOK = lastOK(code.ConnectorID, entry.Status == connector.StatusUsed)
-		sources = append(sources, entry)
-		if rep.NotCovered != nil {
-			notCovered = append(notCovered, *rep.NotCovered...)
-		}
-		setups = append(setups, rep.Setups...)
-		for _, obs := range rep.Observations {
-			c := claims[obs.Fingerprint]
-			observations = append(observations, obs)
-			from = append(from, run.Source{
-				ID:     code.ConnectorID,
-				Claim:  correlate.Claim{Via: c.Via, Person: c.Person, Account: c.Account},
-				Looked: c.OwnerLooked,
-			})
-		}
-	}
-
-	// 4 to 6. Correlation, the score and the report.
-	built, err := run.Build(run.Gathered{
-		At: at, RunID: runID(at), Collector: runCollector, ToolVersion: "0.0.0-dev",
-		Bundle: o.bundle, State: st, Catalog: cat,
-		Observations: observations, From: from, Sources: sources,
-		NotCovered: notCovered, Setups: setups, Machine: machine, InCode: agentsInCode,
-	}, nil)
-	if err != nil {
-		t.Fatalf("%v", err)
-	}
-	final := built.Report
 	dir := o.out
 	if dir == "" {
 		dir = filepath.Join(t.TempDir(), report.DefaultDir)
 	}
-	written, err := report.Write(final, report.Options{Dir: dir, Formats: report.DefaultFormats(), Schema: 2, Now: at})
-	if err != nil {
-		t.Fatalf("writing the report: %v", err)
+	stateDir := o.stateDir
+	if stateDir == "" {
+		stateDir = t.TempDir()
 	}
-	var sum bytes.Buffer
-	if err := report.Summary(&sum, final, written, cat); err != nil {
-		t.Fatalf("summary: %v", err)
+	args := []string{"--yes", "--out", dir, "--state-dir", stateDir, "--format", "json,sarif"}
+	for _, r := range o.repos {
+		args = append(args, "--repo", r)
 	}
-
-	// 7. The push, the state and the exit code.
-	out := outcome{report: final, written: written, summary: sum.String(), results: results, at: at}
-	pushFailed := false
+	if o.machine == nil {
+		args = append(args, "--no-endpoint")
+	}
+	if o.analyzer == "" {
+		args = append(args, "--no-analyze")
+	}
 	if o.push != "" {
-		u, err := report.PushURL(o.push)
-		if err != nil {
-			t.Fatalf("push address: %v", err)
-		}
-		tok, err := report.CheckToken(o.token)
-		if err != nil {
-			t.Fatalf("push token: %v", err)
-		}
-		out.pushed, out.pushErr = report.Push(ctx, final, report.PushOptions{URL: u, Token: tok, Now: at, Sleep: noSleep})
-		pushFailed = out.pushErr != nil
+		args = append(args, "--push", o.push)
+		t.Setenv("TRUSTABL_COLLECTOR_TOKEN", o.token)
 	}
-	for _, s := range final.Sources {
-		if s.Status == connector.StatusUsed {
-			if err := st.SetLastOK(s.ID, at); err != nil {
-				t.Fatalf("state: %v", err)
-			}
+	args = append(args, o.args...)
+
+	// The jobs reach detection as variables, as an operator would set them.
+	vars := map[string]string{}
+	files := map[string][]byte{}
+	var hosts []string
+	for _, j := range o.jobs {
+		id := j.Connector.Info().ID
+		for k, v := range j.Settings {
+			vars[detect.VarName(id, k)] = v
+		}
+		for k, v := range j.Credential {
+			vars[detect.VarName(id, k)] = v
+		}
+		switch id {
+		case "a2a-cards":
+			hosts = o.hosts
+		case "cluster-kubernetes":
+			// A cluster is found on the machine, not by a variable, so the
+			// machine is one that runs in a pod: its settings are then
+			// replaced by the job's own.
+			vars["KUBERNETES_SERVICE_HOST"], vars["KUBERNETES_SERVICE_PORT"] = "10.0.0.1", "443"
+			files["/var/run/secrets/kubernetes.io/serviceaccount/token"] = []byte("x")
+			files["/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"] = []byte("x")
 		}
 	}
-	out.exit = report.ExitCode(report.Outcome{NoneInFull: !report.ReadInFull(final.Sources), PushFailed: pushFailed})
+	client := o.client
+	client.Now = clock
+	h := cli.Hooks{
+		Now:      clock,
+		Registry: all.Registry,
+		Machine:  detecttest.Machine{Vars: vars, Files: files}.Machine,
+		Keyring:  func(bool) detect.Keyring { return detecttest.MockKeyring(t) },
+		Terminal: func(io.Writer) detect.Terminal { return &detecttest.Terminal{Off: true} },
+		RunID:    func() (string, error) { return runID(at), nil },
+		Client:   &client, Endpoints: o.endpoints, Hosts: hosts,
+		MachineDeadline: o.deadline, Analyzer: o.analyzer, Sleep: noSleep,
+	}
+	if o.machine != nil {
+		env := *o.machine
+		h.Endpoint = func() (endpoint.Env, error) { return env, nil }
+	}
+	var stdout, stderr bytes.Buffer
+	exit := cli.RunWith(args, &stdout, &stderr, h)
+
+	out := outcome{stdout: stdout.String(), stderr: stderr.String(), summary: stdout.String(), exit: exit, at: at}
+	for _, ext := range []string{".json", ".sarif"} {
+		matches, _ := filepath.Glob(filepath.Join(dir, "*"+ext))
+		if len(matches) != 1 {
+			continue
+		}
+		out.written.Paths = append(out.written.Paths, matches[0])
+	}
+	if len(out.written.Paths) == 0 {
+		t.Fatalf("the run (exit %d) wrote no report\nstderr:\n%s", exit, out.stderr)
+	}
+	r, refused := schema.ParseReport(readWritten(t, out.written, ".json"), at)
+	if len(refused) > 0 {
+		t.Fatalf("the written report does not read back: %+v", refused)
+	}
+	out.report = r
 	return out
 }
 
@@ -392,7 +325,7 @@ func discover(t testing.TB, o org) outcome {
 // host name the operating system reports: with capitals, as macOS gives it.
 func machineAt(t testing.TB, hostname string) *endpoint.Env {
 	t.Helper()
-	dir := filepath.Join("..", "endpoint", "testdata", "darwin")
+	dir := filepath.Join(home, "..", "endpoint", "testdata", "darwin")
 	data, err := os.ReadFile(filepath.Join(dir, "processes.json"))
 	if err != nil {
 		t.Fatal(err)

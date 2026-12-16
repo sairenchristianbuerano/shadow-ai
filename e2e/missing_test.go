@@ -1,7 +1,6 @@
 package e2e
 
 import (
-	"errors"
 	"maps"
 	"net/http/httptest"
 	"os"
@@ -17,11 +16,9 @@ import (
 	"github.com/trustabl/shadow-ai/connector"
 	"github.com/trustabl/shadow-ai/e2e/fakeorg"
 	"github.com/trustabl/shadow-ai/endpoint"
-	"github.com/trustabl/shadow-ai/report"
 	"github.com/trustabl/shadow-ai/report/pushtest"
 	"github.com/trustabl/shadow-ai/risk"
 	"github.com/trustabl/shadow-ai/schema"
-	"github.com/trustabl/shadow-ai/state"
 )
 
 // These tests are the places where a source that could not be read must not
@@ -163,7 +160,7 @@ func TestMissing_AgentSeenByOneSource(t *testing.T) {
 func TestMissing_RisksOnlyFromTheAnalyzer(t *testing.T) {
 	t.Run("with the Analyzer", func(t *testing.T) {
 		o, _ := base(t)
-		o.repos = []code.RepoInput{{Path: copyRepo(t), Name: "github.com/acme/support-agents"}}
+		o.repos = []string{copyRepo(t)}
 		o.analyzer = useFakeAnalyzer(t)
 		out := discover(t, o)
 
@@ -193,7 +190,7 @@ func TestMissing_RisksOnlyFromTheAnalyzer(t *testing.T) {
 	})
 	t.Run("with no Analyzer", func(t *testing.T) {
 		o, _ := base(t)
-		o.repos = []code.RepoInput{{Path: copyRepo(t), Name: "github.com/acme/support-agents"}}
+		o.repos = []string{copyRepo(t)}
 		out := discover(t, o)
 		if len(out.report.Agents) != 0 {
 			t.Errorf("%d agents from a repo no Analyzer read", len(out.report.Agents))
@@ -262,14 +259,20 @@ func TestMissing_ExitCodes(t *testing.T) {
 			if len(out.written.Paths) != 2 {
 				t.Errorf("written %v, want the JSON and the SARIF file", out.written.Paths)
 			}
-			var pe *report.PushError
+			accepted := strings.Contains(out.stdout, "The Console accepted the report")
+			asked := console.Requests()
 			switch {
-			case tc.pushStatus < 0 && out.pushErr != nil:
-				t.Errorf("push: %v", out.pushErr)
-			case tc.pushStatus >= 0 && !errors.As(out.pushErr, &pe):
-				t.Errorf("push error %v, want a PushError", out.pushErr)
-			case tc.pushStatus >= 0 && pe.Status != tc.pushStatus:
-				t.Errorf("push status %d, want %d", pe.Status, tc.pushStatus)
+			case tc.pushStatus < 0 && o.push != "" && !accepted:
+				t.Errorf("the push did not succeed:\n%s", out.stderr)
+			case tc.pushStatus >= 0 && accepted:
+				t.Errorf("the run says the Console accepted a push that failed")
+			case tc.pushStatus > 0 && (len(asked) == 0 || asked[len(asked)-1].Status != tc.pushStatus):
+				t.Errorf("the Console's last answer %v, want status %d", asked, tc.pushStatus)
+			case tc.pushStatus == 0 && len(asked) != 0:
+				t.Errorf("the Console, which is gone, got %d requests", len(asked))
+			}
+			if tc.pushStatus >= 0 && strings.TrimSpace(out.stderr) == "" {
+				t.Errorf("a failed push says nothing on stderr")
 			}
 			if tc.exit == 5 && !strings.Contains(out.summary, "Partial view") {
 				t.Errorf("the summary does not say the view is partial:\n%s", out.summary)
@@ -283,10 +286,9 @@ func TestMissing_ExitCodes(t *testing.T) {
 // and each source says when it was last read in full.
 func TestMissing_StateBetweenRuns(t *testing.T) {
 	o, fake := base(t)
-	st := state.New()
 	first := o.now
 
-	o.state = st
+	o.stateDir = t.TempDir()
 	o.jobs = pick(fake, "fleet")
 	o.machine = machineAt(t, hostname)
 	run1 := discover(t, o)
@@ -322,7 +324,7 @@ func TestMissing_StateBetweenRuns(t *testing.T) {
 		t.Errorf("Codex id %s, then %s", was.ID, now.ID)
 	}
 	fresh := o
-	fresh.state = nil
+	fresh.stateDir = ""
 	fresh.jobs = nil
 	fresh.machine = machineAt(t, hostname)
 	alone := agentNamed(t, discover(t, fresh).report, "Codex")
