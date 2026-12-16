@@ -6,7 +6,7 @@ Source id `gitlab`. Fills: found, identity, access, risk. Mode: snapshot.
 
 It lists the projects of a GitLab group and its subgroups, decides from file paths and manifests which ones may hold an agent, clones those, and runs the code scan on each clone. It finds agents in code and adds an owner, the things each agent touches and its risks. Setup, permissions and gaps for all four repo hosts are in [Scanning an organization's repos](../org-scan.md). This page adds the GitLab details.
 
-**Status in this build.** No code scan is wired into the four repo connectors yet. A run of this connector ends at once with a problem saying no code scan is set up, before it sends any request to GitLab. Detecting a credential and `connect` still work. What follows describes what the connector does once a scan is set up.
+**Status in this build.** The discovery run (`trustabl-discover --org gitlab:NAME`, see [run.md](../run.md)) runs this connector and hands each clone to the code scan.
 
 ## What it reads
 
@@ -45,7 +45,7 @@ There is one credential form, a token. Detect looks for `GITLAB_TOKEN`, then the
 | `GET /api/v4/projects/{id}/repository/files/{path}/raw` | 0 to 10 per project | None when a marker path is seen. More than 10 manifests means no reads and a clone. |
 | `git clone` (not an API call) | 1 per candidate project | At most `max_repos` (default 1000), 5 minutes each. |
 
-API requests per run: the `GET /api/v4/user` check (0 or 1) + list pages + T + M, where T is 1 to 10 for each listed project and M is at most 10 per project. The request budget for `gitlab` is 200,000 per pass; a pass that runs out stops and the report names a gap. Projects over 1 GiB (by the repository size GitLab reports) are not cloned. A pass runs for 10 minutes by default. The code names 6 hours for a large group (`PassTimeout`), but nothing in this build sets it yet, so a large group would stop at 10 minutes and the report would carry a `pass-timeout` gap. The `GET /api/v4/user` check is sent under the API name `gitlab-api`, while the budget is declared for `gitlab`, so the check has no budget of its own and gets the default of 10,000.
+API requests per run: the `GET /api/v4/user` check (0 or 1) + list pages + T + M, where T is 1 to 10 for each listed project and M is at most 10 per project. The request budget for `gitlab` is 200,000 per pass; a pass that runs out stops and the report names a gap. Projects over 1 GiB (by the repository size GitLab reports) are not cloned. A pass in the discovery run may run for up to 6 hours, so a large group can be read in full. A pass that runs out of time keeps what it read and the report carries a `pass-timeout` gap. The `GET /api/v4/user` check is sent under the API name `gitlab-api`, while the budget is declared for `gitlab`, so the check has no budget of its own and gets the default of 10,000.
 
 ## Audit events
 

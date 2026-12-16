@@ -6,7 +6,7 @@ Source id `azure-devops`. Fills: found, identity, access, risk. Mode: snapshot.
 
 It lists the git repos of every project in an Azure DevOps organization on `dev.azure.com`, decides from file paths and manifests which ones may hold an agent, clones those, and runs the code scan on each clone. It finds agents in code and adds an owner, the things each agent touches and its risks. Setup, permissions and gaps for all four repo hosts are in [Scanning an organization's repos](../org-scan.md). This page adds the Azure DevOps details.
 
-**Status in this build.** No code scan is wired into the four repo connectors yet. A run of this connector ends at once with a problem saying no code scan is set up, before it sends any request to Azure DevOps. Detecting a credential and `connect` still work. What follows describes what the connector does once a scan is set up.
+**Status in this build.** The discovery run (`trustabl-discover --org azure-devops:NAME`, see [run.md](../run.md)) runs this connector and hands each clone to the code scan.
 
 ## What it reads
 
@@ -46,7 +46,7 @@ Detect looks for `AZURE_DEVOPS_EXT_PAT`, then asks `az account get-access-token`
 | `GET /{org}/{project}/_apis/git/repositories/{id}/items` (file) | 0 to 10 per repo | None when a marker path is seen. More than 10 manifests means no reads and a clone. |
 | `git clone` (not an API call) | 1 per candidate repo | At most `max_repos` (default 1000), 5 minutes each. |
 
-API requests per run: orgs + R + M (one list call for each org, one tree call for each listed repo, and the manifest reads), where R is the repos listed and M is at most 10 x R. The request budget for `azure-devops` is 200,000 per pass; a pass that runs out stops and the report names a gap. Repos over 1 GiB (by the size Azure DevOps reports) are not cloned. A pass runs for 10 minutes by default. The code names 6 hours for a large organization (`PassTimeout`), but nothing in this build sets it yet, so a large organization would stop at 10 minutes and the report would carry a `pass-timeout` gap.
+API requests per run: orgs + R + M (one list call for each org, one tree call for each listed repo, and the manifest reads), where R is the repos listed and M is at most 10 x R. The request budget for `azure-devops` is 200,000 per pass; a pass that runs out stops and the report names a gap. Repos over 1 GiB (by the size Azure DevOps reports) are not cloned. A pass in the discovery run may run for up to 6 hours, so a large organization can be read in full. A pass that runs out of time keeps what it read and the report carries a `pass-timeout` gap.
 
 ## Audit events
 
