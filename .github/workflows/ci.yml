@@ -92,6 +92,34 @@ jobs:
           CGO_ENABLED: "1"
         run: go test -race ./...
 
+  # The HTML report in a browser: WCAG 2.2 AA on every screen in both
+  # themes, no request, no script error, values shown as text, keyboard
+  # use and print. axe-core and playwright-core come at the exact versions
+  # and hashes of the lock file, and the check uses the runner's Chrome, so
+  # no browser is downloaded.
+  report-html:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.26.x
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.x
+      - name: Install the check
+        working-directory: scripts/html-check
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Write the sample reports
+        env:
+          TRUSTABL_HTML_SAMPLES: ${{ runner.temp }}/html-samples
+        run: go test ./e2e/ -run '^TestHTMLSamples$' -count=1
+      - name: Check the HTML report
+        run: node scripts/html-check/check.mjs "$RUNNER_TEMP/html-samples"
+
   vuln:
     runs-on: ubuntu-latest
     timeout-minutes: 10
