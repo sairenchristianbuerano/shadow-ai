@@ -16,23 +16,23 @@ The run's own work, a push of the result to a stand-in Console on the same machi
 
 | Agents | Observations | Time | Peak memory | JSON | SARIF | SARIF, gzipped | SARIF results | Push (parts) |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1,000 | 1,500 | 0.6 s | 57 MiB | 1.6 MiB | 466 KiB | 18 KiB | 250 | 0.3 s (1) |
-| 10,000 | 15,000 | 6.2 s | 262 MiB | 16.3 MiB | 4.5 MiB | 155 KiB | 2,500 | 2.8 s (10) |
-| 25,000 | 37,500 | 15.0 s | 611 MiB | 40.7 MiB | 11.2 MiB | 379 KiB | 6,250 | 6.5 s (25) |
-| 50,000 | 75,000 | 26.8 s | 1.17 GiB | 81.5 MiB | 22.4 MiB | 750 KiB | 12,500 | 12.3 s (50) |
-| 100,000 | 150,000 | 53.2 s | 2.23 GiB | 163.5 MiB | 44.8 MiB | 1.5 MiB | 25,000 | 24.0 s (100) |
+| 1,000 | 1,500 | 0.6 s | 54 MiB | 1.6 MiB | 466 KiB | 18 KiB | 250 | 0.3 s (1) |
+| 10,000 | 15,000 | 5.9 s | 314 MiB | 16.3 MiB | 4.5 MiB | 155 KiB | 2,500 | 2.5 s (10) |
+| 25,000 | 37,500 | 13.6 s | 705 MiB | 40.7 MiB | 11.2 MiB | 379 KiB | 6,250 | 6.1 s (25) |
+| 50,000 | 75,000 | 26.4 s | 1.17 GiB | 81.5 MiB | 22.4 MiB | 750 KiB | 12,500 | 7.1 s (50) |
+| 100,000 | 150,000 | 49.4 s | 2.38 GiB | 163.5 MiB | 44.8 MiB | 1.5 MiB | 25,000 | 24.0 s (100) |
 
-That is Windows 11 on a 12-core Intel Core i7-12700K (20 threads) with 32 GB of memory and an NVMe SSD, built with Go 1.25.12. An earlier run at 100,000 agents took 67 seconds, so allow for some spread.
+That is Windows 11 on a 12-core Intel Core i7-12700K (20 threads) with 32 GB of memory and an NVMe SSD, built with Go 1.26.8. Earlier runs at 100,000 agents, built with Go 1.25, took 53 and 67 seconds, so allow for some spread.
 
 On Linux (WSL 2, Ubuntu, on the same machine, limited to 8 GB):
 
 | Agents | Time | Peak memory | Push |
 |---:|---:|---:|---:|
-| 1,000 | 0.3 s | 53 MiB | 0.1 s |
-| 10,000 | 3.2 s | 306 MiB | 1.4 s |
-| 25,000 | 8.0 s | 650 MiB | 3.5 s |
-| 50,000 | 16.2 s | 1.36 GiB | 7.2 s |
-| 100,000 | 33.3 s | 2.47 GiB | 14.6 s |
+| 1,000 | 0.3 s | 52 MiB | 0.2 s |
+| 10,000 | 3.3 s | 269 MiB | 1.5 s |
+| 25,000 | 8.0 s | 618 MiB | 3.7 s |
+| 50,000 | 16.4 s | 1.14 GiB | 7.4 s |
+| 100,000 | 33.6 s | 2.24 GiB | 15.1 s |
 
 The file sizes are the same on both.
 
