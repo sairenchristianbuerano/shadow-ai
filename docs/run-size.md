@@ -1,0 +1,63 @@
+# Run size
+
+How large a run Trustabl Discover v1 handles, what it costs in time, memory and disk, and the limits that set the ceiling.
+
+## What v1 supports
+
+A run of up to **100,000 agents**. That is the most one report holds: a reader refuses a report with more agents whole.
+
+At that size the run's own work (correlating, scoring, and writing the JSON and SARIF reports) took about a minute and at most 2.5 GiB of memory, and the JSON report was 161 MiB. The time the connectors take to read your sources comes on top: each connector has 10 minutes, and the machine scan 5.
+
+Time and memory grow in a straight line with the number of agents: about half a millisecond and 25 KiB of memory for each one.
+
+## Measured
+
+The run's own work, a push of the result to a stand-in Console on the same machine, and the files it wrote. Each agent came with one and a half observations on average.
+
+| Agents | Observations | Time | Peak memory | JSON | SARIF | SARIF, gzipped | SARIF results | Push (parts) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1,000 | 1,500 | 1.0 s | 58 MiB | 1.6 MiB | 452 KiB | 18 KiB | 250 | 0.3 s (1) |
+| 10,000 | 15,000 | 5.5 s | 264 MiB | 16.0 MiB | 4.3 MiB | 153 KiB | 2,500 | 2.4 s (10) |
+| 25,000 | 37,500 | 13.4 s | 616 MiB | 40.1 MiB | 10.9 MiB | 374 KiB | 6,250 | 6.1 s (25) |
+| 50,000 | 75,000 | 26.4 s | 1.21 GiB | 80.4 MiB | 21.7 MiB | 738 KiB | 12,500 | 12.1 s (50) |
+| 100,000 | 150,000 | 53.0 s | 2.31 GiB | 161.1 MiB | 43.4 MiB | 1.4 MiB | 25,000 | 23.8 s (100) |
+
+That is Windows 11 on a 12-core Intel Core i7-12700K (20 threads) with 32 GB of memory and an NVMe SSD, built with Go 1.25.12. A second run at 100,000 agents took 67 seconds, so allow for some spread.
+
+On Linux (WSL 2, Ubuntu, on the same machine, limited to 8 GB):
+
+| Agents | Time | Peak memory | Push |
+|---:|---:|---:|---:|
+| 1,000 | 0.3 s | 49 MiB | 0.1 s |
+| 10,000 | 3.2 s | 329 MiB | 1.4 s |
+| 25,000 | 8.0 s | 646 MiB | 3.6 s |
+| 50,000 | 16.5 s | 1.30 GiB | 7.2 s |
+| 100,000 | 32.5 s | 2.46 GiB | 14.3 s |
+
+The file sizes are the same on both.
+
+Peak memory is what the operating system reports for the whole process at its peak: the peak working set on Windows, the peak resident set on Linux.
+
+## The files
+
+- **JSON** grows by about 1.7 KB for each agent at this mix. An agent seen by more sources carries more observations, and each observation adds to the file. `push FILE` reads a report of at most 256 MiB, so a run near the ceiling with many observations per agent can write a report too large to push later from the file. A run that pushes as it goes (`--push`) is not affected.
+- **SARIF** holds one result for each agent declared in code, and each repo setup with findings. Every other agent goes into the run's properties, without names. [GitHub code scanning](https://docs.github.com/en/code-security/code-scanning/integrating-with-code-scanning/sarif-support-for-code-scanning) refuses a SARIF file over 10 MB gzipped, or a run with more than 25,000 results. A report with more than 25,000 of those results therefore cannot be uploaded to code scanning. The gzipped sizes above come from made-up names that repeat. Real names and paths compress less, so expect a larger file.
+- **The push** sends at most 1,000 observations and 2 MiB in one request, so a report goes in parts: one part for each 1,000 agents and leads in these runs. The times above are for a Console on the same machine. Over a network, each part adds its round trip.
+
+## How it was measured
+
+The run command does not exist yet, so the measurement does the steps the command will do, with the packages it will call: correlation, the score, finishing the report, and writing JSON and SARIF. The test is `TestRunSize` in `e2e/size_test.go`.
+
+The organization is made up. Each unit is one person with four agents: a personal agent they signed in to through Entra, a Copilot Studio agent, a coding agent on their machine as Fleet lists it, and an agent in a repo. The observations have the shapes those connectors give, and every agent has keys of its own, so none of them merge. One agent in code in five has a high finding.
+
+Not measured here: the time the connectors take to read real sources, the machine scan, the code scan and the Analyzer, and the HTML report.
+
+## Run it yourself
+
+Run one size per process, because peak memory is the peak of the whole process:
+
+```
+DISCOVER_RUN_SIZE=100000 go test ./e2e/ -run TestRunSize -count=1 -v -timeout 30m
+```
+
+`DISCOVER_RUN_SIZE` is the number of agents, a multiple of 4. The test prints one line with every number in the tables. Without the variable, the test is skipped.
