@@ -114,7 +114,9 @@ func TestBuild_RisksAndNotChecked(t *testing.T) {
 			} else if !slices.Contains(a.NotChecked, "risks") {
 				t.Fatalf("not checked = %v", a.NotChecked)
 			}
-			if !slices.Contains(a.NotChecked, "touches") {
+			// The agent's code was read in full and it reaches nothing, so
+			// touches are checked; a partial scan checks nothing.
+			if got := slices.Contains(a.NotChecked, "touches"); got == tc.wantRisks {
 				t.Fatalf("not checked = %v", a.NotChecked)
 			}
 		})

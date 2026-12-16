@@ -174,9 +174,14 @@ func TestMissing_RisksOnlyFromTheAnalyzer(t *testing.T) {
 		if slices.Contains(support.NotChecked, "risks") || slices.Contains(support.NotChecked, risk.FactorActiveRisk) {
 			t.Errorf("support_agent: not_checked %v, but a finding was found", support.NotChecked)
 		}
-		// The code scan judges its tools; nothing in this build judges reach.
-		if slices.Contains(support.NotChecked, risk.FactorPrivileged) || !slices.Contains(support.NotChecked, risk.FactorSensitiveReach) {
-			t.Errorf("support_agent: not_checked %v, want privileged access checked and reach not", support.NotChecked)
+		// The code scan judges its tools and its reach: this agent has no MCP
+		// server, so it reaches nothing, and its one tool is a touch.
+		if slices.Contains(support.NotChecked, risk.FactorPrivileged) || slices.Contains(support.NotChecked, risk.FactorSensitiveReach) ||
+			slices.Contains(support.NotChecked, "touches") {
+			t.Errorf("support_agent: not_checked %v, want privileged access, reach and touches checked", support.NotChecked)
+		}
+		if want := []schema.Touch{{Kind: "tool", Value: "lookup_order"}}; !slices.Equal(support.Touches, want) {
+			t.Errorf("support_agent touches %+v, want %+v", support.Touches, want)
 		}
 
 		triage := agentNamed(t, out.report, "triage_agent")

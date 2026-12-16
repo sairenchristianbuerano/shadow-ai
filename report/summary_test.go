@@ -20,10 +20,8 @@ Sources partly read: endpoint
 Sources failed: okta (credential_refused)
 Sources not connected: entra
 Untested, use at your own risk: endpoint, okta (never run against a real account)
-Found is blank for 2 of 4 agents. Connect: fleet (free), github (free), google-workspace. Fix: endpoint (partly read).
-Owner is blank for 3 of 4 agents. Connect: entra, google-workspace. Fix: endpoint (partly read), okta (failed).
-Touches is blank for 2 of 4 agents. Connect: github (free), entra.
-Risks is blank for 2 of 4 agents. Connect: gitguardian.
+Owner is blank for 3 of 4 agents. Fix: endpoint (partly read).
+Touches is blank for 2 of 4 agents. Fix: endpoint (partly read).
 Report: out/report.json
 Report: out/report.sarif
 Warning: the report folder is inside a git work tree. The report names people and devices: keep it out of commits.

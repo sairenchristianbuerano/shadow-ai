@@ -364,3 +364,17 @@ func FuzzEnforcementProgramFor(f *testing.F) {
 		b.EnforcementProgramFor(s)
 	})
 }
+
+func TestFrameworkByID(t *testing.T) {
+	b, err := Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, ok := b.FrameworkByID("openai-agents")
+	if !ok || len(f.Enforcement) != 1 || f.Enforcement[0] != "agt" {
+		t.Fatalf("openai-agents: %+v %v", f, ok)
+	}
+	if _, ok := b.FrameworkByID("no-such"); ok {
+		t.Error("FrameworkByID no-such")
+	}
+}

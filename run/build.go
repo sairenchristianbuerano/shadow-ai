@@ -16,13 +16,23 @@ import (
 	"github.com/trustabl/shadow-ai/state"
 )
 
-// What no package does yet is turn an agent's observations into the facts the
-// score reads. The run judges only what this build can judge, and only from a
-// source whose sources entry claims the column's role and that read the agent
-// in full: privileged access and risks from the code scan and the Analyzer,
-// for agents in code, and controls from this machine's managed settings, for
-// the coding agents on it. Every other column is "not checked", and the score
-// says so. Touches and reach are never judged here.
+// A run turns an agent's observations into the facts the score reads. It
+// judges only what this build can judge, and only from a source whose sources
+// entry claims the column's role and that read the agent in full:
+//
+//   - the machine scan gives the coding agents on this machine their touches,
+//     reach and privileged access (from the MCP servers their clients declare
+//     and the settings as the client applies them), their parts, and their
+//     controls from the managed settings;
+//   - the code scan and the Analyzer give agents in code their touches, reach,
+//     privileged access and risks;
+//   - OAuth grants give the agents they are tied to their touches, reach and
+//     privileged access (write or admin scopes).
+//
+// The enforcement point of each agent comes from the detection data. Vault
+// items, cloud resources, known vulnerabilities and departed owners have no
+// source in this build: what they would fill stays "not checked", and the
+// score says so.
 
 // Source is where one observation came from.
 type Source struct {
@@ -72,7 +82,18 @@ func Build(g Gathered, lap func(step string)) (*Built, error) {
 	}
 	lap("correlate")
 
-	read := readRoles(g.Sources)
+	// In a run the machine scan also fills touches, since the run joins each
+	// coding agent's MCP servers into its record, so its entry claims access.
+	sources := g.Sources
+	if g.Machine != nil {
+		sources = slices.Clone(g.Sources)
+		for i := range sources {
+			if sources[i].ID == "endpoint" {
+				sources[i].Roles = sortedSet(append(slices.Clone(sources[i].Roles), schema.RoleAccess))
+			}
+		}
+	}
+	read := readRoles(sources)
 	agents := make([]schema.Agent, 0, len(found.Agents))
 	type gateInfo struct {
 		facts   risk.Facts
@@ -85,11 +106,21 @@ func Build(g Gathered, lap func(step string)) (*Built, error) {
 	for _, rec := range found.Agents {
 		var a schema.Agent
 		rec.Fill(&a)
-		f, notChecked := factsOf(rec, g.Observations, g.From, read, g.Machine, g.InCode)
+		af := factsOf(rec, g, read)
+		f := af.facts
 		risk.Assess(f, g.At).Fill(&a)
-		// The score fills its own columns; the risks column is the run's.
+		// The score fills its own columns; the risks and touches columns are the run's.
 		a.Risks = slices.Clone(f.Risks)
-		a.NotChecked = sortedSet(append(a.NotChecked, notChecked...))
+		a.Touches = af.touches
+		a.ThirdPartyOnly = af.thirdPartyOnly
+		if rec.AgentType == "coding_agent" {
+			a.Parts = af.parts
+			if len(af.parts) == 0 && !af.partsRead {
+				notRead := false
+				a.PartsRead = &notRead
+			}
+		}
+		a.NotChecked = sortedSet(append(a.NotChecked, af.notChecked...))
 		agents = append(agents, a)
 		if g.ForGate {
 			forGate[a.ID] = gateInfo{facts: f, anchors: anchorsOf(rec.Members, g.Observations, g.From)}
@@ -105,7 +136,7 @@ func Build(g Gathered, lap func(step string)) (*Built, error) {
 		Observations:  g.Observations,
 		Tool:          &schema.Tool{Name: code.ToolName, Version: g.ToolVersion, Signatures: g.Bundle.Version},
 		Run:           &schema.Run{ID: g.RunID, Part: 1, Parts: 1},
-		Sources:       g.Sources,
+		Sources:       sources,
 		Agents:        agents,
 		Setups:        g.Setups,
 	}
@@ -162,11 +193,24 @@ func readRoles(sources []schema.SourceEntry) map[string][]string {
 	return read
 }
 
+// agentFacts is what the run works out for one agent: the facts the score
+// reads, the touches it writes, and the columns no source could check.
+type agentFacts struct {
+	facts      risk.Facts
+	touches    []schema.Touch
+	notChecked []string
+	parts      []schema.Part
+	partsRead  bool
+	// thirdPartyOnly is an agent seen on a machine that the machine scan did
+	// not find.
+	thirdPartyOnly bool
+}
+
 // factsOf works out the facts the score reads for one agent, and the columns
 // no source could check. A column is checked when a source that claims its
 // role read one of the agent's observations in full.
-func factsOf(rec correlate.Record, observations []schema.Observation, from []Source,
-	read map[string][]string, machine *endpoint.Result, inCode map[string]code.Agent) (risk.Facts, []string) {
+func factsOf(rec correlate.Record, g Gathered, read map[string][]string) agentFacts {
+	observations, from, machine := g.Observations, g.From, g.Machine
 	roles := map[string]bool{}
 	var codeAgents []code.Agent
 	var fromMachine bool
@@ -174,7 +218,7 @@ func factsOf(rec correlate.Record, observations []schema.Observation, from []Sou
 		for _, role := range read[from[m].ID] {
 			roles[role] = true
 		}
-		if a, ok := inCode[observations[m].Fingerprint]; ok {
+		if a, ok := g.InCode[observations[m].Fingerprint]; ok {
 			codeAgents = append(codeAgents, a)
 		}
 		if from[m].ID == "endpoint" {
@@ -192,22 +236,26 @@ func factsOf(rec correlate.Record, observations []schema.Observation, from []Sou
 		Repo:              rec.Repo,
 		FrameworkDetected: len(codeAgents) > 0,
 	}
-	// This build judges no touches, so the column is never claimed.
-	notChecked := []string{"touches"}
+	var notChecked []string
 
-	// Access. Only the code scan judges it here: an agent in code is
-	// privileged when one of its tools is, unless the Analyzer could not see
-	// its tools. Nothing in this build judges reach, so it stays not checked.
+	// Touches, reach and privileged access. Each source that can see the
+	// agent's touches gives a view; the views are combined.
+	var views []view
 	if roles[schema.RoleAccess] && len(codeAgents) > 0 {
-		f.Privileged = risk.NoneFound
-		for _, a := range codeAgents {
-			switch {
-			case a.Privileged:
-				f.Privileged = risk.Found
-			case a.Opaque && f.Privileged == risk.NoneFound:
-				f.Privileged = risk.NotChecked
-			}
-		}
+		views = append(views, codeView(codeAgents))
+	}
+	if fromMachine && machine != nil && rec.AgentType == "coding_agent" && slices.Contains(read["endpoint"], schema.RoleAccess) {
+		views = append(views, machineView(g.Bundle, machine, clientsOf(rec.Keys)))
+	}
+	judgedGrants := rec.AgentType == "personal_agent" && grantSourceRead(rec, from, read)
+	if v, ok := grantView(rec.Members, observations, judgedGrants); ok {
+		views = append(views, v)
+	}
+	acc := combine(views)
+	f.Privileged = acc.priv
+	f.SensitiveReach = acc.reach
+	if !acc.judged {
+		notChecked = append(notChecked, "touches")
 	}
 
 	// Risks: in this build only the Analyzer's findings can be checked.
@@ -233,7 +281,14 @@ func factsOf(rec correlate.Record, observations []schema.Observation, from []Sou
 			}
 		}
 	}
-	return f, notChecked
+	machineRead := false
+	if _, ok := read["endpoint"]; ok && fromMachine {
+		machineRead = true
+	}
+	f.EnforcementPoint = enforcementPoint(g.Bundle, rec, codeAgents)
+	return agentFacts{facts: f, touches: acc.touches, notChecked: notChecked,
+		parts: partsOf(rec.Members, observations), partsRead: partsWereRead(g.Bundle, clientsOf(rec.Keys), machineRead),
+		thirdPartyOnly: len(rec.Devices) > 0 && !slices.Contains(rec.Sources, "endpoint")}
 }
 
 // managedRead reports whether every local managed source of the clients an

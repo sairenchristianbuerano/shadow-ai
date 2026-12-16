@@ -26,6 +26,23 @@ Every source is listed in the report with a status: used, partial, failed, not c
 
 A source can also be skipped on purpose. A connector that reads hosts, such as the A2A agent cards, is skipped when no host is set and no other source named one.
 
+## What the score reads
+
+Each column of an agent's score is filled by the source that can see it. A column no source in this run could read stays "not checked", and the score reads "at least".
+
+- **Touches and reach.** For a coding agent on the scanned machine, the MCP servers its client declares in its config files and plugins. For an agent in code, the tools and hosted tools the Analyzer found, and its MCP server classes (the Analyzer gives classes, not server names, so a server is named by its class). For a personal agent, every scope of an OAuth grant tied to it. Reach is found when an MCP server or an OAuth grant is found. It reads "none found" only when the source that sees them read the agent in full and found none. Vault items and cloud resources have no source in this build, so they never add reach.
+- **Privileged access.** In code, a shell or code tool. On a machine, settings that let the client run any shell command without asking, or that turn approvals or the sandbox off, as the client applies them. For a grant, a write or admin scope. A grant reads "none found" only when every scope is a sign-in scope or one that only reads; a scope this build does not know leaves it "not checked". A plain install is not privileged.
+- **Still not checked.** Known vulnerabilities and departed owners have no source in this build, so active risk is checked only from the Analyzer's findings, for agents in code. Builder platforms and cloud workloads give no touches yet.
+
+The next step follows the detection data. When it names an enforcement point for the agent's product, its personal agent or the SDK its code uses, the agent moves to Constrain, or to Manage in Trustabl once a control is in place, unless it scores 70 or more. An agent with none keeps "Propose isolation". A coding agent on a machine is never sent to isolation: it is controlled where it runs.
+
+Two more fields say how far a record can be trusted:
+
+- `third_party_only` is true for an agent seen on a machine that the machine scan did not find, also when the scan did not run. In this build that is an agent only Fleet lists.
+- `parts` lists what a coding agent is made of, such as its settings, skills and hooks. `parts_read` is false when none were read and no scan of the machine laid out its client's parts in full.
+
+The hints at the end of the summary name a source for a blank column only when that source can fill it for one of the agents that are blank in it. Code sources are named for agents in code and the machine scan for agents on a machine. Any other source is named only for the agents it found itself, so it shows up under Fix, when it was partly read or failed.
+
 ## What it reads and calls
 
 - **Connected sources** are called over the network, read-only. One connector's pass may run for up to 10 minutes. The pass that reads every repo of an organization may run for up to 6 hours. See [credentials.md](credentials.md) and [org-scan.md](org-scan.md).
