@@ -79,7 +79,7 @@ The run writes `report.json` and `report.sarif` to the `--out` folder and prints
 
 With `--push URL`, the run, `endpoint` and `code` also send the report to a Trustabl Console, and `push FILE --to URL` sends a report file. The token comes from `TRUSTABL_COLLECTOR_TOKEN`. See [docs/push.md](docs/push.md).
 
-The run exits 0 when it wrote the report and read a source in full, 2 on bad flags or an error, 4 when `--fail-on` was met, 5 when no source was read in full, and 6 when the push failed. See [docs/run.md](docs/run.md).
+The run exits 0 when it wrote the report and read a source in full, 2 on bad flags or an error, 4 when `--fail-on` was met, 5 when no source was read in full (or, with `--base`, the code scan was not), and 6 when the push failed. See [docs/run.md](docs/run.md).
 
 `endpoint` exits 0 when it read the machine in full, 5 when the report printed but part of the machine was not read in full, 3 when no account could be read, and 2 on an error such as bad usage. `code` exits 0 when the report is written and 2 when it is not. A push that the Console refuses, or that cannot reach it after retries, exits 6, unless `endpoint` already exits 5. A push the Console takes only in part exits 0 and lists what it refused on stderr. The other commands exit 0 when they work and 2 when they do not. No command uses 1.
 

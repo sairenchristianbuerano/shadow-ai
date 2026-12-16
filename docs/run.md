@@ -69,7 +69,7 @@ A local report with more than 1,000 observations is one file. A push sends it in
 | 0 | The report was written and at least one source was read in full. |
 | 2 | Bad flags, a report that could not be written, or an error. Nothing is written for a bad flag. |
 | 4 | `--fail-on` was met: an agent scored at or above the band. |
-| 5 | The report was written, but no source was read in full. |
+| 5 | The report was written, but no source was read in full. With `--fail-on` and `--base`, also when the code scan was not read in full. |
 | 6 | The report was written, but the push failed. |
 
 When more than one applies, the first of 2, 5, 4 and 6 wins. Code 3 belongs to the `endpoint` command only. No command uses 1. A push that the Console takes only in part exits 0, and the run lists what it refused on stderr.

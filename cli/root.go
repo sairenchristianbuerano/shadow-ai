@@ -46,8 +46,8 @@ func newRootWith(now func() time.Time, d deps) *cobra.Command {
 			"a risk score, and writes the report files. It makes read-only calls only. With --push it\n" +
 			"then sends the report to a Trustabl Console.\n\n" +
 			"Exit codes: 0 the report was written and a source was read in full, 2 bad flags or an\n" +
-			"internal error, 4 --fail-on was met, 5 the report was written but no source was read in full,\n" +
-			"6 the push failed.",
+			"internal error, 4 --fail-on was met, 5 the report was written but no source was read in full\n" +
+			"(or, with --base, the code scan was not read in full), 6 the push failed.",
 		// Cobra's own check for a root command with subcommands rejects an
 		// unknown command and names the closest one.
 		Args:          rootArgs,
@@ -114,6 +114,12 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	// deferred cleanup (the folder of a base tree) still runs.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// After the first signal the default comes back, so a second one ends a
+	// slow cleanup at once.
+	go func() {
+		<-ctx.Done()
+		stop()
+	}()
 	return runWithContext(ctx, args, stdout, stderr, time.Now, defaultDeps())
 }
 
