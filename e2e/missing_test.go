@@ -59,7 +59,7 @@ func base(t *testing.T) (org, *fakeorg.Org) {
 	b := embedded(t)
 	now := bundleDay(t, b).AddDate(0, 0, 3)
 	fake := fakeorg.Start(t, now)
-	return org{now: now, bundle: b, endpoints: fake.Endpoints, hosts: fake.Hosts, client: fake.Client}, fake
+	return org{now: now, bundle: b, endpoints: fake.Endpoints, hosts: fake.Hosts, client: fake.Client, vendors: fake.Vendors}, fake
 }
 
 func sourceOf(r *schema.Report, id string) schema.SourceEntry {
