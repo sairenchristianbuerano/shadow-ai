@@ -204,6 +204,34 @@ func TestDoctor_YesAndCI(t *testing.T) {
 	}
 }
 
+// TestDoctor_OnlyAndSkipNameTheScans: doctor takes the scans' names in --only
+// and --skip, as a run does, leaves out every connector --only does not name,
+// and says which scan such a run leaves out.
+func TestDoctor_OnlyAndSkipNameTheScans(t *testing.T) {
+	code, out, errOut := runDeps(testDeps(t, threeSources(t), machine()), "doctor", "--only", "code")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	for _, id := range []string{"github", "okta", "slack"} {
+		if !regexp.MustCompile(`(?m)^` + id + ` +left out `).MatchString(out) {
+			t.Errorf("%s is not left out:\n%s", id, out)
+		}
+	}
+	if !strings.Contains(out, "Built in: code (untested), endpoint (untested, not named with --only). They need no credential.\n") {
+		t.Errorf("the built-in line does not leave the machine scan out:\n%s", out)
+	}
+	code, out, errOut = runDeps(testDeps(t, threeSources(t), machine()), "doctor", "--skip", "endpoint,code")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	if !strings.Contains(out, "Built in: code (untested, left out with --skip), endpoint (untested, left out with --skip). They need no credential.\n") {
+		t.Errorf("the built-in line does not leave the scans out:\n%s", out)
+	}
+	if regexp.MustCompile(`(?m)^okta +left out `).MatchString(out) {
+		t.Errorf("--skip of the scans left a connector out:\n%s", out)
+	}
+}
+
 func TestDoctor_UnknownOnlyIsNotEchoed(t *testing.T) {
 	code, out, errOut := runDeps(testDeps(t, threeSources(t), machine()), "doctor", "--only", planted())
 	if code != 2 {

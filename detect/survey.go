@@ -99,6 +99,11 @@ type Options struct {
 	Concurrency int
 	// Timeout limits one Detect call. Zero is 30 seconds.
 	Timeout time.Duration
+	// Builtin names the sources built into the program that are not
+	// connectors, such as its scans. Only, Skip and Named may name them, and
+	// the survey reads none of them: an Only list that names nothing else
+	// leaves every connector out.
+	Builtin []string
 }
 
 // Plan is the survey's answer: one Source for each connector, in id order.
@@ -149,8 +154,9 @@ type outcome struct {
 	cause string
 }
 
-func unknownIDs(reg *connector.Registry, lists ...[]string) error {
-	known := reg.IDs()
+func unknownIDs(reg *connector.Registry, builtin []string, lists ...[]string) error {
+	known := append(reg.IDs(), builtin...)
+	slices.Sort(known)
 	for _, l := range lists {
 		for _, id := range l {
 			if !slices.Contains(known, id) {
@@ -234,7 +240,7 @@ func Survey(ctx context.Context, o Options) (*Plan, error) {
 	if reg == nil {
 		reg, _ = connector.NewRegistry()
 	}
-	if err := unknownIDs(reg, o.Only, o.Skip, o.Named); err != nil {
+	if err := unknownIDs(reg, o.Builtin, o.Only, o.Skip, o.Named); err != nil {
 		return nil, err
 	}
 	log := o.Log

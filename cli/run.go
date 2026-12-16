@@ -101,6 +101,12 @@ func runDiscovery(cmd *cobra.Command, f *discoverFlags, now func() time.Time, d 
 		return usageError("--base needs --fail-on")
 	}
 	local := localRepoInputs(f, d)
+	if f.src.scanLeftOut(code.ConnectorID) != "" {
+		if f.baseSet {
+			return usageError("--base needs the code scan, which --only or --skip leaves out")
+		}
+		local = nil
+	}
 	var commits []string
 	if f.baseSet {
 		if len(local) == 0 {
@@ -165,6 +171,7 @@ func runDiscovery(cmd *cobra.Command, f *discoverFlags, now func() time.Time, d 
 		Only:     f.src.only,
 		Skip:     f.src.skip,
 		Named:    append(slices.Clone(f.src.only), orgIDs...),
+		Builtin:  scanIDs,
 		Client:   connector.NewClient(clientOpts),
 	})
 	if err != nil {
@@ -189,7 +196,7 @@ func runDiscovery(cmd *cobra.Command, f *discoverFlags, now func() time.Time, d 
 		NoAnalyze: f.noAnalyze, AnalyzerPath: d.analyzer,
 		ForGate: f.failOn != "", Repos: local,
 	}
-	if !f.noEndpoint {
+	if !f.noEndpoint && f.src.scanLeftOut(endpointID) == "" {
 		env, err := d.endpoint()
 		if err != nil {
 			opts.MachineErr = err

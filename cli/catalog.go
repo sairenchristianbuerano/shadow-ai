@@ -26,7 +26,7 @@ func codeScanInfo() connector.Info {
 // the one its report entry uses.
 func endpointScanInfo() connector.Info {
 	return connector.Info{
-		ID:       "endpoint",
+		ID:       endpointID,
 		Name:     "This machine",
 		Roles:    []connector.Role{connector.RoleFound, connector.RoleIdentity, connector.RoleAccess, connector.RoleControl},
 		Category: connector.CategoryEndpoint,
