@@ -158,8 +158,8 @@ func TestMissing_AgentSeenByOneSource(t *testing.T) {
 
 // In this build only the Analyzer's findings can be checked. An agent with a
 // finding has it as a risk; an agent with none still has its other risk
-// signals unchecked, so its score is a floor. With no Analyzer, nothing in the
-// repo is checked at all.
+// signals unchecked, so its score is a floor. With no Analyzer the repo is
+// only a candidate: no agent comes from it, and the run reads as partial.
 func TestMissing_RisksOnlyFromTheAnalyzer(t *testing.T) {
 	t.Run("with the Analyzer", func(t *testing.T) {
 		o, _ := base(t)
@@ -177,6 +177,10 @@ func TestMissing_RisksOnlyFromTheAnalyzer(t *testing.T) {
 		if slices.Contains(support.NotChecked, "risks") || slices.Contains(support.NotChecked, risk.FactorActiveRisk) {
 			t.Errorf("support_agent: not_checked %v, but a finding was found", support.NotChecked)
 		}
+		// The code scan judges its tools; nothing in this build judges reach.
+		if slices.Contains(support.NotChecked, risk.FactorPrivileged) || !slices.Contains(support.NotChecked, risk.FactorSensitiveReach) {
+			t.Errorf("support_agent: not_checked %v, want privileged access checked and reach not", support.NotChecked)
+		}
 
 		triage := agentNamed(t, out.report, "triage_agent")
 		if len(triage.Risks) != 0 {
@@ -191,6 +195,9 @@ func TestMissing_RisksOnlyFromTheAnalyzer(t *testing.T) {
 		o, _ := base(t)
 		o.repos = []code.RepoInput{{Path: copyRepo(t), Name: "github.com/acme/support-agents"}}
 		out := discover(t, o)
+		if len(out.report.Agents) != 0 {
+			t.Errorf("%d agents from a repo no Analyzer read", len(out.report.Agents))
+		}
 		if s := sourceOf(out.report, code.ConnectorID); s.Status != connector.StatusPartial {
 			t.Errorf("code source %q, want partial", s.Status)
 		}
@@ -213,29 +220,29 @@ func TestMissing_ExitCodes(t *testing.T) {
 	gone.Close()
 	cases := []struct {
 		name       string
-		setup      func(o *org, fake *fakeorg.Org, console *pushtest.Server)
+		setup      func(t *testing.T, o *org, fake *fakeorg.Org, console *pushtest.Server)
 		exit       int
 		pushStatus int // the failed push's last status; -1 for a push that succeeded or none
 	}{
-		{"one source read in full", func(o *org, fake *fakeorg.Org, _ *pushtest.Server) {
+		{"one source read in full", func(t *testing.T, o *org, fake *fakeorg.Org, _ *pushtest.Server) {
 			o.jobs = pick(fake, "fleet")
 		}, 0, -1},
-		{"only a partial read", func(o *org, fake *fakeorg.Org, _ *pushtest.Server) {
+		{"only a partial read", func(t *testing.T, o *org, fake *fakeorg.Org, _ *pushtest.Server) {
 			o.jobs = pick(fake, "agent-365")
 		}, 5, -1},
-		{"every source failed", func(o *org, fake *fakeorg.Org, _ *pushtest.Server) {
+		{"every source failed", func(t *testing.T, o *org, fake *fakeorg.Org, _ *pushtest.Server) {
 			o.jobs = revoked(pick(fake, "fleet", "okta"))
 			o.machine = noHome(t)
 		}, 5, -1},
-		{"the Console refused the push", func(o *org, fake *fakeorg.Org, console *pushtest.Server) {
+		{"the Console refused the push", func(t *testing.T, o *org, fake *fakeorg.Org, console *pushtest.Server) {
 			o.jobs = pick(fake, "fleet")
 			o.push, o.token = console.URL, "not-the-collector-token"
 		}, 6, 401},
-		{"the Console could not be reached", func(o *org, fake *fakeorg.Org, _ *pushtest.Server) {
+		{"the Console could not be reached", func(t *testing.T, o *org, fake *fakeorg.Org, _ *pushtest.Server) {
 			o.jobs = pick(fake, "fleet")
 			o.push, o.token = gone.URL, collectorToken
 		}, 6, 0},
-		{"nothing read and the push refused", func(o *org, fake *fakeorg.Org, console *pushtest.Server) {
+		{"nothing read and the push refused", func(t *testing.T, o *org, fake *fakeorg.Org, console *pushtest.Server) {
 			o.jobs = revoked(pick(fake, "fleet"))
 			o.push, o.token = console.URL, "not-the-collector-token"
 		}, 5, 401},
@@ -247,7 +254,7 @@ func TestMissing_ExitCodes(t *testing.T) {
 				Tokens: map[string]string{runCollector: collectorToken},
 				Now:    func() time.Time { return o.now },
 			})
-			tc.setup(&o, fake, console)
+			tc.setup(t, &o, fake, console)
 			out := discover(t, o)
 			if out.exit != tc.exit {
 				t.Errorf("exit %d, want %d\n%s", out.exit, tc.exit, out.summary)
@@ -424,6 +431,11 @@ func TestMissing_ServerManagedPolicy(t *testing.T) {
 	claude := agentNamed(t, out.report, "Claude Code")
 	if claude.Control == nil || slices.Contains(claude.NotChecked, "server_managed_policy") {
 		t.Errorf("Claude Code: control %v not_checked %v; its managed hooks are a control", claude.Control, claude.NotChecked)
+	}
+	// Nothing reads the controls of an MCP server, so its stage is unknown.
+	mcp := agentNamed(t, out.report, "GitHub MCP server")
+	if !slices.Contains(mcp.NotChecked, "stage") || mcp.Stage != "" || mcp.Control != nil {
+		t.Errorf("GitHub MCP server: stage %q control %v not_checked %v; want its stage not checked", mcp.Stage, mcp.Control, mcp.NotChecked)
 	}
 }
 

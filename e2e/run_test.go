@@ -41,11 +41,12 @@ import (
 //     (report.ExitCode).
 //
 // What no package does yet is turn an agent's observations into the facts the
-// score reads. The run here does it with one rule, so that missing data stays
-// missing: a column is checked for an agent only when a source whose sources
-// entry claims that column's role read the agent in full. Otherwise the column
-// is "not checked", and the score says so. Touches are not built at all, so
-// that column is never claimed.
+// score reads. The run here judges only what this build can judge, and only
+// from a source whose sources entry claims the column's role and that read the
+// agent in full: privileged access and risks from the code scan and the
+// Analyzer, for agents in code, and controls from this machine's managed
+// settings, for the coding agents on it. Every other column is "not checked",
+// and the score says so. Touches and reach are never judged here.
 
 // runCollector is the collector name a full run reports under.
 const runCollector = "discover"
@@ -522,20 +523,17 @@ func factsOf(rec correlate.Record, observations []schema.Observation, from []sou
 	// This stand-in builds no touches, so the column is never claimed.
 	notChecked := []string{"touches"}
 
-	// Access: privileged access and sensitive reach.
-	if roles[schema.RoleAccess] {
-		f.Privileged, f.SensitiveReach = risk.NoneFound, risk.NoneFound
+	// Access. Only the code scan judges it here: an agent in code is
+	// privileged when one of its tools is, unless the Analyzer could not see
+	// its tools. Nothing in this build judges reach, so it stays not checked.
+	if roles[schema.RoleAccess] && len(codeAgents) > 0 {
+		f.Privileged = risk.NoneFound
 		for _, a := range codeAgents {
-			if a.Privileged {
+			switch {
+			case a.Privileged:
 				f.Privileged = risk.Found
-			}
-			if len(a.MCPServers) > 0 {
-				f.SensitiveReach = risk.Found
-			}
-		}
-		for _, m := range rec.Members {
-			if observations[m].Kind == schema.KindGrant {
-				f.SensitiveReach = risk.Found
+			case a.Opaque && f.Privileged == risk.NoneFound:
+				f.Privileged = risk.NotChecked
 			}
 		}
 	}
@@ -552,8 +550,9 @@ func factsOf(rec correlate.Record, observations []schema.Observation, from []sou
 		notChecked = append(notChecked, "risks")
 	}
 
-	// Controls: a coding agent on this machine is governed by its managed
-	// settings; any other agent by a source that reads controls.
+	// Controls. Only this machine's managed settings are read, for the
+	// coding agents on it. No connector reads controls in this build, so any
+	// other agent's controls, and so its stage, are not checked.
 	if fromMachine && machine != nil && f.OnPersonsMachine {
 		f.Controls.Managed = &risk.Managed{AllRead: managedRead(machine, rec.Keys)}
 		for _, c := range machine.Controls {
@@ -561,8 +560,6 @@ func factsOf(rec correlate.Record, observations []schema.Observation, from []sou
 				f.Controls.Enforced = append(f.Controls.Enforced, schema.Control{Mechanism: c.Mechanism, Strength: c.Strength})
 			}
 		}
-	} else {
-		f.Controls.Read = roles[schema.RoleControl]
 	}
 	return f, notChecked
 }

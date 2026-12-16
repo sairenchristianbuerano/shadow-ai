@@ -174,7 +174,11 @@ func checkSARIF(t *testing.T, out outcome) {
 		}
 	}
 	text := strings.ToLower(string(raw))
-	for _, private := range privateValues(out.report) {
+	private := privateValues(out.report)
+	if len(private) < 3 {
+		t.Fatalf("the run names too few people and devices to check SARIF against: %v", private)
+	}
+	for _, private := range private {
 		if strings.Contains(text, strings.ToLower(private)) {
 			t.Errorf("SARIF holds %q", private)
 		}
