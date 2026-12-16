@@ -19,7 +19,7 @@ Trustabl Discover is one program. It runs when you start it, prints its output a
 | `feedback` | The source's call record in the state folder. | None. It prints a link and uploads nothing. |
 | `sources`, `version` | Nothing on the machine. | None. |
 
-`version`, `doctor`, `endpoint` and `code` also read the signatures file given with `--signatures`, when one is given.
+The run, `version`, `doctor`, `endpoint` and `code` also read the signatures file given with `--signatures`, when one is given.
 
 Connectors for services make read-only calls only, with the least permissions listed on each source's page in [connectors](connectors/README.md). The run is the command that runs them. A pass is stopped after 10 minutes, or 6 hours when it reads every repo of an organization.
 
