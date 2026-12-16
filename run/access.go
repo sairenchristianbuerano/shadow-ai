@@ -110,7 +110,7 @@ func machineView(b *signatures.Bundle, m *endpoint.Result, clients []string) vie
 		matched = true
 		names = append(names, u.Server.Name)
 	}
-	v := view{touches: tokenTouches("mcp_server", names)}
+	v := view{touches: tokenTouches("mcp_server", names), priv: settingsPriv(m.Setups, clients)}
 	for _, c := range b.MCPConfigs {
 		if slices.Contains(clients, c.Client) && (len(c.OS) == 0 || slices.Contains(c.OS, m.Machine.OS)) {
 			v.judged = true
@@ -124,6 +124,33 @@ func machineView(b *signatures.Bundle, m *endpoint.Result, clients []string) vie
 		v.reach = risk.NoneFound
 	}
 	return v
+}
+
+// settingsPriv judges privileged access from the settings of the given
+// clients as the client applies them. A plain install is not privileged, but
+// a client whose managed settings were not all read is not checked unless its
+// settings show a flag.
+func settingsPriv(setups []endpoint.Setup, clients []string) risk.Check {
+	seen, allRead := false, true
+	for _, s := range setups {
+		if !slices.Contains(clients, s.Client) {
+			continue
+		}
+		seen = true
+		if c := s.Claude; c != nil && (c.ShellAny || c.ApprovalsOff) {
+			return risk.Found
+		}
+		if c := s.Codex; c != nil && (c.ApprovalsOff || c.SandboxOff) {
+			return risk.Found
+		}
+		if !s.ManagedRead {
+			allRead = false
+		}
+	}
+	if seen && allRead {
+		return risk.NoneFound
+	}
+	return risk.NotChecked
 }
 
 // codeView is what the Analyzer says about agents in code. An agent whose
@@ -164,23 +191,28 @@ func codeView(agents []code.Agent) view {
 // agent gets no view from grants.
 func grantView(members []int, observations []schema.Observation, judged bool) (view, bool) {
 	var scopes []string
-	grant := false
+	grant, empty := false, false
 	for _, m := range members {
 		ev := observations[m].Evidence
 		if ev["kind"] != "oauth_grant" {
 			continue
 		}
 		grant = true
+		var own []string
 		switch s := ev["scopes"].(type) {
 		case []string:
-			scopes = append(scopes, s...)
+			own = s
 		case []any:
 			for _, x := range s {
 				if str, ok := x.(string); ok {
-					scopes = append(scopes, str)
+					own = append(own, str)
 				}
 			}
 		}
+		if len(own) == 0 {
+			empty = true
+		}
+		scopes = append(scopes, own...)
 	}
 	if !grant && !judged {
 		return view{}, false
@@ -197,6 +229,17 @@ func grantView(members []int, observations []schema.Observation, judged bool) (v
 				v.touches = append(v.touches, schema.Touch{Kind: "oauth_scope", Value: kept[0]})
 			}
 		}
+	}
+	// Any write or admin scope is found, read in full or not. None found needs
+	// a source that read the agent in full and a scope list on every grant.
+	for _, s := range scopes {
+		if risk.PrivilegedScope(s) {
+			v.priv = risk.Found
+			break
+		}
+	}
+	if v.priv != risk.Found && judged && !empty {
+		v.priv = risk.NoneFound
 	}
 	return v, true
 }

@@ -134,6 +134,9 @@ func TestBuild_WorkedExample(t *testing.T) {
 	if !slices.Contains(a.NotChecked, risk.FactorActiveRisk) {
 		t.Fatalf("not checked = %v", a.NotChecked)
 	}
+	if slices.Contains(a.NotChecked, risk.FactorPrivileged) || points(a, risk.FactorPrivileged) != 0 {
+		t.Fatalf("privileged: points %d, not checked = %v", points(a, risk.FactorPrivileged), a.NotChecked)
+	}
 }
 
 // A coding agent with no MCP server, on a client whose MCP configs the scan
@@ -326,5 +329,67 @@ func TestAccess_ScansReadNoGrants(t *testing.T) {
 	}
 	if grantSourceRead(rec(3), from, read) {
 		t.Fatal("a source with no access role read grants")
+	}
+}
+
+func TestAccess_SettingsPriv(t *testing.T) {
+	claude := func(c parts.Effective, read bool) endpoint.Setup {
+		return endpoint.Setup{Client: "claude", Claude: &c, ManagedRead: read}
+	}
+	codex := func(c parts.CodexEffective, read bool) endpoint.Setup {
+		return endpoint.Setup{Client: "codex", Codex: &c, ManagedRead: read}
+	}
+	for _, tc := range []struct {
+		name    string
+		setups  []endpoint.Setup
+		clients []string
+		want    risk.Check
+	}{
+		{"claude shell any", []endpoint.Setup{claude(parts.Effective{ShellAny: true}, true)}, []string{"claude"}, risk.Found},
+		{"claude approvals off", []endpoint.Setup{claude(parts.Effective{ApprovalsOff: true}, true)}, []string{"claude"}, risk.Found},
+		{"codex sandbox off", []endpoint.Setup{codex(parts.CodexEffective{SandboxOff: true}, true)}, []string{"codex"}, risk.Found},
+		{"codex approvals off", []endpoint.Setup{codex(parts.CodexEffective{ApprovalsOff: true}, true)}, []string{"codex"}, risk.Found},
+		{"plain claude", []endpoint.Setup{claude(parts.Effective{}, true)}, []string{"claude"}, risk.NoneFound},
+		{"plain, managed not read", []endpoint.Setup{claude(parts.Effective{}, false)}, []string{"claude"}, risk.NotChecked},
+		{"no setup for the client", []endpoint.Setup{codex(parts.CodexEffective{}, true)}, []string{"claude"}, risk.NotChecked},
+		{"flags on another client", []endpoint.Setup{claude(parts.Effective{}, true), codex(parts.CodexEffective{SandboxOff: true}, true)}, []string{"claude"}, risk.NoneFound},
+	} {
+		if got := settingsPriv(tc.setups, tc.clients); got != tc.want {
+			t.Errorf("%s: got %v want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestAccess_GrantPriv(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		obs    []schema.Observation
+		judged bool
+		want   risk.Check
+	}{
+		{"write scope, judged", []schema.Observation{grantObs([]string{"files:write"})}, true, risk.Found},
+		{"write scope, not judged", []schema.Observation{grantObs([]string{"files:write"})}, false, risk.Found},
+		{"read only, judged", []schema.Observation{grantObs([]string{"files:read"})}, true, risk.NoneFound},
+		{"no scopes, judged", []schema.Observation{grantObs([]string{})}, true, risk.NotChecked},
+		{"read only, not judged", []schema.Observation{grantObs([]string{"files:read"})}, false, risk.NotChecked},
+		{"judged, no grant", []schema.Observation{{Kind: schema.KindAgent, Evidence: schema.Evidence{"kind": "process"}}}, true, risk.NoneFound},
+	} {
+		v, ok := grantView([]int{0}, tc.obs, tc.judged)
+		if !ok || v.priv != tc.want {
+			t.Errorf("%s: got %v (ok %v) want %v", tc.name, v.priv, ok, tc.want)
+		}
+	}
+}
+
+func TestBuild_SettingsMakePrivileged(t *testing.T) {
+	b := embeddedBundle(t)
+	res := workedMachine(b)
+	res.Setups[0].Claude.ShellAny = true
+	a := buildMachine(t, res, b, false)
+	if got := points(a, risk.FactorPrivileged); got != 20 {
+		t.Fatalf("privileged points %d", got)
+	}
+	if slices.Contains(a.NotChecked, risk.FactorPrivileged) {
+		t.Fatalf("not checked = %v", a.NotChecked)
 	}
 }
