@@ -33,6 +33,10 @@ var pkgNPMHome = []pkgRoot{
 	{"~/.npm-global/lib/node_modules", pkgUnix},
 	{"~/.nvm/versions/node/*/lib/node_modules", pkgUnix},
 	{"~/AppData/Roaming/npm/node_modules", pkgWin},
+	// nvm for Windows: one folder per Node version, under Local AppData
+	// (older installs used Roaming AppData).
+	{"~/AppData/Local/nvm/v*/node_modules", pkgWin},
+	{"~/AppData/Roaming/nvm/v*/node_modules", pkgWin},
 }
 
 var pkgPyMachine = []pkgRoot{

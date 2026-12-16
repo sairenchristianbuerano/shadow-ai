@@ -63,3 +63,27 @@ func TestPackages_Brew(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+// nvm for Windows keeps each Node version's global packages in its own
+// folder, under Local AppData (older installs: Roaming AppData).
+func TestPackages_NpmUnderNvmForWindows(t *testing.T) {
+	env, root := testEnv(t, "windows")
+	writeTree(t, root, map[string]string{
+		"C/Users/dana/AppData/Local/nvm/v20.1.0/node_modules/openclaw/package.json":      `{"version":"2.1.0"}`,
+		"C/Users/dana/AppData/Roaming/nvm/v18.2.0/node_modules/opencode-ai/package.json": `{"version":"1.0.3"}`,
+		"C/Users/dana/AppData/Local/nvm/nvm.exe":                                         "x",
+	})
+	s := newTestScanner(t, env)
+	s.homes = []Home{{Account: "dana", Path: "C:/Users/dana", Person: true}}
+	got := map[string]string{}
+	for _, f := range s.packages() {
+		got[f.Product.ID+" "+f.Version] = f.Evidence["path"].(string)
+	}
+	want := map[string]string{
+		"openclaw 2.1.0": "~/AppData/Local/nvm/v20.1.0/node_modules/openclaw",
+		"opencode 1.0.3": "~/AppData/Roaming/nvm/v18.2.0/node_modules/opencode-ai",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v", got)
+	}
+}
