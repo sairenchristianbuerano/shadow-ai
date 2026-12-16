@@ -345,50 +345,15 @@ func discover(t testing.TB, o org) outcome {
 		}
 	}
 
-	// 4. Correlation.
-	inputs := make([]correlate.Input, len(observations))
-	for i, obs := range observations {
-		inputs[i] = correlate.Input{Observation: obs, Owner: from[i].claim, OwnerLooked: from[i].looked}
-	}
-	found, err := correlate.Run(inputs, correlate.Options{At: at, Bundle: o.bundle, State: st})
+	// 4 to 6. Correlation, the score and the report.
+	final, err := build(gathered{
+		at: at, bundle: o.bundle, state: st, catalog: cat,
+		observations: observations, from: from, sources: sources,
+		notCovered: notCovered, setups: setups, machine: machine, inCode: agentsInCode,
+	}, nil)
 	if err != nil {
-		t.Fatalf("correlate: %v", err)
+		t.Fatalf("%v", err)
 	}
-	notCovered = append(notCovered, found.NotCovered...)
-
-	// 5. The score.
-	read := readRoles(sources)
-	agents := make([]schema.Agent, 0, len(found.Agents))
-	for _, rec := range found.Agents {
-		var a schema.Agent
-		rec.Fill(&a)
-		f, notChecked := factsOf(rec, observations, from, read, machine, agentsInCode)
-		risk.Assess(f, at).Fill(&a)
-		// The score fills its own columns; the risks column is the run's.
-		a.Risks = slices.Clone(f.Risks)
-		a.NotChecked = sortedSet(append(a.NotChecked, notChecked...))
-		agents = append(agents, a)
-	}
-
-	// 6. The report.
-	r := &schema.Report{
-		SchemaVersion: schema.Version2,
-		Collector:     runCollector,
-		ReportedAt:    stamp,
-		Observations:  observations,
-		Tool:          &schema.Tool{Name: code.ToolName, Version: "0.0.0-dev", Signatures: o.bundle.Version},
-		Run:           &schema.Run{ID: runID(at), Part: 1, Parts: 1},
-		Sources:       sources,
-		Agents:        agents,
-		Setups:        setups,
-	}
-	if nc := sortedSet(notCovered); len(nc) > 0 {
-		if len(nc) > 64 {
-			nc = nc[:64]
-		}
-		r.NotCovered = &nc
-	}
-	final := report.Finish(r, cat)
 	dir := o.out
 	if dir == "" {
 		dir = filepath.Join(t.TempDir(), report.DefaultDir)
@@ -426,6 +391,76 @@ func discover(t testing.TB, o org) outcome {
 	}
 	out.exit = report.ExitCode(report.Outcome{NoneInFull: !report.ReadInFull(final.Sources), PushFailed: pushFailed})
 	return out
+}
+
+// gathered is what the sources of one run gave: every observation with the
+// source it came from, the sources entries, and what the scans add.
+type gathered struct {
+	at           time.Time
+	bundle       *signatures.Bundle
+	state        *state.State
+	catalog      []connector.Info
+	observations []schema.Observation
+	from         []source // one per observation
+	sources      []schema.SourceEntry
+	notCovered   []string
+	setups       []schema.Setup
+	machine      *endpoint.Result      // nil when no machine was scanned
+	inCode       map[string]code.Agent // agents in code by fingerprint
+}
+
+// build is steps 4 to 6 of a run: it correlates the observations into
+// agents, scores each, and finishes the report. lap, when set, is called after
+// each step with its name.
+func build(g gathered, lap func(step string)) (*schema.Report, error) {
+	if lap == nil {
+		lap = func(string) {}
+	}
+	inputs := make([]correlate.Input, len(g.observations))
+	for i, obs := range g.observations {
+		inputs[i] = correlate.Input{Observation: obs, Owner: g.from[i].claim, OwnerLooked: g.from[i].looked}
+	}
+	found, err := correlate.Run(inputs, correlate.Options{At: g.at, Bundle: g.bundle, State: g.state})
+	if err != nil {
+		return nil, fmt.Errorf("correlate: %w", err)
+	}
+	lap("correlate")
+
+	read := readRoles(g.sources)
+	agents := make([]schema.Agent, 0, len(found.Agents))
+	for _, rec := range found.Agents {
+		var a schema.Agent
+		rec.Fill(&a)
+		f, notChecked := factsOf(rec, g.observations, g.from, read, g.machine, g.inCode)
+		risk.Assess(f, g.at).Fill(&a)
+		// The score fills its own columns; the risks column is the run's.
+		a.Risks = slices.Clone(f.Risks)
+		a.NotChecked = sortedSet(append(a.NotChecked, notChecked...))
+		agents = append(agents, a)
+	}
+	lap("score")
+
+	stamp := g.at.Format(time.RFC3339)
+	r := &schema.Report{
+		SchemaVersion: schema.Version2,
+		Collector:     runCollector,
+		ReportedAt:    stamp,
+		Observations:  g.observations,
+		Tool:          &schema.Tool{Name: code.ToolName, Version: "0.0.0-dev", Signatures: g.bundle.Version},
+		Run:           &schema.Run{ID: runID(g.at), Part: 1, Parts: 1},
+		Sources:       g.sources,
+		Agents:        agents,
+		Setups:        g.setups,
+	}
+	if nc := sortedSet(append(slices.Clone(g.notCovered), found.NotCovered...)); len(nc) > 0 {
+		if len(nc) > 64 {
+			nc = nc[:64]
+		}
+		r.NotCovered = &nc
+	}
+	final := report.Finish(r, g.catalog)
+	lap("finish")
+	return final, nil
 }
 
 // infoOf finds a source in the catalog.
