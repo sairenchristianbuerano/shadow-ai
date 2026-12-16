@@ -43,6 +43,21 @@ Signing for a platform turns on when its settings are present: the five macOS se
 - Run `brew install trustabl/tap/trustabl-discover`.
 - Run `scoop bucket add trustabl https://github.com/trustabl/scoop-bucket`, then `scoop install trustabl-discover`.
 - After the first release, add the install commands to the README.
+- Pin the recipes in `docs/recipes` to the release, and open a pull request with the result. On Linux, download `checksums.txt` and the two archives the recipes install, check them, then run the pin script:
+
+  ```sh
+  v=<version>
+  gh release download "v$v" --repo trustabl/shadow-ai --pattern checksums.txt \
+    --pattern "trustabl-discover_${v}_linux_amd64.tar.gz" --pattern "trustabl-discover_${v}_darwin_all.tar.gz"
+  sha256sum --check --ignore-missing checksums.txt
+  for f in trustabl-discover_"$v"_*.tar.gz; do
+    gh attestation verify "$f" --repo trustabl/shadow-ai \
+      --signer-workflow trustabl/shadow-ai/.github/workflows/release.yml
+  done
+  bash scripts/pin-recipes.sh "$v" checksums.txt
+  ```
+
+  The script writes the version and each archive's SHA-256 into every recipe, and the version into the GitHub recipes' steps. `scripts/test-recipes.sh` checks the result in CI.
 
 ## Tool pins
 
@@ -54,6 +69,7 @@ Dependabot bumps the GitHub Actions and the Go modules. These are bumped by hand
 - govulncheck (`v1.11.0`), in both workflows.
 - actionlint (`v1.7.12`), in `ci.yml`.
 - jsign (`7.6`) and its checksum, in `release.yml`.
+- The Analyzer (`0.1.19`) and its SHA-256, in every recipe under `docs/recipes`: `AV` and `AS`, or `V` and `S` in the GitHub recipes' Analyzer step. `scripts/test-recipes.sh` fails when the recipes disagree.
 
 ## Local dry run
 
@@ -71,3 +87,4 @@ These parts run for the first time with the first release. Until then they are u
 - The `verify` job.
 - macOS signing and notarization.
 - Windows signing.
+- The CI and MDM recipes in `docs/recipes`. Each page says whether its recipe has run for real.

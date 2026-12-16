@@ -67,6 +67,8 @@ A kind of run that should keep its own coverage, such as a nightly CI scan, gets
 
 ### Where Discover runs
 
+To run it in CI or through an MDM, start from the [recipes](recipes/README.md).
+
 Put the token for the run's collector name in the `TRUSTABL_COLLECTOR_TOKEN` environment variable, and add `--push` with the Console's address:
 
 ```sh
