@@ -35,8 +35,8 @@ var _ RunView = (*view)(nil)
 var hostName = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // newView reads what phase 1 found. Only passes that used or partly used their
-// source count. Hosts come from identity, cloud and builder connectors only,
-// plus extraHosts.
+// source count. Hosts come from identity, cloud and builder connectors only
+// (FindsHosts), plus extraHosts.
 func newView(sources []viewSource, extraHosts []string) *view {
 	v := &view{platforms: map[string][]string{}, synced: map[string]bool{}}
 	// Hosts from evidence come from records a tenant can write, so an address
@@ -47,7 +47,7 @@ func newView(sources []viewSource, extraHosts []string) *view {
 			continue
 		}
 		v.synced[s.ID] = true
-		hostSource := s.Category == CategoryIdentity || s.Category == CategoryCloud || s.Category == CategoryBuilder
+		hostSource := FindsHosts(s.Category)
 		for _, o := range s.Observations {
 			if o.Kind == schema.KindAgent {
 				v.addAgent(o)

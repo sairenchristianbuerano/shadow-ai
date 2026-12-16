@@ -16,8 +16,8 @@ The report is written as files, not printed. The terminal gets a short summary a
 2. **Loads the detection data** and opens the [state](state.md) folder. A second run on the same folder stops with exit code 2.
 3. **Finds your sources.** It looks for credentials the way `doctor` does: environment variables, the OS keychain and a few tools you are already signed in to. In a terminal it tells you once about each new source it finds, and asks for a credential when a source it found has none, or has one the service refused. `--yes` turns every prompt off. Under `--yes` or in CI, a credential borrowed from another tool is used only for a source named with `--only`, or for the code host of an organization named with `--org`. A source it finds without a credential is listed as not connected, and one it cannot find is listed as skipped. None is left out.
 4. **Reads the connected sources.** Each connector makes read-only calls to its service. The repos of an organization named with `--org` are read by its code host's connector, in the same pass.
-5. **Scans this machine,** as `endpoint` does. `--no-endpoint` skips it.
-6. **Scans your local repos,** as `code` does, with the Analyzer when it is installed.
+5. **Scans this machine,** as `endpoint` does. `--no-endpoint` or `--skip endpoint` skips it.
+6. **Scans your local repos,** as `code` does, with the Analyzer when it is installed. `--skip code` skips it.
 7. **Joins what it found into agents** with owners, and scores each one from 0 to 100. What could not be checked is marked "not checked", and a score with something unchecked reads "at least".
 8. **Writes the report files and the summary.**
 9. **Sends the report** when `--push` is given, saves the state and exits.
@@ -60,18 +60,18 @@ The only call to anything Trustabl is the push, and only when you ask for it. Se
 | `--schema N` | The JSON schema version to write, 1 or 2. The default is 2. |
 | `--repo PATH` | Scan the local repo at `PATH`. Repeat it for more. With none, the run scans the current folder when it is in a git work tree, and otherwise does no code scan. |
 | `--org PROVIDER:NAME` | Scan every repo of an organization, such as `github:acme`. Repeat it for more. See [org-scan.md](org-scan.md). |
-| `--only IDS`, `--skip IDS` | Use only these sources, or leave these out. They limit connectors only: the machine scan follows `--no-endpoint` and the code scan follows `--repo`. |
+| `--only IDS`, `--skip IDS` | Use only these sources, or leave these out. The two scans are the sources `code` and `endpoint`. Once `--only` names a scan, a scan it does not name is left out. An `--only` list that names no scan limits connectors only: the machine scan then follows `--no-endpoint` and the code scan follows `--repo`. |
 | `--yes` | No prompts. |
 | `--no-endpoint` | Do not scan this machine. |
 | `--no-analyze` | Do not run the Analyzer. Repos where something was seen are then listed as candidates. |
 | `--push URL` | Send the report to a Trustabl Console. The token comes from `TRUSTABL_COLLECTOR_TOKEN`. See [push.md](push.md). |
 | `--collector NAME` | The collector name in the report and the push. The default is `discover`. |
-| `--fail-on BAND` | Exit 4 when an agent scores at or above `BAND`: `high` or `medium`. |
+| `--fail-on BAND` | Exit 4 when an agent scores at or above `BAND`: `high` or `medium`. The check's score leaves out the time an agent has gone without governance, so it can be lower than the report's. See [the pull request check](#the-pull-request-check). |
 | `--base REF` | With `--fail-on`, count only agents in local repos that are new or changed since `REF`. |
 | `--signatures FILE` | Use a newer detection bundle. See [signatures.md](signatures.md). |
 | `--state-dir DIR` | Keep state in `DIR`. See [state.md](state.md). |
 
-`--base` without `--fail-on` is a usage error.
+`--base` without `--fail-on` is a usage error, and so is `--base` when `--only` or `--skip` leaves the code scan out.
 
 ## Files
 
@@ -93,7 +93,7 @@ When more than one applies, the first of 2, 5, 4 and 6 wins. Code 3 belongs to t
 
 ## The pull request check
 
-`--fail-on` turns the run into a check. It exits 4 when an agent scores at or above the band, and the summary lists those agents with their scores.
+`--fail-on` turns the run into a check. It exits 4 when an agent scores at or above the band, and the summary lists those agents with their scores, under a line that says how the check scores them.
 
 ```
 trustabl-discover --fail-on high --base origin/main --no-endpoint --repo .
@@ -112,7 +112,7 @@ trustabl-discover --fail-on high --base origin/main --no-endpoint
 
 - **It needs the Analyzer.** The check judges agents in code, and those are scored by the Analyzer. If the code scan was not read in full (the Analyzer is not installed, or `--no-analyze` is set), a run with `--base` exits 5 and says so on stderr, because the check cannot pass what it did not read. Without `--base` the run keeps its exit code and prints a note that the check did not judge agents in code.
 - **A base that cannot be scanned in full.** If the Analyzer ran on the work tree but could not run on the base, every agent in that repo counts, and the run says so on stderr. The same holds for a base too large to read: the tool leaves out the folders the code scan never enters (such as `vendor` and `node_modules`) and files over its size limit, and when what remains is still past its caps, every agent in that repo counts.
-- **The score.** For the check, a score leaves out the time an agent has gone without governance. An agent is judged by what it is, not by how long it has been there.
+- **The score.** For the check, a score leaves out the time an agent has gone without governance. An agent is judged by what it is, not by how long it has been there. So the check's score can be lower than the report's: an agent the report scores 65, with 5 points for its time without governance, shows score 60 on the check's line, and an agent the report puts in a band can miss that band in the check.
 
 `REF` must be a branch, a tag or a commit. A value that looks like an option, holds a space or a control character, or names nothing is refused with exit 2.
 

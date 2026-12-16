@@ -180,6 +180,7 @@ func TestGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "Gate --fail-on high: 2 agents met it.\n" +
+		"Gate scores leave out the time an agent has gone without governance, so they can be lower than the report's.\n" +
 		"  dsc_00000000000000a1 support (code_agent): score 72, High; top risk: finding, high\n" +
 		"  dsc_00000000000000b2 Claude Code (coding_agent): score at least 45, Medium; risks not checked\n"
 	if buf.String() != want {
@@ -192,6 +193,7 @@ func TestGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	want = "Gate --fail-on medium: 1 agent met it.\n" +
+		"Gate scores leave out the time an agent has gone without governance, so they can be lower than the report's.\n" +
 		"  dsc_00000000000000a1 support (code_agent): score 72, High; no risks found\n"
 	if buf.String() != want {
 		t.Errorf("got:\n%s--- want ---\n%s", buf.String(), want)
@@ -201,7 +203,10 @@ func TestGate(t *testing.T) {
 	if err := Gate(&buf, "high", nil); err != nil {
 		t.Fatal(err)
 	}
-	if buf.String() != "Gate --fail-on high: no agent met it.\n" {
-		t.Errorf("got %q", buf.String())
+	// The note shows also when no agent met it: an agent the report puts in
+	// the band can miss it here.
+	if want := "Gate --fail-on high: no agent met it.\n" +
+		"Gate scores leave out the time an agent has gone without governance, so they can be lower than the report's.\n"; buf.String() != want {
+		t.Errorf("got %q, want %q", buf.String(), want)
 	}
 }

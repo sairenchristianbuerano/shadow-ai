@@ -57,7 +57,7 @@ func addDiscoverFlags(cmd *cobra.Command, f *discoverFlags) {
 	fl.BoolVar(&f.noAnalyze, "no-analyze", false, "do not run the Analyzer; repos are then reported as candidates")
 	fl.StringVar(&f.push, "push", "", "send the report to the Trustabl Console at `URL` (token in "+report.TokenVariable+")")
 	fl.StringVar(&f.collector, "collector", "discover", "collector `NAME` to put in the report and push under")
-	fl.StringVar(&f.failOn, "fail-on", "", "exit 4 when an agent scores at or above `BAND`: high or medium")
+	fl.StringVar(&f.failOn, "fail-on", "", "exit 4 when an agent scores at or above `BAND`: high or medium; the score leaves out the time an agent has gone without governance")
 	fl.StringVar(&f.base, "base", "", "with --fail-on, count only agents in local repos that are new or changed since `REF`")
 }
 
@@ -94,6 +94,12 @@ func runDiscovery(cmd *cobra.Command, f *discoverFlags, now func() time.Time, d 
 		return usageError("--base needs --fail-on")
 	}
 	local := localRepoInputs(f, d)
+	if f.src.scanLeftOut(code.ConnectorID) != "" {
+		if f.baseSet {
+			return usageError("--base needs the code scan, which --only or --skip leaves out")
+		}
+		local = nil
+	}
 	var commits []string
 	if f.baseSet {
 		if len(local) == 0 {
@@ -160,6 +166,8 @@ func runDiscovery(cmd *cobra.Command, f *discoverFlags, now func() time.Time, d 
 		Only:     f.src.only,
 		Skip:     f.src.skip,
 		Named:    append(slices.Clone(f.src.only), orgIDs...),
+		Builtin:  scanIDs,
+		Hosts:    d.hosts,
 		Client:   connector.NewClient(clientOpts),
 	})
 	if err != nil {
@@ -184,7 +192,7 @@ func runDiscovery(cmd *cobra.Command, f *discoverFlags, now func() time.Time, d 
 		NoAnalyze: f.noAnalyze, AnalyzerPath: d.analyzer,
 		ForGate: f.failOn != "", Repos: local,
 	}
-	if !f.noEndpoint {
+	if !f.noEndpoint && f.src.scanLeftOut(endpointID) == "" {
 		env, err := d.endpoint()
 		if err != nil {
 			opts.MachineErr = err
@@ -436,7 +444,7 @@ func planSkips(p *detect.Plan) []discover.Skip {
 		case detect.StatusFailed:
 			out = append(out, discover.Skip{ID: s.ID, Status: connector.StatusFailed,
 				Problem: connector.Problemf(connector.CodeProviderError, "detection failed")})
-		default: // not detected, left out, not named
+		default: // not detected, left out, not named, no hosts
 			out = append(out, discover.Skip{ID: s.ID, Status: "skipped"})
 		}
 	}

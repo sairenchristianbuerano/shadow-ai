@@ -302,8 +302,15 @@ func Summary(w io.Writer, r *schema.Report, out Written, catalog []connector.Inf
 	return err
 }
 
+// gateScoreNote follows the gate's first line. The gate scores an agent
+// without the time it has gone without governance (risk.AssessForGate), so
+// its score can be lower than the report's, and an agent the report puts in a
+// band can miss that band here. It shows also when no agent met the threshold.
+const gateScoreNote = "Gate scores leave out the time an agent has gone without governance, so they can be lower than the report's.\n"
+
 // Gate prints the result of --fail-on: how many agents met the threshold,
-// then one line for each with its score, band and top risk. A partial score
+// a note that its scores leave out the time without governance, then one
+// line for each agent with its score, band and top risk. A partial score
 // reads "at least". An agent whose risks were not checked says so, and is
 // never shown as having none.
 func Gate(w io.Writer, threshold string, met []schema.Agent) error {
@@ -314,6 +321,7 @@ func Gate(w io.Writer, threshold string, met []schema.Agent) error {
 	} else {
 		fmt.Fprintf(&b, "Gate --fail-on %s: %d %s met it.\n", t, len(met), plural(len(met), "agent", "agents"))
 	}
+	b.WriteString(gateScoreNote)
 	for _, a := range met {
 		score := "not scored"
 		if a.Score != nil {

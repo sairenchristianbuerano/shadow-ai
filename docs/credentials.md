@@ -28,13 +28,13 @@ On Linux, the keychain is used only when a D-Bus session exists. Without one, an
 
 ## Prompts
 
-When you start the discovery run (`trustabl-discover` with no command) in a terminal, it tells you once about each new source it finds. If a source has no credential, it asks for one. The first question is hidden. Press Enter to skip, and Discover remembers the skip and does not ask again. An answer that does not pass the source's checks is not stored. Press Ctrl-D to stop asking.
+When you start the discovery run (`trustabl-discover` with no command) in a terminal, it tells you once about each new source it finds. A source that takes no credential, such as `a2a-cards`, is told about once it can run. If a source has no credential, it asks for one. The first question is hidden. Press Enter to skip, and Discover remembers the skip and does not ask again. An answer that does not pass the source's checks is not stored. Press Ctrl-D to stop asking.
 
 To add a skipped source later, run `trustabl-discover connect <id>`.
 
 ## Unattended runs
 
-With `--yes`, or when a CI variable is set, nothing is asked. Credentials from `TRUSTABL_` variables or the keychain are used as usual. A credential borrowed from elsewhere on the machine, such as another tool's variables (`AZURE_CLIENT_SECRET`, `AWS_ACCESS_KEY_ID`) or a CLI session, is used only for a source you name with `--only`, or in the discovery run for the code host of an organization you name with `--org`, because it was not made for this tool and may be able to write.
+With `--yes`, or when a CI variable is set, nothing is asked. Credentials from `TRUSTABL_` variables or the keychain are used as usual. A credential borrowed from elsewhere on the machine, such as another tool's variables (`AZURE_CLIENT_SECRET`, `AWS_ACCESS_KEY_ID`) or a CLI session, is used only for a source you name with `--only`, or in the discovery run for the code host of an organization you name with `--org`, because it was not made for this tool and may be able to write. An `--only` list that names connectors alone leaves the machine and code scans running. One that names `endpoint` or `code` runs only the scans it names.
 
 When Discover runs as root, as SYSTEM, or elevated, it does not run programs found on PATH, so no CLI session is borrowed.
 
