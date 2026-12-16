@@ -39,7 +39,7 @@ cd shadow-ai
 go build ./cmd/trustabl-discover
 ```
 
-Do one whole run. It scans this machine and, when you are in a git work tree, that repo, and it writes `report.json` and `report.sarif` into `trustabl-discover-report`:
+Do one whole run. It scans this machine and, when you are in a git work tree, that repo, and it writes `report.json`, `report.sarif` and `report.html` into `trustabl-discover-report`:
 
 ```sh
 ./trustabl-discover
@@ -75,7 +75,7 @@ On Windows, the program is `trustabl-discover.exe`.
 
 ## Outputs
 
-The run writes `report.json` and `report.sarif` to the `--out` folder and prints a short summary. `endpoint` and `code` each print one JSON report on stdout, and notes for you on stderr. Every report follows version 2 of the schema in [docs/report-schema.md](docs/report-schema.md). `--schema 1` writes the older form.
+The run writes `report.json`, `report.sarif` and `report.html` to the `--out` folder and prints a short summary. `report.html` is the Agent Exposure Report: one page that opens in a browser and makes no network request. See [docs/html-report.md](docs/html-report.md). `endpoint` and `code` each print one JSON report on stdout, and notes for you on stderr. Every report follows version 2 of the schema in [docs/report-schema.md](docs/report-schema.md). `--schema 1` writes the older form.
 
 With `--push URL`, the run, `endpoint` and `code` also send the report to a Trustabl Console, and `push FILE --to URL` sends a report file. The token comes from `TRUSTABL_COLLECTOR_TOKEN`. See [docs/push.md](docs/push.md).
 
@@ -101,7 +101,7 @@ For security teams, [docs/security-model.md](docs/security-model.md) says what e
 
 Early development, with no release yet. Build from source as above.
 
-- The run is built: `trustabl-discover` with no subcommand reads every source it can reach, scans this machine and your repos, groups what it found into agents, scores each agent from 0 to 100, writes JSON and SARIF files, and can send the report to a Trustabl Console. The pull request check (`--fail-on`, `--base`) is built too. The HTML report is not.
+- The run is built: `trustabl-discover` with no subcommand reads every source it can reach, scans this machine and your repos, groups what it found into agents, scores each agent from 0 to 100, writes the report as JSON, SARIF and an HTML page, and can send the report to a Trustabl Console. The pull request check (`--fail-on`, `--base`) is built too.
 - The `endpoint` and `code` commands can also be run on their own, and `push` sends a report file to a Trustabl Console.
 - `doctor` shows the age of the detection data, whether the OS keychain can be used, and, for each source, which credential it would use and whether it was tested. `connect` stores a source's credential in the OS keychain and `disconnect` removes it. `sources` lists every source, and `feedback` writes a source's call log to a local file, with a link to tell us how it went. The run keeps what each connector sent, and `feedback` writes it out.
 - No connector has run against a real account yet, so each is marked Untested.

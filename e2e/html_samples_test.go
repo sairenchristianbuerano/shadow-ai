@@ -58,7 +58,7 @@ func TestHTMLSamples(t *testing.T) {
 		repos:    []string{copyRepo(t)},
 		analyzer: useFakeAnalyzer(t),
 		push:     console.URL, token: collectorToken,
-		args:     html,
+		args: html,
 	})
 	keep(full, "full.html")
 

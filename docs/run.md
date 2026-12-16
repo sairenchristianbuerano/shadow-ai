@@ -56,7 +56,7 @@ The only call to anything Trustabl is the push, and only when you ask for it. Se
 | Flag | What it does |
 |---|---|
 | `--out DIR` | The folder for the report files. The default is `trustabl-discover-report`. |
-| `--format FORMATS` | A comma list of `json` and `sarif`. The default is both. HTML is not in this build: a list with `html` exits 2 and writes nothing. |
+| `--format FORMATS` | A comma list of `json`, `sarif` and `html`. The default is all three. |
 | `--schema N` | The JSON schema version to write, 1 or 2. The default is 2. |
 | `--repo PATH` | Scan the local repo at `PATH`. Repeat it for more. With none, the run scans the current folder when it is in a git work tree, and otherwise does no code scan. |
 | `--org PROVIDER:NAME` | Scan every repo of an organization, such as `github:acme`. Repeat it for more. See [org-scan.md](org-scan.md). |
@@ -75,7 +75,7 @@ The only call to anything Trustabl is the push, and only when you ask for it. Se
 
 ## Files
 
-The run writes `report.json` and `report.sarif` into the `--out` folder. Each file is readable by you only: mode 0600 on Linux and macOS, an access list with only your user on Windows. A folder the tool makes is private the same way (mode 0700). A folder that already exists keeps its permissions, and on Linux and macOS one that other users can write to is refused. A report names people and devices, so keep it where only the people who need it can read it. If the folder is inside a git work tree, the tool warns you, so the report does not get committed by mistake.
+The run writes `report.json`, `report.sarif` and `report.html` into the `--out` folder. `report.html` is the Agent Exposure Report, one page that opens in a browser with no network: see [html-report.md](html-report.md). With `--push`, the run writes `report.html` again once the push ends, so it says how the push went. Each file is readable by you only: mode 0600 on Linux and macOS, an access list with only your user on Windows. A folder the tool makes is private the same way (mode 0700). A folder that already exists keeps its permissions, and on Linux and macOS one that other users can write to is refused. A report names people and devices, so keep it where only the people who need it can read it. If the folder is inside a git work tree, the tool warns you, so the report does not get committed by mistake.
 
 A local report with more than 1,000 observations is one file. A push sends it in parts, as [push.md](push.md) says. For timing and size at a large scale, see [run-size.md](run-size.md).
 
