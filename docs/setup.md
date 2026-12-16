@@ -86,3 +86,7 @@ These hold until the Console reads schema version 2.
 ### From the osquery endpoint collector
 
 If your machines send reports to a Trustabl Console through Trustabl's osquery-based endpoint collector, `trustabl-discover endpoint --schema 1` writes a report in the same version 1 form, with no osquery needed. Use it where a script expects that report. `--push` sends the version 1 form with or without `--schema 1`. The reports go under the collector name `discover-endpoint`, so the Console needs a token for that name.
+
+## Run size
+
+Discover supports runs of up to 100,000 agents, the largest size measured. Reading the sources comes on top of the run's own work, and a pass over the repos of a large organization may take hours. [run-size.md](run-size.md) gives the time, memory and file sizes measured at each size, how they were measured, and the limits for large runs.
