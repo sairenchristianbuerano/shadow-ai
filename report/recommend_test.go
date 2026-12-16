@@ -3,6 +3,7 @@ package report
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/trustabl/shadow-ai/connector"
@@ -13,10 +14,8 @@ func TestRecommend_Sample(t *testing.T) {
 	r := sampleReport()
 	got := Recommend(r, sampleCatalog())
 	want := []schema.Recommendation{
-		{Column: "found", Agents: 2, Connectors: []string{"endpoint", "fleet", "github", "google-workspace"}},
-		{Column: "owner", Agents: 3, Connectors: []string{"endpoint", "entra", "google-workspace", "okta"}},
-		{Column: "touches", Agents: 2, Connectors: []string{"entra", "github"}},
-		{Column: "risks", Agents: 2, Connectors: []string{"gitguardian"}},
+		{Column: "owner", Agents: 3, Connectors: []string{"endpoint"}},
+		{Column: "touches", Agents: 2, Connectors: []string{"endpoint"}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Recommend:\n got  %+v\n want %+v", got, want)
@@ -30,6 +29,7 @@ func blankOwners(n, blank int) *schema.Report {
 		a := schema.Agent{ID: fmt.Sprintf("dsc_%016x", i)}
 		if i < blank {
 			a.NotChecked = []string{"owner"}
+			a.Sources = []string{"okta"}
 		}
 		r.Agents = append(r.Agents, a)
 	}
@@ -64,12 +64,18 @@ func TestRecommend_NoAgents(t *testing.T) {
 }
 
 func TestRecommend_NoConnectorLeft(t *testing.T) {
+	// The agent in code is blank in risks, and only github can fill it here.
 	r := sampleReport()
-	r.Sources = append(r.Sources, schema.SourceEntry{ID: "gitguardian", Status: "used"})
-	for _, rec := range Recommend(r, sampleCatalog()) {
-		if rec.Column == "risks" {
-			t.Errorf("risks column kept with no connector left: %+v", rec)
-		}
+	r.Agents[0].NotChecked = []string{"risks"}
+	hasRisks := func(recs []schema.Recommendation) bool {
+		return slices.ContainsFunc(recs, func(rec schema.Recommendation) bool { return rec.Column == "risks" })
+	}
+	if recs := Recommend(r, sampleCatalog()); !hasRisks(recs) {
+		t.Fatalf("no risks entry while github can fill it: %+v", recs)
+	}
+	r.Sources = append(r.Sources, schema.SourceEntry{ID: "github", Status: "used"})
+	if recs := Recommend(r, sampleCatalog()); hasRisks(recs) {
+		t.Errorf("risks column kept with no connector left: %+v", recs)
 	}
 }
 
@@ -98,5 +104,63 @@ func TestRecommend_NoChange(t *testing.T) {
 	Recommend(r, sampleCatalog())
 	if len(r.Sources) != before || r.Recommendations != nil {
 		t.Error("Recommend changed its input")
+	}
+}
+
+// Each kind of agent, alone in a report, against a catalog of endpoint, github,
+// fleet, okta and agentforce.
+func TestRecommend_NamesOnlySourcesThatCanFill(t *testing.T) {
+	cat := []connector.Info{
+		{ID: "endpoint", Category: connector.CategoryEndpoint, Free: true,
+			Roles: []connector.Role{connector.RoleFound, connector.RoleIdentity, connector.RoleAccess, connector.RoleControl}},
+		{ID: "github", Category: connector.CategoryCode, Free: true,
+			Roles: []connector.Role{connector.RoleFound, connector.RoleIdentity, connector.RoleAccess, connector.RoleRisk}},
+		{ID: "fleet", Category: connector.CategoryDevice, Free: true,
+			Roles: []connector.Role{connector.RoleFound, connector.RoleControl}},
+		{ID: "okta", Category: connector.CategoryIdentity,
+			Roles: []connector.Role{connector.RoleFound, connector.RoleIdentity, connector.RoleAccess}},
+		{ID: "agentforce", Category: connector.CategoryBuilder,
+			Roles: []connector.Role{connector.RoleFound, connector.RoleAccess}},
+	}
+	cases := []struct {
+		name  string
+		agent schema.Agent
+		want  []schema.Recommendation
+	}{
+		{"coding agent only the fleet lists", schema.Agent{
+			ID: "dsc_00000000000000a1", AgentType: "coding_agent", Devices: []string{"ws-0142"},
+			Sources: []string{"fleet"}, ThirdPartyOnly: true, NotChecked: []string{"owner", "touches", "risks"}},
+			[]schema.Recommendation{
+				{Column: "found", Agents: 1, Connectors: []string{"endpoint"}},
+				{Column: "owner", Agents: 1, Connectors: []string{"endpoint"}},
+				{Column: "touches", Agents: 1, Connectors: []string{"endpoint"}},
+			}},
+		{"agent in code", schema.Agent{
+			ID: "dsc_00000000000000b2", AgentType: "code_agent", Sources: []string{"github"},
+			Keys:       []string{"repo:github.com/acme/agents:src/a.py#agt_1a2b3c4d"},
+			NotChecked: []string{"owner", "touches", "risks"}},
+			[]schema.Recommendation{
+				{Column: "owner", Agents: 1, Connectors: []string{"github"}},
+				{Column: "touches", Agents: 1, Connectors: []string{"github"}},
+				{Column: "risks", Agents: 1, Connectors: []string{"github"}},
+			}},
+		{"builder agent", schema.Agent{
+			ID: "dsc_00000000000000c3", AgentType: "builder_agent", Sources: []string{"agentforce"},
+			NotChecked: []string{"owner", "touches", "risks"}}, nil},
+		{"personal agent", schema.Agent{
+			ID: "dsc_00000000000000d4", AgentType: "personal_agent", Sources: []string{"okta"},
+			NotChecked: []string{"owner", "touches"}},
+			[]schema.Recommendation{
+				{Column: "owner", Agents: 1, Connectors: []string{"okta"}},
+				{Column: "touches", Agents: 1, Connectors: []string{"okta"}},
+			}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := Recommend(&schema.Report{Agents: []schema.Agent{tc.agent}}, cat)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("Recommend:\n got  %+v\n want %+v", got, tc.want)
+			}
+		})
 	}
 }

@@ -108,14 +108,14 @@ func sampleCatalog() []connector.Info {
 		c = connector.RoleControl
 	)
 	return []connector.Info{
-		{ID: "code", Roles: []connector.Role{f, r}, Free: true},
-		{ID: "endpoint", Roles: []connector.Role{f, i, c}, Free: true},
-		{ID: "fleet", Roles: []connector.Role{f, c}, Free: true},
-		{ID: "okta", Roles: []connector.Role{i}},
-		{ID: "google-workspace", Roles: []connector.Role{i, f}},
-		{ID: "entra", Roles: []connector.Role{i, a}},
-		{ID: "github", Roles: []connector.Role{f, a}, Free: true},
-		{ID: "gitguardian", Roles: []connector.Role{r}},
+		{ID: "code", Category: connector.CategoryCode, Roles: []connector.Role{f, i, a, r}, Free: true},
+		{ID: "endpoint", Category: connector.CategoryEndpoint, Roles: []connector.Role{f, i, a, c}, Free: true},
+		{ID: "fleet", Category: connector.CategoryDevice, Roles: []connector.Role{f, c}, Free: true},
+		{ID: "okta", Category: connector.CategoryIdentity, Roles: []connector.Role{i}},
+		{ID: "google-workspace", Category: connector.CategorySaaS, Roles: []connector.Role{i, f}},
+		{ID: "entra", Category: connector.CategoryIdentity, Roles: []connector.Role{i, a}},
+		{ID: "github", Category: connector.CategoryCode, Roles: []connector.Role{f, i, a, r}, Free: true},
+		{ID: "gitguardian", Category: connector.CategorySecurity, Roles: []connector.Role{r}},
 		{ID: "agt", Roles: []connector.Role{c}, Free: true},
 	}
 }

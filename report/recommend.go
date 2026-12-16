@@ -28,7 +28,9 @@ var columns = []column{
 // agents, which catalog connectors would fill it. A blank cell is unknown,
 // never clean. A column is recommended when at least one agent is blank in
 // it and at least a quarter of all agents are. Agents that no entry names
-// count in every column. A connector is left out when its source was used in
+// count in every column but name no connector. A connector is named for a
+// column only when it can fill that column for at least one listed agent
+// that is blank in it (see fills). It is left out when its source was used in
 // this run, and control connectors are never recommended. With no agent at
 // all, one found recommendation lists where to look. The input is not
 // changed.
@@ -45,18 +47,23 @@ func Recommend(r *schema.Report, catalog []connector.Info) []schema.Recommendati
 		}
 	}
 	counts := map[string]int{}
+	blank := map[string][]schema.Agent{}
+	mark := func(col string, a schema.Agent) {
+		counts[col]++
+		blank[col] = append(blank[col], a)
+	}
 	for _, a := range r.Agents {
 		if a.ThirdPartyOnly {
-			counts["found"]++
+			mark("found", a)
 		}
 		if slices.Contains(a.NotChecked, "owner") || (a.Owner != nil && a.Owner.Strength == "weak") {
-			counts["owner"]++
+			mark("owner", a)
 		}
 		if slices.Contains(a.NotChecked, "touches") {
-			counts["touches"]++
+			mark("touches", a)
 		}
 		if slices.Contains(a.NotChecked, "risks") {
-			counts["risks"]++
+			mark("risks", a)
 		}
 	}
 	for _, c := range columns {
@@ -72,7 +79,7 @@ func Recommend(r *schema.Report, catalog []connector.Info) []schema.Recommendati
 		} else if n < 1 || n*4 < total {
 			continue
 		}
-		conns := candidates(catalog, c.role, used)
+		conns := candidates(catalog, c, blank[c.name], total == 0, used)
 		if len(conns) == 0 {
 			continue
 		}
@@ -81,12 +88,17 @@ func Recommend(r *schema.Report, catalog []connector.Info) []schema.Recommendati
 	return out
 }
 
-// candidates lists the ids of connectors with the role that were not used,
-// capped at maxRecommended with free ones kept first, then sorted by id.
-func candidates(catalog []connector.Info, role connector.Role, used map[string]bool) []string {
+// candidates lists the ids of connectors with the column's role that were
+// not used and can fill the column for one of the blank agents (with no agent
+// at all, every such connector is listed). The list is capped at
+// maxRecommended with free ones kept first, then sorted by id.
+func candidates(catalog []connector.Info, col column, blank []schema.Agent, noAgents bool, used map[string]bool) []string {
 	var list []connector.Info
 	for _, info := range catalog {
-		if used[info.ID] || !slices.Contains(info.Roles, role) {
+		if used[info.ID] || !slices.Contains(info.Roles, col.role) {
+			continue
+		}
+		if !noAgents && !fillsAny(info, col.name, blank) {
 			continue
 		}
 		list = append(list, info)
@@ -108,4 +120,46 @@ func candidates(catalog []connector.Info, role connector.Role, used map[string]b
 		ids[i] = info.ID
 	}
 	return sortedStrings(ids)
+}
+
+// fillsAny reports whether the connector can fill the column for one agent.
+func fillsAny(info connector.Info, column string, agents []schema.Agent) bool {
+	for _, a := range agents {
+		if fills(info, column, a) {
+			return true
+		}
+	}
+	return false
+}
+
+// fills reports whether the connector can fill the column for the agent. A
+// code source reads agents in code, the machine scan reads agents on a
+// machine, and any other source reads only the agents it listed itself.
+func fills(info connector.Info, column string, a schema.Agent) bool {
+	switch info.Category {
+	case connector.CategoryCode:
+		return column != "found" && inCode(a)
+	case connector.CategoryEndpoint:
+		switch column {
+		case "found", "owner":
+			return len(a.Devices) > 0
+		case "touches":
+			return len(a.Devices) > 0 && a.AgentType == "coding_agent"
+		}
+		return false
+	}
+	if !slices.Contains(a.Sources, info.ID) {
+		return false
+	}
+	return column == "owner" || (column == "touches" && a.AgentType == "personal_agent")
+}
+
+// inCode reports whether the agent has a key that names a file in a repo.
+func inCode(a schema.Agent) bool {
+	for _, k := range a.Keys {
+		if form, ok := schema.ParseKey(k); ok && form == schema.KeyRepo {
+			return true
+		}
+	}
+	return false
 }
