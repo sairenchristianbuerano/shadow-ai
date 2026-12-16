@@ -20,8 +20,6 @@ import (
 	"github.com/trustabl/shadow-ai/schema"
 )
 
-const htmlNotBuilt = "HTML is not in this build yet; use --format json,sarif"
-
 // runRule says when an unattended run uses a credential borrowed from the
 // machine: under --yes or in CI, for a source named with --only or --org. It
 // ends the --yes help and the CI line, so the two cannot differ. Doctor has no
@@ -48,7 +46,7 @@ type discoverFlags struct {
 func addDiscoverFlags(cmd *cobra.Command, f *discoverFlags) {
 	fl := cmd.Flags()
 	fl.StringVar(&f.out, "out", report.DefaultDir, "write the report files to folder `DIR`")
-	fl.StringVar(&f.format, "format", "json,sarif", "report files to write, as a comma list of `FORMATS`: json, sarif")
+	fl.StringVar(&f.format, "format", "json,sarif,html", "report files to write, as a comma list of `FORMATS`: json, sarif, html")
 	fl.IntVar(&f.schema, "schema", 2, "JSON schema version `N` to write, 1 or 2")
 	fl.StringArrayVar(&f.repos, "repo", nil, "scan the local repo at `PATH` (repeatable; default: the current folder when it is in a git work tree)")
 	fl.StringArrayVar(&f.orgs, "org", nil, "scan every repo of an organization, as `PROVIDER:NAME` such as github:acme (repeatable)")
@@ -69,11 +67,6 @@ func runDiscovery(cmd *cobra.Command, f *discoverFlags, now func() time.Time, d 
 	stdout, stderr := cmd.OutOrStdout(), cmd.ErrOrStderr()
 
 	// 1. Every flag, before anything is read or written.
-	for _, word := range strings.Split(f.format, ",") {
-		if strings.EqualFold(strings.TrimSpace(word), "html") {
-			return usageError(htmlNotBuilt)
-		}
-	}
 	formats, err := report.ParseFormats(f.format)
 	if err != nil {
 		return usageError("--format: %v", err)
@@ -126,7 +119,9 @@ func runDiscovery(cmd *cobra.Command, f *discoverFlags, now func() time.Time, d 
 		target.sleep = d.sleep
 	}
 
-	// 2. Signatures, state and detection.
+	// 2. Signatures, state and detection. The HTML report says how long the
+	// run took from here, on the real clock.
+	runStart := time.Now()
 	bundle, err := loadSignatures(cmd)
 	if err != nil {
 		return err
@@ -233,7 +228,11 @@ func runDiscovery(cmd *cobra.Command, f *discoverFlags, now func() time.Time, d 
 	}
 
 	// 4. Write, summarize and send.
-	written, err := report.Write(final, report.Options{Dir: f.out, Formats: formats, Schema: f.schema, Now: at})
+	page := pageFacts{
+		res: res, plan: plan, catalog: opts.Catalog, bundle: bundle, env: opts.Machine,
+		took: time.Since(runStart), push: f.push,
+	}.page()
+	written, err := report.Write(final, report.Options{Dir: f.out, Formats: formats, Schema: f.schema, Now: at, Page: page})
 	if err != nil {
 		return usageError("the report could not be written: %v", err)
 	}
@@ -268,6 +267,17 @@ func runDiscovery(cmd *cobra.Command, f *discoverFlags, now func() time.Time, d 
 			fmt.Fprintln(stderr, err)
 		} else {
 			fmt.Fprintln(stdout, line)
+		}
+		// The HTML report was written before the push ended: it now says how
+		// the push went. Only that file is written again.
+		if slices.Contains(formats, report.FormatHTML) && page.Push != nil {
+			page.Push.Outcome = report.PushSent
+			if pushFailed {
+				page.Push.Outcome = report.PushFailed
+			}
+			if _, err := report.Write(final, report.Options{Dir: f.out, Formats: []report.Format{report.FormatHTML}, Now: at, Page: page}); err != nil {
+				fmt.Fprintf(stderr, "warning: the HTML report could not say how the push went: %v\n", err)
+			}
 		}
 	}
 

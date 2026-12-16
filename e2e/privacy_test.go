@@ -47,10 +47,9 @@ import (
 const planted = "PLANTEDSECRET"
 
 // reportFormats are the report files the privacy run writes, and so the ones
-// it checks. Add html here once the run can write the HTML report: the run
-// then writes it under the guard, and the secret check reads every file in
-// the report folder.
-var reportFormats = []string{"json", "sarif"}
+// it checks: the run writes them under the guard, and the secret check reads
+// every file in the report folder.
+var reportFormats = []string{"json", "sarif", "html"}
 
 // forkHosts are hosts only a fork's pull request wrote: in the checkout, in
 // what the Analyzer reports of it, and in the files of the machine that runs

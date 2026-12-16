@@ -60,6 +60,11 @@ type Result struct {
 	// for the gate, and the shapes of what the local code scan found.
 	Gate       []GateAgent
 	HeadShapes map[string]string
+	// Machine is the scan of this machine, nil when none ran or it failed.
+	Machine *endpoint.Result
+	// Took is how long the machine scan and the code scan took, by source
+	// id, on the real clock. The connectors' times are in Passes.
+	Took map[string]time.Duration
 }
 
 // Discover does steps 4 to 8 of a run, in order: the connectors (both phases),
@@ -162,6 +167,7 @@ func Discover(ctx context.Context, o Options) (*Result, error) {
 
 	// 2. This machine.
 	var machine *endpoint.Result
+	took := map[string]time.Duration{}
 	endpointInfo := infoOf(o.Catalog, "endpoint")
 	failedMachine := func(reason, why string) {
 		sources = append(sources, report.SourceEntry(endpointInfo, connector.Result{
@@ -176,6 +182,7 @@ func Discover(ctx context.Context, o Options) (*Result, error) {
 	default:
 		// The time limit runs on a clock that moves (MachineClock in tests).
 		// On the run's start, which does not, it could never pass.
+		began := time.Now()
 		res, err := endpoint.Scan(ctx, endpoint.Options{
 			Bundle: o.Bundle, Env: *o.Machine, Deadline: o.MachineDeadline, Now: o.MachineClock,
 		})
@@ -198,6 +205,7 @@ func Discover(ctx context.Context, o Options) (*Result, error) {
 				return nil, fmt.Errorf("endpoint report: %w", err)
 			}
 			machine = res
+			took["endpoint"] = time.Since(began)
 			entry := out.Report.Sources[0]
 			entry.LastOK = lastOK("endpoint", entry.Status == connector.StatusUsed)
 			sources = append(sources, entry)
@@ -223,12 +231,14 @@ func Discover(ctx context.Context, o Options) (*Result, error) {
 	if len(o.Repos) == 0 {
 		sources = append(sources, report.SkippedEntry(codeInfo, lastOK(code.ConnectorID, false)))
 	} else {
+		began := time.Now()
 		res, err := code.Scan(ctx, code.Options{
 			Repos: o.Repos, Bundle: o.Bundle, NoAnalyze: o.NoAnalyze, AnalyzerPath: o.AnalyzerPath, Now: at,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("code scan: %w", err)
 		}
+		took[code.ConnectorID] = time.Since(began)
 		meta := code.ReportMeta{
 			Collector: o.Collector, ToolVersion: o.ToolVersion, Signatures: o.Bundle.Version,
 			RunID: o.RunID, Now: at, Tested: codeInfo.Tested.Status(),
@@ -299,7 +309,10 @@ func Discover(ctx context.Context, o Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Result{Report: built.Report, Passes: results, Code: codeRes, Gate: built.Gate, HeadShapes: headShapes}, nil
+	return &Result{
+		Report: built.Report, Passes: results, Code: codeRes, Gate: built.Gate, HeadShapes: headShapes,
+		Machine: machine, Took: took,
+	}, nil
 }
 
 // newRunner builds the connector runner of a run. Its pass limit is
