@@ -34,6 +34,10 @@ const sizeVariable = "DISCOVER_RUN_SIZE"
 // agentsPerUnit is how many agents one unit of the synthetic org holds.
 const agentsPerUnit = 4
 
+// measured are the report files the measurement writes: the ones
+// docs/run-size.md gives numbers for. The HTML report is not measured yet.
+var measured = []report.Format{report.FormatJSON, report.FormatSARIF}
+
 // TestRunSize measures one large synthetic run: steps 4 to 6 of a run
 // (correlation, the score and the report) and the writing of JSON and SARIF,
 // then a push of the result to a stand-in Console. It prints one line of
@@ -65,7 +69,7 @@ func TestRunSize(t *testing.T) {
 	}
 	final := built.Report
 	dir := filepath.Join(t.TempDir(), report.DefaultDir)
-	written, err := report.Write(final, report.Options{Dir: dir, Formats: report.DefaultFormats(), Schema: 2, Now: at})
+	written, err := report.Write(final, report.Options{Dir: dir, Formats: measured, Schema: 2, Now: at})
 	if err != nil {
 		t.Fatal(err)
 	}

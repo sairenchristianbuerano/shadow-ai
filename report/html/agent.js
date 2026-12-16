@@ -1,0 +1,1058 @@
+// agent.js: the detail view of one agent (#agent/<id>). One screen serves every
+// agent: a section shows when the agent has data for it. Every name here starts
+// with "ad" so it cannot meet a name in another file of the page script.
+
+const AD_MINUS = '\u2212';
+
+const AD_SDK = {
+  openai_agents: 'OpenAI Agents SDK',
+  claude_agent_sdk: 'Claude Agent SDK',
+  google_adk: 'Google ADK',
+  mcp: 'MCP',
+  langgraph: 'LangGraph',
+  crewai: 'CrewAI',
+  autogen: 'AutoGen',
+};
+const AD_LANG = { python: 'Python', typescript: 'TypeScript', javascript: 'JavaScript', go: 'Go', java: 'Java', csharp: 'C#', ruby: 'Ruby' };
+const AD_IDE = { vscode: 'VS Code', jetbrains: 'JetBrains', cursor: 'Cursor' };
+
+// How an owner is known (owner.via), in words.
+const AD_VIA = {
+  codeowners: 'CODEOWNERS',
+  home_account: 'the home folder',
+  oauth_consent: 'the person\u2019s own consent',
+  delegated_grant: 'the person\u2019s own grant',
+};
+
+const AD_FLAGS = {
+  approvals_off: 'Approvals off',
+  shell_any: 'Any shell command',
+  sandbox_off: 'Sandbox off',
+  auto_approve: 'Auto approve',
+};
+const AD_FLAG_SENTENCE = {
+  approvals_off: 'turn approvals off',
+  shell_any: 'allow any shell command',
+  sandbox_off: 'turn the sandbox off',
+  auto_approve: 'approve its actions on their own',
+};
+const AD_MODE = { bypasspermissions: 'bypassPermissions', acceptedits: 'acceptEdits', plan: 'plan', default: 'default', dontask: 'dontAsk' };
+
+const AD_LEVELS = [
+  { n: 1, label: 'Found' },
+  { n: 2, label: 'Runtime known' },
+  { n: 3, label: 'Source and framework' },
+];
+
+// What a permission reaches: [pattern, what each person's copy is, what every copy is].
+const AD_REACH = [
+  [/mail/i, 'mail', 'every mailbox', 'Mail'],
+  [/calendar/i, 'calendar', 'every calendar', 'Calendars'],
+  [/drive|files|sites|sharepoint/i, 'files', 'every file it can see', 'Files'],
+  [/channel|chat|history|message/i, 'channel messages', 'every channel', 'Chat messages'],
+  [/ticket/i, 'tickets', 'every ticket', 'Tickets'],
+  [/mcp/i, 'MCP tools', 'every MCP tool', 'MCP tools'],
+  [/user|profile|openid|email/i, 'profile', 'every profile', 'Profiles'],
+];
+
+function adSdkWord(sdk) {
+  return AD_SDK[sdk] || (sdk ? capital(sdk.replace(/_/g, ' ')) : '');
+}
+
+function adMono(t) {
+  return { m: t };
+}
+
+// adFrags joins strings and {m: text} pieces with ", " into one element's children.
+function adFrags(items, sep) {
+  const out = [];
+  items.filter((x) => x != null && x !== '').forEach((x, i) => {
+    if (i) out.push(sep || ', ');
+    out.push(typeof x === 'string' || Array.isArray(x) || (x && x.nodeType) ? x : h('span', { class: 'mono' }, x.m));
+  });
+  return out;
+}
+
+function adDevices(a, obs) {
+  const d = (a.devices || []).slice();
+  obs.forEach((o) => {
+    if (o.source && o.source.indexOf('device:') === 0) {
+      const n = o.source.slice(7);
+      if (d.indexOf(n) < 0) d.push(n);
+    }
+  });
+  return d;
+}
+
+function adSignature(a) {
+  const f = (a.fingerprints || []).find((x) => x.indexOf('process:') === 0);
+  return f ? f.slice(8) : '';
+}
+
+function adRepo(source) {
+  if (!source || source.indexOf('repo:') !== 0) return '';
+  const p = source.slice(5).split('/');
+  if (p.length > 2 && p[0].indexOf('.') >= 0) p.shift();
+  return p.join('/');
+}
+
+function adFoundObs(obs) {
+  return obs.filter((o) => o.kind === 'agent' || o.kind === 'grant');
+}
+
+function adFirstEvidence(obs, key) {
+  for (let i = 0; i < obs.length; i++) {
+    const v = (obs[i].evidence || {})[key];
+    if (v != null && v !== '') return v;
+  }
+  return '';
+}
+
+function adSrc(ids) {
+  return list((ids || []).map((i) => (sourceName(i) === 'This machine' ? 'this machine' : sourceName(i))));
+}
+
+function adPts(p) {
+  if (p > 0) return '+' + p;
+  if (p < 0) return AD_MINUS + (-p);
+  return '0';
+}
+
+function adSourceTested(id) {
+  const s = SOURCES.find((x) => x.id === id);
+  return !!s && s.tested === 'untested';
+}
+
+// ------------------------------------------------------------ the model
+
+function adPartsOf(a, obs) {
+  const sig = adSignature(a);
+  const devs = adDevices(a, obs).map((d) => 'device:' + d);
+  const seen = new Set();
+  const list = [];
+  const take = (o) => {
+    if (o.kind !== 'part' || seen.has(o)) return;
+    seen.add(o);
+    const at = o.attributes || {};
+    list.push({
+      type: at.part_type, name: at.name, scope: at.scope, plugin: at.plugin, tools: at.tools, flags: at.flags,
+      marketplace: at.marketplace, marketplace_source: at.marketplace_source, version: at.version,
+      enabled: at.enabled, event: at.event, matcher: at.matcher, program: at.program,
+      managed_source: at.managed_source, rules: at.rules, default_mode: at.default_mode,
+      path: (o.evidence || {}).path, source: o.source, connector: o.connector,
+    });
+  };
+  obs.forEach(take);
+  if (sig) {
+    OBS.forEach((o) => {
+      if (o.kind === 'part' && (o.attributes || {}).client === sig && devs.indexOf(o.source) >= 0) take(o);
+    });
+  }
+  (a.parts || []).forEach((p) => {
+    const hit = list.find((x) => x.type === p.type && x.name === p.name && x.scope === p.scope);
+    if (hit) {
+      if (!hit.flags && p.flags) hit.flags = p.flags;
+      if (!hit.tools && p.tools) hit.tools = p.tools;
+      if (!hit.plugin && p.plugin) hit.plugin = p.plugin;
+    } else {
+      list.push({ type: p.type, name: p.name, scope: p.scope, plugin: p.plugin, tools: p.tools, flags: p.flags });
+    }
+  });
+  return list;
+}
+
+// adPartsGaps names the parts a source says it did not read for this agent.
+function adPartsGaps(a) {
+  const sig = adSignature(a);
+  const out = [];
+  (a.sources || []).forEach((id) => {
+    const src = SOURCES.find((x) => x.id === id);
+    ((src && src.gaps) || []).forEach((g) => {
+      if (g === 'agent-parts') out.push({ source: id, what: 'its parts' });
+      else if (sig && g.indexOf('parts.' + sig) === 0) {
+        const rest = g.slice(6 + sig.length).replace(/^-/, '');
+        out.push({ source: id, what: rest ? 'its ' + rest.replace(/-/g, ' ') : 'its parts' });
+      }
+    });
+  });
+  return out;
+}
+
+// adScope turns a permission into words.
+function adScope(value) {
+  const app = value.indexOf('application:') === 0;
+  const raw = app ? value.slice(12) : value;
+  const name = raw.indexOf('/') >= 0 && /^[0-9a-f-]{20,}\//i.test(raw) ? raw.slice(raw.indexOf('/') + 1) : raw;
+  const lower = name.toLowerCase();
+  let access = 'unknown';
+  if (/write|send|manage|create|delete|modify|full|admin/.test(lower)) access = 'write';
+  else if (/read|history|openid|email|profile/.test(lower)) access = 'read';
+  const topic = AD_REACH.find((r) => r[0].test(lower));
+  return { value: value, name: raw, app: app, access: access, topic: topic || null };
+}
+
+function adScopeWhat(sc) {
+  const verb = sc.access === 'write' ? 'Change' : sc.access === 'read' ? 'Read' : 'Use';
+  if (!sc.topic) return sc.access === 'unknown' ? 'Not described by this report' : verb + ' what it covers';
+  if (sc.app) return verb + ' ' + sc.topic[2] + ', with no one signed in';
+  return verb + ' the ' + sc.topic[1] + ' of each person who uses it';
+}
+
+function adScopeAccess(sc) {
+  if (sc.access === 'unknown') return { text: 'Not classified', badge: 'badge-neutral' };
+  const base = sc.access === 'write' ? 'Write' : 'Read';
+  if (sc.app && sc.topic) return { text: base + ', ' + sc.topic[2], badge: sc.access === 'write' ? 'badge-warning' : 'badge-medium' };
+  return { text: base, badge: sc.access === 'write' ? 'badge-warning' : 'badge-neutral' };
+}
+
+function adModel(x) {
+  const a = x.a;
+  const obs = x.obs;
+  const m = { a: a, obs: obs, x: x };
+  m.devices = adDevices(a, obs);
+  m.sig = adSignature(a);
+  m.parts = adPartsOf(a, obs);
+  m.partsGaps = adPartsGaps(a);
+  m.touches = a.touches || [];
+  m.tools = m.touches.filter((t) => t.kind === 'tool').map((t) => t.value);
+  m.mcps = m.touches.filter((t) => t.kind === 'mcp_server').map((t) => t.value);
+  m.scopes = m.touches.filter((t) => t.kind === 'oauth_scope').map((t) => adScope(t.value));
+  // The grant rows: every permission of every grant observation.
+  m.grantRows = [];
+  const seen = new Set();
+  obs.filter((o) => o.kind === 'grant').forEach((o) => {
+    const at = o.attributes || {};
+    (at.scopes || (o.evidence || {}).scopes || []).forEach((v) => {
+      const k = o.connector + '|' + v;
+      if (seen.has(k)) return;
+      seen.add(k);
+      m.grantRows.push({ sc: adScope(v), connector: o.connector, admin: !!at.admin_consent, person: at.person, granted: at.granted_at });
+    });
+  });
+  m.admin = m.grantRows.some((g) => g.admin);
+  m.appPerms = m.scopes.filter((s) => s.app);
+  m.repo = adRepo((obs.find((o) => o.source && o.source.indexOf('repo:') === 0) || {}).source);
+  m.sdk = adFirstEvidence(obs, 'sdk');
+  m.language = adFirstEvidence(obs, 'language');
+  m.path = adFirstEvidence(obs, 'path');
+  m.line = adFirstEvidence(obs, 'start_line');
+  return m;
+}
+
+// ------------------------------------------------------------ small parts
+
+function adBadge(text, kind, extra) {
+  return h('span', { class: ['badge', kind || 'badge-neutral', extra] }, text);
+}
+
+function adTable(cols, rows) {
+  return h('table', { class: 'tbl ad-tbl' },
+    h('thead', null, h('tr', null, cols.map((c) => h('th', { scope: 'col', class: c.cls }, c.label)))),
+    h('tbody', null, rows.map((r) => h('tr', null, r.map((cell, i) => h('td', { class: cols[i].tdcls }, cell))))));
+}
+
+function adNote(text) {
+  return h('div', { class: 'card-b ad-note' }, text);
+}
+
+function adPara(children) {
+  return h('p', { class: 'ad-p' }, children);
+}
+
+function adSection(title, hint, body, level) {
+  return card(title, { level: level || 'h2', aside: hint ? h('span', { class: 'hint' }, hint) : null, body: body });
+}
+
+// ------------------------------------------------------------ the head
+
+function adDescription(m) {
+  const a = m.a;
+  const names = list((a.sources || []).map(sourceName));
+  const bits = [];
+  if (a.agent_type === 'code_agent') {
+    const lead = [adSdkWord(m.sdk), m.language ? 'in ' + (AD_LANG[m.language] || m.language) : ''].filter(Boolean).join(', ');
+    const kids = [lead || 'Found'];
+    if (m.repo) kids.push(', in ', h('span', { class: 'mono' }, m.repo));
+    else if (!lead) kids.push(' by ' + names);
+    kids.push('.');
+    return h('p', { class: 'ad-desc' }, kids);
+  }
+  if (a.agent_type === 'personal_agent') {
+    bits.push('Known from its grants in ' + names + '.');
+    if (m.admin) bits.push('An admin consented to it for everyone.');
+    if (m.appPerms.length) bits.push('It holds an app permission (' + list(m.appPerms.map((s) => s.name)) + ').');
+    return h('p', { class: 'ad-desc' }, bits.join(' '));
+  }
+  if (a.agent_type === 'coding_agent') {
+    const sig = [];
+    const proc = adFirstEvidence(m.obs, 'process');
+    const pv = (m.obs.find((o) => (o.evidence || {}).process) || { evidence: {} }).evidence.version;
+    if (proc) sig.push('the ' + proc + ' command' + (pv ? ' ' + pv : ''));
+    m.obs.forEach((o) => {
+      const e = o.evidence || {};
+      if (e.kind === 'ide_extension') sig.push('the ' + (AD_IDE[e.ide] || e.ide) + ' extension');
+      if (e.kind === 'installed_app') sig.push('the ' + e.app + ' app');
+      if (e.kind === 'python_package') sig.push('the ' + e.package + ' package');
+    });
+    if (!sig.length && m.obs.some((o) => (o.evidence || {}).kind === 'file')) sig.push('its settings files');
+    const where = m.devices.length ? ', on ' + list(m.devices) : '';
+    return h('p', { class: 'ad-desc' }, (sig.length ? capital(list(sig)) : 'Found by ' + names) + where + '.');
+  }
+  if (a.agent_type === 'workload') {
+    const where = adFrags([adFirstEvidence(m.obs, 'environment') ? adMono(adFirstEvidence(m.obs, 'environment')) : '',
+      adFirstEvidence(m.obs, 'cluster') ? 'cluster ' + adFirstEvidence(m.obs, 'cluster') : '',
+      adFirstEvidence(m.obs, 'workload') ? adMono(adFirstEvidence(m.obs, 'workload')) : '']);
+    return h('p', { class: 'ad-desc' }, 'A cloud workload found through ' + names, where.length ? [', in '].concat(where) : '', '.');
+  }
+  if (a.agent_type === 'builder_agent') {
+    const env = adFirstEvidence(m.obs, 'environment');
+    return h('p', { class: 'ad-desc' }, 'Built on ' + names, env ? [', in environment ', h('span', { class: 'mono' }, env)] : '', '.');
+  }
+  if (a.agent_type === 'mcp_server') {
+    return h('p', { class: 'ad-desc' }, 'An MCP server found through ' + names + (m.devices.length ? ', on ' + list(m.devices) : '') + '.');
+  }
+  return h('p', { class: 'ad-desc' }, 'Found through ' + names + '.');
+}
+
+function adHead(m) {
+  const a = m.a;
+  const act = actionOf(a);
+  const score = a.score == null
+    ? h('span', { class: 'c3' }, 'No score')
+    : h('span', { class: 'ad-score' },
+      a.score_partial ? h('span', { class: 'ad-atleast' }, 'at least') : null,
+      h('span', { class: 'ad-score-n' }, String(a.score)),
+      a.band ? adBadge(BAND[a.band] || a.band, BAND_BADGE[a.band] || 'badge-neutral', 'badge-md') : null);
+  return h('div', { class: 'ad-top' },
+    h('nav', { 'aria-label': 'Breadcrumb', class: 'ad-crumb' },
+      h('a', { href: '#agents' }, 'Agents'), ' ', h('span', { 'aria-hidden': 'true' }, '/'), ' ',
+      h('span', { 'aria-current': 'page' }, a.name)),
+    h('section', { class: 'ad-head', 'aria-label': 'Agent' },
+      h('div', { class: 'ad-id' },
+        h('div', { class: 'ad-title' },
+          h('h1', { class: a.agent_type === 'code_agent' ? 'ad-h1 mono' : 'ad-h1' }, a.name),
+          adBadge(kindWord(a.agent_type), 'badge-neutral')),
+        adDescription(m)),
+      h('div', { class: 'ad-facts' },
+        h('div', { class: 'ad-fact' }, h('span', { class: 'fill-k' }, 'Score'), score),
+        h('div', { class: 'ad-vr', 'aria-hidden': 'true' }),
+        h('div', { class: 'ad-fact' }, h('span', { class: 'fill-k' }, 'Next step'),
+          h('span', { class: 'ad-next' }, act ? act.label : NOT_CHECKED)))));
+}
+
+// ------------------------------------------------------------ summary cards
+
+function adOwnerCard(m) {
+  const a = m.a;
+  const o = a.owner;
+  if (o && (o.person || o.account)) {
+    const word = AD_VIA[o.via] || (o.via ? o.via.replace(/_/g, ' ') : 'a source');
+    return [ownerWord(a), o.strength === 'weak' ? 'Suggested by ' + word : 'From ' + word + ', not confirmed'];
+  }
+  if (a.unowned) return ['No owner', m.admin ? 'A consent for everyone names no person' : 'No source names a person as its owner'];
+  return [NOT_CHECKED, 'No source connected to it reads an owner'];
+}
+
+function adTouchesCard(m) {
+  const a = m.a;
+  const parts = [];
+  const hints = [];
+  if (m.tools.length) { parts.push(plural(m.tools.length, 'tool', 'tools')); hints.push(m.tools); }
+  if (m.mcps.length) { parts.push(plural(m.mcps.length, 'MCP server', 'MCP servers')); hints.push(m.mcps); }
+  if (m.scopes.length) {
+    const nouns = [];
+    m.scopes.forEach((s) => {
+      const n = s.topic ? s.topic[3] : '';
+      if (n && nouns.indexOf(n) < 0) nouns.push(n);
+    });
+    parts.push(nouns.length ? list(nouns) : plural(m.scopes.length, 'permission', 'permissions'));
+    const reads = m.scopes.filter((s) => s.access === 'read').length;
+    hints.push([plural(m.scopes.length, 'permission', 'permissions') + (reads === m.scopes.length ? ', all read-only' : '')]);
+  }
+  if (parts.length) {
+    const flat = [].concat.apply([], hints);
+    const hint = m.scopes.length && !m.tools.length && !m.mcps.length ? flat[0] : flat.slice(0, 3).join(', ') + (flat.length > 3 ? ' and ' + (flat.length - 3) + ' more' : '');
+    return [parts.join(', '), hint];
+  }
+  if (notChecked(a, 'touches')) return [NOT_CHECKED, 'No source reads what it touches'];
+  return ['None found', 'No tool, MCP server or permission'];
+}
+
+function adRiskCard(m) {
+  const a = m.a;
+  const r = a.risks || [];
+  if (r.length) {
+    const order = ['critical', 'high', 'medium', 'low'];
+    const top = order.find((s) => r.some((x) => x.severity === s)) || r[0].severity;
+    const total = r.length;
+    return [total + ' ' + top + ' ' + (total === 1 ? 'finding' : 'findings'), 'From the Analyzer', top === 'high' || top === 'critical' ? 'ad-warn' : ''];
+  }
+  if (notChecked(a, 'risks')) return [NOT_CHECKED, 'No source in this release reads them'];
+  return ['None found', 'From the Analyzer'];
+}
+
+function adStageCard(m) {
+  const a = m.a;
+  if (!a.stage || notChecked(a, 'stage')) {
+    return [NOT_CHECKED, a.agent_type === 'coding_agent' ? 'No source read its controls' : 'Read only for coding agents on a machine'];
+  }
+  const managed = m.parts.filter((p) => p.scope === 'managed');
+  let hint = '';
+  if (a.stage === 'constrained') {
+    if (managed.length) {
+      const kinds = [];
+      managed.forEach((p) => {
+        const w = p.type === 'hook' ? 'a managed hook' : p.type === 'settings' ? 'managed settings' : 'a managed ' + p.type;
+        if (kinds.indexOf(w) < 0) kinds.push(w);
+      });
+      hint = capital(list(kinds));
+    } else if (a.control) hint = 'Enforced by ' + a.control.mechanism;
+  } else if (a.stage === 'unconstrained') {
+    hint = 'No managed hook or setting found';
+  }
+  return [stageWord(a), hint];
+}
+
+function adSummary(m) {
+  const a = m.a;
+  const names = (a.sources || []).map(sourceName);
+  const owner = adOwnerCard(m);
+  const touches = adTouchesCard(m);
+  const risks = adRiskCard(m);
+  const stage = adStageCard(m);
+  const box = (k, v, hint, cls) => h('div', { class: 'card ad-stat' },
+    h('span', { class: 'fill-k' }, k),
+    h('span', { class: ['fill-v', cls, v === NOT_CHECKED ? 'c3' : ''] }, v),
+    h('span', { class: 'hint' }, hint));
+  return h('section', { 'aria-label': 'Summary', class: 'ad-summary' },
+    box('Found', plural(names.length, 'source', 'sources'), list(names)),
+    box('Owner', owner[0], owner[1]),
+    box('Touches', touches[0], touches[1]),
+    box('Risks', risks[0], risks[1], risks[2]),
+    box('Stage', stage[0], stage[1]));
+}
+
+// ------------------------------------------------------------ the score
+
+function adFlagWords(m) {
+  const out = [];
+  m.parts.filter((p) => p.type === 'settings' && p.flags && p.flags.length).forEach((p) => {
+    const w = (p.flags || []).filter((f) => f !== 'auto_approve' || true).map((f) => AD_FLAG_SENTENCE[f] || f.replace(/_/g, ' '));
+    out.push({ scope: p.scope, name: p.name, words: w });
+  });
+  return out;
+}
+
+function adControlWords(m) {
+  const a = m.a;
+  const managed = m.parts.filter((p) => p.scope === 'managed');
+  const src = managed.map((p) => p.managed_source).filter(Boolean)[0];
+  if (managed.length) {
+    const kinds = [];
+    managed.forEach((p) => {
+      const w = p.type === 'hook' ? 'a managed hook' : p.type === 'settings' ? 'managed settings' : 'a managed ' + p.type;
+      if (kinds.indexOf(w) < 0) kinds.push(w);
+    });
+    return capital(list(kinds)) + (src ? ', set by ' + (src === 'mdm' ? 'MDM' : src) + ',' : '') + ' enforce a policy';
+  }
+  if (a.control) return 'A control enforces a policy: ' + a.control.mechanism;
+  return 'Nothing constrains it';
+}
+
+function adFactorText(m, f) {
+  const a = m.a;
+  const pts = factorPoints(a, f);
+  const kind = kindWord(a.agent_type).toLowerCase();
+  switch (f) {
+    case 'no_owner': {
+      const o = a.owner;
+      if (o && (o.person || o.account)) {
+        const word = AD_VIA[o.via] || (o.via ? o.via.replace(/_/g, ' ') : 'a source');
+        return o.strength === 'weak'
+          ? ownerWord(a) + ', suggested by ' + word + ': a weak source'
+          : ownerWord(a) + ' from ' + word + ': a strong source, not confirmed';
+      }
+      if (notChecked(a, 'owner')) return 'Not checked: no source connected to it reads an owner, so it counts as no owner';
+      if (m.admin) return 'No owner: an admin consented for everyone, so no person holds the grant';
+      return pts > 0 ? 'No owner: no source names a person as its owner' : 'Not counted';
+    }
+    case 'no_contract':
+      if (pts === 0 && !a.control) return 'Not counted';
+      return adControlWords(m);
+    case 'privileged_access': {
+      if (notChecked(a, f)) return 'Not checked. No source in this release reads what a ' + kind + ' can do.';
+      if (pts > 0) {
+        const fl = adFlagWords(m);
+        if (fl.length) {
+          const named = fl.map((x) => (x.scope ? x.scope + ' ' : '') + (x.name || 'settings').replace(/^(user|managed|project) /, ''));
+          const words = [].concat.apply([], fl.map((x) => x.words)).filter((w, k, arr) => arr.indexOf(w) === k);
+          return /s$/.test(named[0]) ? 'Its ' + list(named) + ' ' + list(words) : 'In its ' + list(named) + ': ' + list(words.map((w) => w.replace(/^turn (.*) off$/, '$1 off').replace(/^allow /, 'allows ')));
+        }
+        return 'It holds a privileged permission or tool';
+      }
+      if (m.scopes.length && m.scopes.every((s) => s.access === 'read')) return 'None found: every permission only reads';
+      if (m.tools.length) return m.tools.length === 1 ? 'None found: its one tool, ' + m.tools[0] + ', is not privileged' : 'None found: its ' + m.tools.length + ' tools, ' + list(m.tools) + ', are not privileged';
+      return 'None found';
+    }
+    case 'sensitive_reach': {
+      if (notChecked(a, f)) return 'Not checked. No source in this release reads what a ' + kind + ' can reach.';
+      if (pts > 0) {
+        if (m.mcps.length) return plural(m.mcps.length, 'MCP server', 'MCP servers') + ': ' + list(m.mcps);
+        const nouns = [];
+        m.scopes.forEach((s) => { if (s.topic && nouns.indexOf(s.topic[3]) < 0) nouns.push(s.topic[3]); });
+        const every = m.appPerms.filter((s) => s.topic).map((s) => s.topic[2]);
+        return (nouns.length ? list(nouns) : 'Sensitive data') + (every.length ? ', and ' + list(every) + ' through the app permission' : '');
+      }
+      if (!m.mcps.length) return 'None found: it uses no MCP server and no sensitive permission';
+      return 'None found';
+    }
+    case 'time_ungoverned': {
+      if (pts === 5 || pts === 0) return pts === 5 ? 'First seen in this run' : 'No time counted';
+      const g = m.grantRows.map((r) => r.granted).filter(Boolean).sort()[0];
+      const days = g ? daysBetween(g, REPORT.reported_at) : null;
+      return days ? 'Granted ' + day(g) + ', ' + plural(days, 'day', 'days') + ' before this run' : 'Seen before this run';
+    }
+    case 'active_risk': {
+      if (notChecked(a, f)) return 'Not checked. No source in this release reads risks for a ' + kind + '.';
+      const r = a.risks || [];
+      if (r.length) return list(r.map((x) => plural(x.sources || 1, x.severity + ' ' + x.signal, x.severity + ' ' + x.signal + 's'))) + ' from the Analyzer';
+      return 'None found';
+    }
+    case 'detection_confidence': {
+      if (a.confidence == null) return 'Not counted';
+      const n = (a.sources || []).length;
+      return a.confidence + '%, ' + (n > 1 ? 'joined from ' + n + ' sources' : 'from ' + adSrc(a.sources));
+    }
+    default:
+      return '';
+  }
+}
+
+function adScoreCard(m) {
+  const a = m.a;
+  if (a.score == null) {
+    return adSection('How the score is built', 'Discover\u2019s own score', adNote('No score was computed for this agent.'));
+  }
+  const rows = FACTOR_ORDER.map((f) => {
+    const off = DANGER.indexOf(f) >= 0 && notChecked(a, f);
+    const pts = off ? 0 : factorPoints(a, f);
+    const text = adFactorText(m, f);
+    return [f, text, pts, off];
+  });
+  const body = rows.map((r) => h('tr', null,
+    h('td', null, FACTOR[r[0]]),
+    h('td', { class: ['c2', /^Not checked/.test(r[1]) ? 'c3' : ''] }, r[1]),
+    h('td', { class: 'pts' }, adPts(r[2]))));
+  const un = unchecked(a).map((f) => FACTOR[f].toLowerCase());
+  const floor = a.score_partial
+    ? 'A floor: ' + (un.length ? list(un) + ' ' + (un.length === 1 ? 'was' : 'were') + ' not checked' : 'some factors were not checked')
+    : '';
+  body.push(h('tr', { class: 'ad-total' },
+    h('td', null, 'Score'),
+    h('td', null, a.band ? adBadge(BAND[a.band] || a.band, BAND_BADGE[a.band] || 'badge-neutral') : null,
+      floor ? h('span', { class: 'hint ad-gap' }, floor) : null,
+      h('div', { class: 'hint ad-rule' }, BAND_RULE)),
+    h('td', { class: 'pts' }, scoreText(a))));
+  return adSection('How the score is built', 'Discover\u2019s own score', h('table', { class: 'tbl ad-tbl ad-score-tbl' },
+    h('thead', null, h('tr', null,
+      h('th', { scope: 'col', class: 'ad-w-factor' }, 'Factor'), h('th', { scope: 'col' }, 'What we saw'), h('th', { scope: 'col', class: 'pts ad-w-pts' }, 'Points'))),
+    h('tbody', null, body)));
+}
+
+// ------------------------------------------------------------ kind sections
+
+function adToolsCard(m) {
+  const a = m.a;
+  if (a.agent_type !== 'code_agent' && !m.tools.length) return null;
+  const note = [];
+  note.push(m.mcps.length ? '' : 'No MCP server and no hosted tool. ');
+  note.push('The report keeps tool and server names, never their descriptions.');
+  return adSection('Tools in the code', m.path ? h('span', { class: 'mono' }, m.path) : '', [
+    m.tools.length ? adTable([{ label: 'Tool' }], m.tools.map((t) => [h('span', { class: 'tok' }, t)])) : adNote('No tool found in the code.'),
+    h('div', { class: 'card-b ad-note ad-note-top' }, note.join('')),
+  ]);
+}
+
+function adFindingsCard(m) {
+  const a = m.a;
+  const r = a.risks || [];
+  if (!r.length && a.agent_type !== 'code_agent') return null;
+  let body;
+  if (!r.length) {
+    body = adNote(notChecked(a, 'risks') ? 'Not checked. No source in this release reads risks for this agent.' : 'None found.');
+  } else {
+    const count = r.length;
+    const srcs = r.reduce((t, x) => t + (x.sources || 0), 0);
+    body = h('div', { class: 'card-b ad-stack' },
+      r.map((x) => h('div', { class: 'ad-line' },
+        adBadge('1 ' + capital(x.severity), x.severity === 'high' || x.severity === 'critical' ? 'badge-warning' : 'badge-medium'),
+        h('span', { class: 'ad-strong' }, plural(x.sources ? 1 : 1, x.signal, x.signal + 's') + ', from ' + plural(x.sources || 1, 'source', 'sources')))),
+      adPara(['The report keeps how many findings the Analyzer raised and how severe they are, never what they say.',
+        m.repo ? [' Run the Analyzer on ', h('span', { class: 'mono' }, m.repo), ' to read ' + (count === 1 && srcs <= 1 ? 'this one' : 'them') + '.'] : '']));
+  }
+  return adSection('Analyzer findings', 'Counts only', body);
+}
+
+function adReachCard(m) {
+  let rows;
+  if (m.grantRows.length) {
+    rows = m.grantRows.map((g) => {
+      const acc = adScopeAccess(g.sc);
+      const how = g.sc.app ? 'app permission' : g.admin ? 'consented for everyone' : g.person ? 'granted by ' + g.person : 'granted by a person';
+      return [
+        h('div', null, h('div', { class: 'mono' }, g.sc.name), h('div', { class: 'hint' }, sourceName(g.connector) + ', ' + how)),
+        adScopeWhat(g.sc),
+        adBadge(acc.text, acc.badge),
+      ];
+    });
+  } else if (m.scopes.length) {
+    rows = m.scopes.map((sc) => {
+      const acc = adScopeAccess(sc);
+      return [h('div', { class: 'mono' }, sc.name), adScopeWhat(sc), adBadge(acc.text, acc.badge)];
+    });
+  } else {
+    return null;
+  }
+  const reads = rows.length && (m.grantRows.length ? m.grantRows.map((g) => g.sc) : m.scopes).every((s) => s.access === 'read');
+  const apps = m.agentApp || '';
+  return adSection('What it can reach',
+    plural(rows.length, 'permission', 'permissions') + (apps ? ' for the ' + apps + ' app' : '') + (reads ? ', all read-only' : ''),
+    adTable([{ label: 'Permission' }, { label: 'What it allows' }, { label: 'Access' }], rows));
+}
+
+// The platform record: names only, merged over its observations.
+const AD_PLATFORM_KEYS = [
+  ['tools', 'Tools'], ['connectors', 'Connectors'], ['knowledge', 'Knowledge'], ['skills', 'Skills'],
+  ['channels', 'Channels'], ['endpoints', 'Endpoints'], ['auth', 'Sign-in'], ['publishers', 'Published by'],
+  ['versions', 'Versions'], ['status', 'Status'], ['identity_state', 'Identity'], ['built_with', 'Built with'],
+];
+
+function adPlatformCard(m) {
+  const rows = [];
+  AD_PLATFORM_KEYS.forEach((k) => {
+    const set = [];
+    m.obs.forEach((o) => {
+      const v = (o.evidence || {})[k[0]];
+      if (v == null || v === '') return;
+      (Array.isArray(v) ? v : [v]).forEach((x) => { if (set.indexOf(String(x)) < 0) set.push(String(x)); });
+    });
+    if (set.length) rows.push([k[1], h('span', { class: 'fills' }, set.map((v) => h('span', { class: 'badge badge-neutral tok' }, v)))]);
+  });
+  if (!rows.length) return null;
+  return adSection('What the platform lists', 'Names only', adTable([{ label: 'Kind' }, { label: 'Values' }], rows));
+}
+
+// ------------------------------------------------------------ what it runs with
+
+function adNormalize(n) {
+  return String(n || '').toLowerCase().replace(/mcp|server/g, '').replace(/[^a-z0-9]/g, '');
+}
+
+function adMcpRecord(name, self) {
+  const n = adNormalize(name);
+  if (!n) return null;
+  return AGENTS.find((x) => x.a.id !== self.id && x.a.agent_type === 'mcp_server' && adNormalize(x.a.name) === n) || null;
+}
+
+function adSetBy(p) {
+  const src = p.managed_source ? (p.managed_source === 'mdm' ? 'MDM' : p.managed_source) : '';
+  if (p.scope === 'managed') return 'Managed settings' + (src ? ', from ' + src : '');
+  if (p.scope === 'user') return 'User settings';
+  if (p.scope === 'project') return 'Project settings';
+  if (p.scope === 'plugin') return p.plugin ? ['Plugin ', h('span', { class: 'tok' }, p.plugin)] : 'Plugin';
+  return p.scope ? capital(p.scope) : NOT_CHECKED;
+}
+
+function adFrom(p) {
+  if (p.scope === 'plugin' && p.plugin) return ['Plugin ', h('span', { class: 'tok' }, p.plugin)];
+  return p.scope ? capital(p.scope) : NOT_CHECKED;
+}
+
+function adToolList(tools, none) {
+  if (!tools || !tools.length) return h('span', { class: 'c3' }, none);
+  return h('span', { class: 'fills' }, tools.map((t) => h('span', { class: 'tok' }, t)));
+}
+
+function adPartsBody(m) {
+  const P = (t) => m.parts.filter((p) => p.type === t);
+  const cards = [];
+  const plugins = P('plugin');
+  if (plugins.length) {
+    const on = plugins.filter((p) => p.enabled !== false).length;
+    cards.push(adSection('Plugins', plugins.length + (on === plugins.length ? ', turned on' : ', ' + on + ' turned on'),
+      adTable([{ label: 'Plugin' }, { label: 'Marketplace' }, { label: 'Version' }, { label: 'Brings' }], plugins.map((p) => {
+        const brings = [];
+        ['skill', 'subagent', 'hook'].forEach((t) => {
+          const n = m.parts.filter((x) => x.type === t && x.plugin === p.name).length;
+          if (n) brings.push(plural(n, t, t + 's'));
+        });
+        return [
+          h('span', { class: 'tok' }, p.name || NOT_CHECKED),
+          p.marketplace ? h('div', null, h('div', null, p.marketplace), p.marketplace_source ? h('div', { class: 'hint' }, p.marketplace_source) : null) : h('span', { class: 'c3' }, NOT_CHECKED),
+          h('span', { class: 'c2' }, p.version || NOT_CHECKED),
+          h('span', { class: brings.length ? 'c2' : 'c3' }, brings.length ? list(brings) : 'Nothing'),
+        ];
+      })), 'h3'));
+  }
+  const servers = m.mcps.slice();
+  P('mcp_server').forEach((p) => { if (servers.indexOf(p.name) < 0) servers.push(p.name); });
+  if (servers.length) {
+    cards.push(adSection('MCP servers', 'Names only, never their env or headers',
+      adTable([{ label: 'Server' }, { label: 'In this report' }], servers.map((s) => {
+        const rec = adMcpRecord(s, m.a);
+        const touch = m.mcps.indexOf(s) >= 0;
+        return [
+          h('span', { class: 'tok' }, s),
+          h('div', null, h('div', { class: rec ? 'c2' : 'c3' }, touch ? 'As a touch of this agent' : 'As a part of this agent'),
+            rec ? h('div', { class: 'hint' }, 'Also a record of its own: ', h('a', { href: '#agent/' + encodeURIComponent(rec.a.id) }, rec.a.name)) : null),
+        ];
+      })), 'h3'));
+  }
+  const skills = P('skill');
+  if (skills.length) {
+    cards.push(adSection('Skills', skills.length + '. Tool names are cut at their first \u201c(\u201d',
+      adTable([{ label: 'Skill' }, { label: 'From' }, { label: 'Runs without asking' }], skills.map((p) => [
+        h('span', { class: 'tok' }, p.name), h('span', { class: 'c2' }, adFrom(p)), adToolList(p.tools, 'Nothing, it asks as usual')])), 'h3'));
+  }
+  const subs = P('subagent');
+  if (subs.length) {
+    cards.push(adSection('Subagents', String(subs.length),
+      adTable([{ label: 'Subagent' }, { label: 'From' }, { label: 'Tools' }], subs.map((p) => [
+        h('span', { class: 'tok' }, p.name), h('span', { class: 'c2' }, adFrom(p)), adToolList(p.tools, 'Not listed')])), 'h3'));
+  }
+  const hooks = P('hook');
+  if (hooks.length) {
+    const ctl = hooks.filter((p) => p.scope === 'managed').length;
+    const who = m.a.owner && m.a.owner.person ? m.a.owner.person.split('@')[0] : 'The user';
+    cards.push(adSection('Hooks', hooks.length + (ctl ? ', and ' + (ctl === 1 ? 'it counts' : ctl + ' count') + ' as a control' : ''),
+      adTable([{ label: 'Event' }, { label: 'Matcher' }, { label: 'Set by' }, { label: 'Program' }, { label: 'Control' }], hooks.map((p) => [
+        h('span', { class: 'tok ad-nowrap' }, p.event || p.name || NOT_CHECKED),
+        p.matcher ? h('span', { class: 'tok' }, p.matcher) : h('span', { class: 'c3' }, 'Any'),
+        h('span', { class: 'c2' }, adSetBy(p)),
+        p.program ? h('span', { class: 'tok' }, displayName(p.program)) : h('span', { class: 'c3' }, NOT_CHECKED),
+        p.scope === 'managed'
+          ? h('div', null, adBadge('Yes', 'badge-success'), h('div', { class: 'hint' }, who + ' cannot change it'))
+          : h('div', null, adBadge('No', 'badge-neutral'), h('div', { class: 'hint' }, 'The user can change it')),
+      ])), 'h3'));
+  }
+  const sets = P('settings');
+  if (sets.length) {
+    cards.push(adSection('Permission settings', 'Managed settings win where they conflict; rule contents are not read',
+      adTable([{ label: 'Settings source' }, { label: 'Rules' }, { label: 'Default mode and flags' }], sets.map((p) => {
+        const src = p.managed_source ? 'From ' + (p.managed_source === 'mdm' ? 'MDM' : p.managed_source) : '';
+        const r = p.rules;
+        return [
+          h('div', null, h('div', null, p.scope ? capital(p.scope) : NOT_CHECKED),
+            p.path ? h('div', { class: 'hint mono' }, p.path) : src ? h('div', { class: 'hint' }, src) : null),
+          r ? h('span', { class: 'c2' }, (r.allow || 0) + ' allow, ' + (r.ask || 0) + ' ask, ' + (r.deny || 0) + ' deny') : h('span', { class: 'c3' }, 'Rules not read'),
+          h('div', null,
+            p.default_mode ? h('div', { class: 'c2' }, AD_MODE[p.default_mode] || p.default_mode) : h('div', { class: 'c3' }, 'Not set'),
+            (p.flags && p.flags.length)
+              ? h('div', { class: 'fills' }, p.flags.map((f) => adBadge(AD_FLAGS[f] || capital(f.replace(/_/g, ' ')), 'badge-medium')))
+              : h('div', { class: 'hint' }, 'No flags')),
+        ];
+      })), 'h3'));
+  }
+  return cards;
+}
+
+function adPartsSection(m) {
+  const a = m.a;
+  const wants = a.agent_type === 'coding_agent' || m.parts.length || a.parts_read === false;
+  if (!wants) return null;
+  const devs = m.devices.length ? ' on ' + list(m.devices) : '';
+  const head = h('div', { class: 'ad-parts-head' },
+    h('h2', { id: 'ad-parts-h', class: 'ad-h2' }, 'What it runs with'),
+    h('p', { class: 'ad-p c2' }, 'Read from its settings, plugins and managed preferences files' + devs + '. Names and declared settings only: Discover never keeps what a skill or subagent says, and reads a hook\u2019s command only to recognize its program.'));
+  const gaps = m.partsGaps;
+  const notRead = a.parts_read === false || gaps.length > 0;
+  const body = adPartsBody(m);
+  const note = [];
+  if (a.parts_read === false || (gaps.length && !m.parts.length)) {
+    const why = gaps.length ? ' ' + list(gaps.map((g) => sourceName(g.source))) + ' did not read ' + list(gaps.map((g) => g.what).filter((w, i, arr) => arr.indexOf(w) === i)) + '.' : '';
+    note.push('Not checked. Discover did not read what ' + a.name + ' runs with' + devs + ', so its plugins, MCP servers, skills, subagents, hooks and permission settings are not listed.' + why);
+  } else if (gaps.length) {
+    note.push('Not everything was read: ' + list(gaps.map((g) => sourceName(g.source))) + ' did not read ' + list(gaps.map((g) => g.what).filter((w, i, arr) => arr.indexOf(w) === i)) + ', so those are not listed.');
+  }
+  const showTables = !(a.parts_read === false || (gaps.length && !m.parts.length)) && body.length;
+  return h('section', { class: 'ad-parts', 'aria-labelledby': 'ad-parts-h' },
+    head,
+    note.length ? h('div', { class: 'alert ad-alert', role: 'note' }, h('p', null, h('span', { class: 't' }, 'Not checked'), h('span', { class: 'd ad-block' }, note[0].replace(/^Not checked\. /, '')))) : null,
+    showTables ? h('div', { class: 'ad-parts-grid' }, body) : null,
+    !notRead && !body.length ? adNote('No plugins, MCP servers, skills, subagents, hooks or permission settings were found.') : null);
+}
+
+// ------------------------------------------------------------ the side column
+
+function adNextCard(m) {
+  const a = m.a;
+  const act = actionOf(a);
+  if (!act) return null;
+  const paras = [];
+  const under = a.score != null && a.score < 70;
+  const scoreWord = 'Its score' + (a.score_partial ? ' so far' : '') + (a.score == null ? '' : under ? ' is under 70' : ' is ' + (a.score_partial ? 'at least ' : '') + a.score);
+  const place = a.agent_type === 'code_agent' ? (adSdkWord(m.sdk) || 'its framework')
+    : a.agent_type === 'personal_agent' ? 'the grant in ' + list((a.sources || []).map(sourceName))
+      : a.agent_type === 'coding_agent' ? 'its hooks and settings'
+        : 'the platform it runs on';
+  if (a.action === 'move_to_constrain') {
+    paras.push(scoreWord + ', and ' + place + (a.agent_type === 'coding_agent' ? ' are' : ' is') + ' a place to control it' + (a.agent_type === 'code_agent' ? ', so it is constrained where it runs rather than moved into a sandbox.' : '.'));
+  } else if (a.action === 'manage_in_trustabl') {
+    paras.push('A control already enforces it: ' + adControlWords(m).replace(/,? enforce a policy$/, '').replace(/^A control enforces a policy: /, 'a ').replace(/^A /, 'a ').replace(/^Managed/, 'managed') + '. Manage it in Trustabl from here.');
+  } else if (a.action === 'propose_isolation') {
+    paras.push(scoreWord + ', and it runs where a sandbox can hold it, so the next step is to run it in one.');
+  } else {
+    paras.push(act.hint + '.');
+  }
+  const owner = a.owner && a.owner.person ? a.owner.person : '';
+  if ((a.risks || []).some((r) => r.severity === 'high' || r.severity === 'critical')) {
+    paras.push('Meanwhile, ' + (owner ? 'ask ' + owner + ' to fix the high finding.' : 'someone should fix the high finding.'));
+  }
+  if (m.appPerms.length) {
+    paras.push('Ask whoever consented whether it needs ' + list(m.appPerms.map((s) => s.name)) + ' with no one signed in. If it does not, an admin can remove the app permission.');
+  }
+  const fl = adFlagWords(m);
+  const priv = factorPoints(a, 'privileged_access');
+  if (fl.length && priv > 0) {
+    const words = list([].concat.apply([], fl.map((x) => x.words)).filter((w, i, arr) => arr.indexOf(w) === i));
+    paras.push('The score includes privileged access because its settings ' + words + '. Put approvals back and remove those allowances, and privileged access is none found and the score drops to ' + (a.score_partial ? 'at least ' : '') + Math.max(a.score - priv, 0) + '.');
+  }
+  return h('section', { class: 'card ad-next-card' },
+    h('div', { class: 'card-h' }, h('h2', { class: 'title' }, 'Next step: ' + act.label)),
+    h('div', { class: 'card-b ad-stack' }, paras.map((t) => adPara(t))));
+}
+
+function adLevelRows(m) {
+  const a = m.a;
+  const level = (a.isolation && a.isolation.level) || 0;
+  const rows = [];
+  const onDevice = m.devices.length ? ' on ' + list(m.devices) : '';
+  const proc = adFirstEvidence(m.obs, 'process');
+  // L1
+  rows.push({ on: level >= 1, label: 'L1 Found', hint: m.path && a.agent_type === 'code_agent'
+    ? ['In ', h('span', { class: 'mono' }, m.path), m.line ? ', line ' + m.line : '']
+    : 'Found through ' + adSrc(a.sources) });
+  // L2
+  let h2;
+  if (level >= 2) {
+    if (a.agent_type === 'coding_agent') h2 = 'The ' + (proc || adSignature(a) || 'agent') + ' command' + onDevice + ' and its settings';
+    else if (a.agent_type === 'code_agent') h2 = 'A runtime is linked to this code';
+    else h2 = 'Its platform record names where it runs';
+  } else {
+    h2 = a.agent_type === 'code_agent' ? 'No runtime is linked to this code. Source and framework are enough for L3.' : 'No runtime is known.';
+  }
+  rows.push({ on: level >= 2, label: 'L2 Runtime known', hint: h2 });
+  // L3
+  rows.push({ on: level >= 3, label: 'L3 Source and framework',
+    hint: level >= 3 ? [(a.isolation && a.isolation.source) || m.repo || '', m.sdk ? ', ' + adSdkWord(m.sdk) : ''].join('') : 'Needs its source code and framework, which no source gave.' });
+  rows.push({ on: false, label: 'L4 and L5', hint: 'A policy draft from the code, and a linked build. They come in a later release.' });
+  return rows;
+}
+
+function adIsolationCard(m) {
+  const a = m.a;
+  const level = (a.isolation && a.isolation.level) || 0;
+  const segs = h('span', { class: 'ad-segs', 'aria-hidden': 'true' });
+  for (let i = 1; i <= 5; i++) segs.appendChild(h('span', { class: ['seg', i <= level ? 'ad-seg-on' : 'ad-seg-off'] }));
+  const aside = h('span', { class: 'ad-level' }, h('span', { class: 'ad-strong' }, level ? 'L' + level : NOT_CHECKED), level ? segs : null);
+  const rows = adLevelRows(m);
+  const say = a.agent_type === 'personal_agent'
+    ? 'Found, but it runs in the vendor\u2019s cloud, so there is nothing to move into a sandbox. Control it through the grant and sign-in instead.'
+    : a.agent_type === 'coding_agent'
+      ? 'A coding agent works on a person\u2019s machine, so it is controlled in place, through hooks and settings, not moved into a sandbox.'
+      : '';
+  return h('section', { class: 'card' },
+    h('div', { class: 'card-h' }, h('h2', { class: 'title' }, 'Isolation readiness'), aside),
+    h('ul', { class: 'ad-list' }, rows.map((r) => h('li', { class: 'row-item' },
+      h('div', null, h('div', { class: ['ad-strong2', r.on ? '' : 'c3'] }, r.label), h('div', { class: 'hint' }, r.hint))))),
+    say ? h('div', { class: 'card-b ad-note ad-note-top' }, say) : null);
+}
+
+// adEvidence says what one observation holds: a record id, path or endpoint.
+function adEvidence(o) {
+  const e = o.evidence || {};
+  const items = [];
+  switch (e.kind) {
+    case 'repo_file':
+      items.push(e.path ? adMono(e.path + (e.start_line ? ' line ' + e.start_line : '')) : '', adSdkWord(e.sdk));
+      break;
+    case 'file':
+      return adFrags([o.kind === 'control' ? 'Control file' : 'File', adMono(e.path || '')], ' ');
+    case 'process':
+      items.push('Process ' + [e.process, e.version].filter(Boolean).join(' '), e.path ? adMono(e.path) : '');
+      break;
+    case 'installed_app':
+      items.push('App ' + [e.app, e.version].filter(Boolean).join(' '), e.path ? adMono(e.path) : '');
+      break;
+    case 'ide_extension':
+      items.push((AD_IDE[e.ide] || e.ide || 'IDE') + ' extension', adMono([e.extension, e.version].filter(Boolean).join(' ')));
+      break;
+    case 'python_package':
+      items.push('Python package', adMono([e.package, e.version].filter(Boolean).join(' ')));
+      break;
+    case 'platform_record':
+      items.push(e.platform ? 'Record in ' + e.platform : 'Platform record', e.agent_id ? adMono(e.agent_id) : '', e.environment ? 'environment ' + e.environment : '');
+      break;
+    case 'oauth_grant':
+      items.push('Grant with ' + plural((e.scopes || []).length, 'permission', 'permissions'), e.client_id ? adMono(e.client_id) : '', e.granted_at ? 'on ' + day(e.granted_at) : '');
+      break;
+    case 'agent_card':
+      items.push('Agent card at', adMono(e.host + (e.port ? ':' + e.port : '')), e.signature ? 'signature ' + e.signature : '');
+      break;
+    case 'workload':
+      items.push('Workload', adMono(e.workload || ''), e.cluster ? 'in cluster ' + e.cluster : '');
+      break;
+    case 'log_event':
+      items.push('Sign-in log event', adMono(e.event || ''));
+      break;
+    case 'api_record':
+      items.push('API record', adMono([e.endpoint, e.record_id].filter(Boolean).join(' ')));
+      break;
+    default:
+      items.push(e.kind ? capital(String(e.kind).replace(/_/g, ' ')) : 'Record');
+  }
+  return adFrags(items, ', ');
+}
+
+function adFoundCard(m) {
+  const a = m.a;
+  const groups = [];
+  m.obs.concat(m.parts.length ? [] : []).forEach((o) => {
+    let g = groups.find((x) => x.id === o.connector);
+    if (!g) { g = { id: o.connector, at: '', lines: [], keys: new Set(), parts: [] }; groups.push(g); }
+    if (o.observed_at && o.observed_at > g.at) g.at = o.observed_at;
+    if (o.kind === 'part') {
+      const p = (o.evidence || {}).path;
+      if (p && g.parts.indexOf(p) < 0) g.parts.push(p);
+      g.nparts = (g.nparts || 0) + 1;
+      return;
+    }
+    if (o.kind === 'principal') return;
+    const key = JSON.stringify(o.evidence || {});
+    if (g.keys.has(key)) return;
+    g.keys.add(key);
+    g.lines.push(adEvidence(o));
+  });
+  const rows = groups.map((g) => {
+    const lines = g.lines.map((l) => h('div', { class: 'hint' }, l));
+    if (g.nparts) lines.push(h('div', { class: 'hint' }, [plural(g.nparts, 'part', 'parts') + ' read from ', adFrags(g.parts.map(adMono), ', ')]));
+    return h('li', { class: 'row-item ad-col' },
+      h('span', { class: 'ad-srcline' },
+        h('span', { class: 'ad-strong2' }, sourceName(g.id)),
+        adSourceTested(g.id) ? adBadge(TESTED.untested, 'badge-neutral') : null,
+        g.at ? h('span', { class: 'hint' }, when(g.at)) : null),
+      lines);
+  });
+  const shared = adSharedKeys(m);
+  if (m.obs.length > 1 && shared.length) {
+    rows.push(h('li', { class: 'row-item ad-col' },
+      h('span', { class: 'ad-strong2' }, 'Why these are one agent'),
+      h('span', { class: 'hint' }, 'They share ' + (shared.length === 1 ? 'a key' : 'keys') + ': ', adFrags(shared.map((k) => k.label), '; ')),
+      h('span', { class: 'hint' }, 'Records never join on a name alone.')));
+  }
+  return h('section', { class: 'card' },
+    h('div', { class: 'card-h' }, h('h2', { class: 'title' }, 'Where it was found'), h('span', { class: 'hint' }, plural(groups.length, 'source', 'sources'))),
+    rows.length ? h('ul', { class: 'ad-list' }, rows) : adNote('No record is kept for it.'));
+}
+
+const AD_KEY = {
+  'entra-app': 'Entra app id', 'entra-object': 'Entra object id', 'oauth-client': 'OAuth client', platform: 'platform id',
+  repo: 'repository', 'process-name': 'process name', 'device-name': 'machine name', sig: 'signature', arn: 'ARN',
+};
+
+function adKeyWord(k) {
+  const i = k.indexOf(':');
+  if (i < 0) return adMono(k);
+  const t = k.slice(0, i);
+  return [AD_KEY[t] || t.replace(/-/g, ' '), ' ', h('span', { class: 'mono' }, k.slice(i + 1))];
+}
+
+// adSharedKeys: the keys that at least two of the agent's records hold.
+function adSharedKeys(m) {
+  const count = {};
+  m.obs.filter((o) => o.kind !== 'part').forEach((o) => {
+    (o.keys || []).forEach((k) => { count[k] = (count[k] || 0) + 1; });
+  });
+  return Object.keys(count).filter((k) => count[k] > 1).map((k) => ({ key: k, n: count[k], label: adKeyWord(k) }));
+}
+
+function adBase(name) {
+  return String(name || '').replace(/\s*\(.*\)\s*$/, '').toLowerCase();
+}
+
+function adOthersCard(m) {
+  const base = adBase(m.a.name);
+  const others = AGENTS.filter((x) => x.a.id !== m.a.id && adBase(x.a.name) === base);
+  if (!others.length) return null;
+  return h('section', { class: 'card' },
+    h('div', { class: 'card-h' }, h('h2', { class: 'title' }, 'Other records with this name'), h('span', { class: 'hint' }, String(others.length))),
+    h('ul', { class: 'ad-list' }, others.map((x) => h('li', { class: 'row-item ad-col' },
+      h('span', { class: 'ad-srcline' },
+        h('a', { href: '#agent/' + encodeURIComponent(x.a.id), class: 'ad-strong2' }, x.a.name),
+        adBadge(kindWord(x.a.agent_type), 'badge-neutral')),
+      h('span', { class: 'hint' }, [ownerWord(x.a) === NOT_CHECKED ? '' : ownerWord(x.a), 'through ' + list((x.a.sources || []).map(sourceName))].filter(Boolean).join(' '))))),
+    h('div', { class: 'card-b ad-note ad-note-top' }, 'They share no key with this one, and records never join on a name alone.'));
+}
+
+function adTimelineCard(m) {
+  const ev = [];
+  const run = REPORT.reported_at;
+  const byDay = {};
+  m.obs.forEach((o) => {
+    const e = o.evidence || {};
+    if (e.granted_at && o.kind !== 'part') {
+      const k = day(e.granted_at);
+      const t = 'Granted in ' + sourceName(o.connector) + (e.scopes ? ': ' + list(e.scopes.slice(0, 4)) + (e.scopes.length > 4 ? ' and more' : '') : '') + '.';
+      byDay[k] = byDay[k] || { at: e.granted_at, texts: [] };
+      if (byDay[k].texts.indexOf(t) < 0) byDay[k].texts.push(t);
+    }
+  });
+  Object.keys(byDay).forEach((k) => ev.push({ at: byDay[k].at, text: byDay[k].texts.join(' ') }));
+  const seen = m.obs.map((o) => o.observed_at).filter(Boolean).sort().pop() || run;
+  const risks = (m.a.risks || []).length;
+  const srcs = list((m.a.sources || []).map(sourceName));
+  const first = factorPoints(m.a, 'time_ungoverned') === 5;
+  ev.push({ at: seen, text: 'This run. ' + (first ? 'First seen' : 'Seen') + ', through ' + adSrc(m.a.sources) + (risks ? ', with ' + plural(risks, 'finding', 'findings') : '') + '.' });
+  ev.sort((x, y) => (x.at < y.at ? 1 : -1));
+  return h('section', { class: 'card' },
+    h('div', { class: 'card-h' }, h('h2', { class: 'title' }, 'Timeline')),
+    h('ol', { class: 'ad-list' }, ev.map((e) => h('li', { class: 'row-item' },
+      h('span', { class: 'ad-when' }, day(e.at).replace(/, \d{4}$/, '')), h('span', null, e.text)))));
+}
+
+// ------------------------------------------------------------ the screen
+
+function adMissing(id) {
+  return {
+    title: 'No agent with this id',
+    tab: 'agents',
+    node: h('div', { class: 'ad-top' },
+      h('nav', { 'aria-label': 'Breadcrumb', class: 'ad-crumb' },
+        h('a', { href: '#agents' }, 'Agents'), ' ', h('span', { 'aria-hidden': 'true' }, '/'), ' ', h('span', { 'aria-current': 'page' }, 'Not found')),
+      h('div', { class: 'empty' },
+        h('h1', { class: 'ad-h1' }, 'No agent with this id'),
+        h('p', { class: 'd' }, 'This report has no agent with the id ' + (id || '(none)') + '.'),
+        h('a', { class: 'btn btn-secondary btn-sm', href: '#agents' }, 'Back to the agent table'))),
+  };
+}
+
+SCREENS.agent = (id) => {
+  const x = AGENT_BY_ID[id];
+  if (!x) return adMissing(id);
+  const m = adModel(x);
+  const a = m.a;
+  m.agentApp = '';
+  const g = m.obs.find((o) => o.kind === 'grant' && (o.attributes || {}).app);
+  if (g) m.agentApp = g.attributes.app;
+
+  const left = [adScoreCard(m), adToolsCard(m), adFindingsCard(m), adReachCard(m), adPlatformCard(m), adTimelineCard(m)];
+  const right = [adNextCard(m), adIsolationCard(m), adFoundCard(m), adOthersCard(m)];
+  const node = h('div', { class: 'ad' },
+    adHead(m),
+    adSummary(m),
+    h('div', { class: 'ad-cols' },
+      h('div', { class: 'ad-main' }, left),
+      h('div', { class: 'ad-side' }, right)),
+    adPartsSection(m));
+  return { title: a.name, tab: 'agents', node: node };
+};

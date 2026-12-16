@@ -69,16 +69,40 @@ func exists(path string) bool {
 
 func TestDiscover_FormatHTML(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "r")
-	code, _, stderr := runDeps(emptyDeps(t), "--format", "json,html", "--out", out)
-	if code != 2 {
-		t.Fatalf("exit %d, want 2", code)
+	code, stdout, stderr := runDeps(emptyDeps(t), "--format", "json,html", "--no-endpoint", "--out", out)
+	if code != 5 {
+		t.Fatalf("exit %d, want 5 (nothing read in full), stderr %q", code, stderr)
 	}
-	if want := "trustabl-discover: HTML is not in this build yet; use --format json,sarif\n"; stderr != want {
-		t.Fatalf("stderr = %q, want %q", stderr, want)
+	if !exists(filepath.Join(out, report.FileHTML)) || !exists(filepath.Join(out, report.FileJSON)) {
+		t.Fatal("report.json and report.html were not both written")
 	}
-	if exists(out) {
-		t.Fatal("the report folder was made")
+	if exists(filepath.Join(out, report.FileSARIF)) {
+		t.Fatal("report.sarif was written though it was not asked for")
 	}
+	if !strings.Contains(stdout, "Report: "+filepath.Join(out, report.FileHTML)) {
+		t.Errorf("the summary does not name the HTML report:\n%s", stdout)
+	}
+}
+
+// pageData reads the page data out of a written report.html.
+func pageData(t *testing.T, dir string) map[string]any {
+	t.Helper()
+	page, err := os.ReadFile(filepath.Join(dir, report.FileHTML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, ok := strings.Cut(string(page), `<script type="application/json" id="report-data">`)
+	data, _, ok2 := strings.Cut(rest, "</script>")
+	if !ok || !ok2 {
+		t.Fatal("report.html holds no data block")
+	}
+	var v struct {
+		Page map[string]any `json:"page"`
+	}
+	if err := json.Unmarshal([]byte(data), &v); err != nil {
+		t.Fatal(err)
+	}
+	return v.Page
 }
 
 func TestDiscover_BadFlags(t *testing.T) {
@@ -440,6 +464,11 @@ func TestDiscover_PushFailedExits6(t *testing.T) {
 	}
 	if !exists(filepath.Join(out, report.FileJSON)) {
 		t.Fatal("the report was not kept")
+	}
+	// The HTML report says the push failed, never that nothing left.
+	push, _ := pageData(t, out)["push"].(map[string]any)
+	if push["to"] != "127.0.0.1:1" || push["outcome"] != report.PushFailed {
+		t.Errorf("the page's push is %v, want 127.0.0.1:1 and failed", push)
 	}
 }
 
