@@ -3,12 +3,20 @@
 
 const AG_PER_PAGE = 15;
 const AG_PRIORITY = { propose_isolation: 3, move_to_constrain: 2, manage_in_trustabl: 1 };
+const AG_SEVERITY = { critical: 4, high: 3, medium: 2, low: 1 };
 const AG_WHY = { propose_isolation: 'No enforcement point', manage_in_trustabl: 'A control already enforces it' };
 const AG_SIGNIN = /^(openid|profile|email|offline_access|user\.read|users:read|userinfo\.(email|profile)|user:email)$/i;
 
 let agState = null;
 let agLastArg = null;
 let agRows = null;
+
+// Coming to the agents screen from anywhere but an agent's own page applies
+// the filters its address names again, even the same ones as last time.
+window.addEventListener('hashchange', (ev) => {
+  const from = String(ev.oldURL || '').split('#')[1] || '';
+  if (from.indexOf('agent/') !== 0 && from.indexOf('agents') !== 0) agLastArg = null;
+});
 
 function agFresh() {
   return { q: '', kind: 'all', stage: 'all', sort: 'high', grouped: true, unowned: false, sens: false, bands: {}, action: '', page: 1, open: null };
@@ -137,7 +145,7 @@ function agStage(a) {
   const c = a.control || {};
   let note = '';
   if (a.stage === 'constrained' && c.mechanism) note = 'via ' + String(c.mechanism).replace(/_/g, ' ');
-  return { nc: false, word: stageWord(a).toLowerCase(), badge: stageWord(a), note: note, good: a.stage !== 'unconstrained' };
+  return { nc: false, word: stageWord(a).toLowerCase(), badge: stageWord(a), note: note, good: stageGood(a) };
 }
 
 function agOwner(a) {
@@ -249,9 +257,11 @@ function agEntries(list, st) {
   } else {
     entries = list.map((r) => ({ group: false, r: r, score: r.score, n: r.n }));
   }
+  // An agent with no score goes last, whichever way the scores run.
+  const none = (e) => (e.score < 0 ? 1 : 0);
   entries.sort((a, b) => st.sort === 'name'
     ? (agByName(a, b) || (b.score - a.score))
-    : st.sort === 'low' ? ((a.score - b.score) || agByName(a, b)) : ((b.score - a.score) || agByName(a, b)));
+    : (none(a) - none(b)) || (st.sort === 'low' ? (a.score - b.score) : (b.score - a.score)) || agByName(a, b));
   return entries;
 }
 
@@ -261,12 +271,13 @@ function agCell(extra, children) {
   return h('div', { role: 'cell', class: ['ac', extra] }, children);
 }
 
-function agIsoCell(level) {
+function agIsoCell(level, note) {
   if (level == null) return agCell(null, h('span', { class: 'c3' }, NOT_CHECKED));
   const segs = [1, 2, 3, 4, 5].map((i) => h('span', { class: ['seg', i <= level ? 'seg-on' : 'seg-off'] }));
-  return agCell(null, h('span', { class: 'ag-iso' },
+  return agCell(null, [h('span', { class: 'ag-iso' },
     h('span', { class: 'ag-iso-n' }, 'L' + level, h('span', { class: 'sr-only' }, ' of 5')),
-    h('span', { class: 'ag-segs', 'aria-hidden': 'true' }, segs)));
+    h('span', { class: 'ag-segs', 'aria-hidden': 'true' }, segs)),
+  note ? h('div', { class: 'hint' }, note) : null]);
 }
 
 function agRiskCell(risk, note) {
@@ -369,7 +380,8 @@ function agGroupRow(e, open, childIds, onToggle) {
   row.appendChild(agCell(null, [h('span', { class: quietTouch ? 'c3' : null }, touchText), !tSame && tNc > 0 ? h('div', { class: 'hint' }, 'Not checked on ' + tNc) : null]));
 
   const rNc = cnt((r) => r.risk.kind === 'nc');
-  const worst = it.find((r) => r.risk.kind === 'list');
+  const sevOf = (r) => Math.max.apply(null, [0].concat((r.a.risks || []).map((x) => AG_SEVERITY[x.severity] || 0)));
+  const worst = it.filter((r) => r.risk.kind === 'list').reduce((p, q) => (p && sevOf(p) >= sevOf(q) ? p : q), null);
   row.appendChild(agRiskCell(worst ? worst.risk : { kind: rNc ? 'nc' : 'none' }, worst && rNc > 0 ? 'Not checked on ' + rNc : ''));
 
   row.appendChild(agCell(null, [scoreBadge(top.a), h('div', { class: 'hint' }, 'highest of ' + n)]));
@@ -383,7 +395,8 @@ function agGroupRow(e, open, childIds, onToggle) {
   else row.appendChild(agStageCell(null, stSame ? NOT_CHECKED : stSummary, stSame, '', false));
 
   const isos = it.map((r) => r.iso).filter((v) => v != null);
-  row.appendChild(agIsoCell(isos.length ? Math.max.apply(null, isos) : null));
+  const isoNc = n - isos.length;
+  row.appendChild(agIsoCell(isos.length ? Math.max.apply(null, isos) : null, isos.length && isoNc ? 'Not checked on ' + isoNc : ''));
 
   const best = it.slice().sort((a, b) => (AG_PRIORITY[b.nx] || 0) - (AG_PRIORITY[a.nx] || 0))[0].nx;
   const nxCount = cnt((r) => r.nx === best);
@@ -469,7 +482,9 @@ function agScreen(arg) {
   const stageSel = h('select', { class: ['input', 'ag-sel'], on: { change: (ev) => { st.stage = ev.target.value; st.page = 1; render(); } } },
     h('option', { value: 'all' }, 'Any stage'),
     h('option', { value: 'unconstrained' }, 'Unconstrained'),
+    h('option', { value: 'observed' }, 'Observed'),
     h('option', { value: 'constrained' }, 'Constrained'),
+    h('option', { value: 'isolated' }, 'Isolated'),
     h('option', { value: 'nc' }, NOT_CHECKED));
   const sortSel = h('select', { class: ['input', 'ag-sel'], on: { change: (ev) => { st.sort = ev.target.value; st.page = 1; render(); } } },
     h('option', { value: 'high' }, 'Highest score first'),
@@ -527,7 +542,8 @@ function agScreen(arg) {
     const list = ROWS.filter((r) => agMatches(r, st));
     const entries = agEntries(list, st);
     const pages = PRINTING ? 1 : Math.max(1, Math.ceil(entries.length / AG_PER_PAGE));
-    st.page = Math.min(Math.max(st.page, 1), pages);
+    // Printing draws every row and leaves the page the reader was on alone.
+    if (!PRINTING) st.page = Math.min(Math.max(st.page, 1), pages);
     const start = PRINTING ? 0 : (st.page - 1) * AG_PER_PAGE;
     const slice = PRINTING ? entries : entries.slice(start, start + AG_PER_PAGE);
 

@@ -233,7 +233,7 @@ function ovRepos() {
     }
   });
   (REPORT.setups || []).forEach((st) => {
-    if (seen.indexOf(st.repo) < 0) seen.push(st.repo);
+    if (typeof st.repo === 'string' && st.repo && seen.indexOf(st.repo) < 0) seen.push(st.repo);
   });
   return seen;
 }
@@ -251,6 +251,14 @@ function ovRepoText(repos, max) {
   return names.slice(0, m).join(', ') + ' and ' + (names.length - m) + ' more';
 }
 
+// ovSafe gives v when it is one plain word that is safe to paste into a
+// shell, and def otherwise: a command on the page never runs what a report
+// value says.
+function ovSafe(v, def) {
+  const s = String(v || '');
+  return /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(s) ? s : def;
+}
+
 // ovOrgCmd is the command that scans an organization. It names the
 // organization of a repository the report names, and NAME when it names none.
 function ovOrgCmd(provider) {
@@ -258,7 +266,8 @@ function ovOrgCmd(provider) {
   for (let i = 0; i < repos.length; i++) {
     const parts = repos[i].split('/');
     const p = OV_HOSTS[parts[0]];
-    if (p && (!provider || p === provider) && parts[1]) return 'trustabl-discover --org ' + p + ':' + parts[1];
+    const owner = ovSafe(parts[1], '');
+    if (p && (!provider || p === provider) && owner) return 'trustabl-discover --org ' + p + ':' + owner;
   }
   return 'trustabl-discover --org ' + (provider || 'github') + ':NAME';
 }
@@ -266,10 +275,10 @@ function ovOrgCmd(provider) {
 // ovDomain is a mail domain the run knows: the organization when it is a
 // domain, else the domain of the person who ran it.
 function ovDomain() {
-  if (PAGE.org && PAGE.org.indexOf('.') > 0 && PAGE.org.indexOf('@') < 0) return PAGE.org;
+  if (PAGE.org && PAGE.org.indexOf('.') > 0 && PAGE.org.indexOf('@') < 0) return ovSafe(PAGE.org, '');
   const by = PAGE.run_by || '';
   const at = by.indexOf('@');
-  if (at > 0 && by.indexOf('.', at) > 0) return by.slice(at + 1);
+  if (at > 0 && by.indexOf('.', at) > 0) return ovSafe(by.slice(at + 1), '');
   return '';
 }
 
@@ -627,8 +636,9 @@ function ovTouches(x) {
   if (flags.auto_approve) bits.push('Auto-approve is on.');
   if (flags.shell_any) bits.push('Any shell command is allowed.');
   (a.risks || []).forEach((r) => {
-    if (r.signal === 'finding') bits.push('A ' + r.severity + ' finding from the Analyzer.');
-    else bits.push('A ' + r.severity + ' risk: ' + r.signal.replace(/_/g, ' ') + '.');
+    const sev = r.severity ? r.severity + ' ' : '';
+    if (r.signal === 'finding') bits.push('A ' + sev + 'finding from the Analyzer.');
+    else bits.push('A ' + sev + 'risk: ' + String(r.signal || 'unknown').replace(/_/g, ' ') + '.');
   });
   if (!head.length) {
     if (notChecked(a, 'touches')) return h('td', { class: 'c3' }, NOT_CHECKED);
@@ -639,8 +649,8 @@ function ovTouches(x) {
 }
 
 function ovStage(a) {
-  if (!a.stage) return h('td', { class: 'c3' }, NOT_CHECKED);
-  const good = a.stage === 'constrained' || a.stage === 'isolated';
+  if (!a.stage || notChecked(a, 'stage')) return h('td', { class: 'c3' }, NOT_CHECKED);
+  const good = stageGood(a);
   let hint = '';
   if (good && a.control && a.control.mechanism) hint = OV_MECH[a.control.mechanism] || capital(a.control.mechanism);
   else if (notChecked(a, 'server_managed_policy')) hint = 'Server policy not visible';
@@ -988,7 +998,7 @@ function ovUntested() {
     h('div', null, h('p', { class: 't' }, 'Untested, use at your own risk'),
       h('p', { class: 'd' }, (all ? 'Every source in this release is ' : plural(un.length, 'source is ', 'sources are ')) + TESTED.untested +
         ': none has run against a real account yet, so its results may be incomplete. Tell us how one went: ',
-        h('span', { class: 'cmd' }, 'trustabl-discover feedback ' + pick),
+        h('span', { class: 'cmd' }, 'trustabl-discover feedback ' + ovSafe(pick, 'SOURCE')),
         ' writes a redacted log for you to read first, and prints a link to a prefilled issue. Nothing is sent for you.')));
 }
 

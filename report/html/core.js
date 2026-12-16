@@ -193,7 +193,7 @@ const ACTION = {
 };
 const ACTION_ORDER = ['propose_isolation', 'move_to_constrain', 'manage_in_trustabl'];
 
-const STAGE = { unconstrained: 'Unconstrained', constrained: 'Constrained', isolated: 'Isolated' };
+const STAGE = { unconstrained: 'Unconstrained', observed: 'Observed', constrained: 'Constrained', isolated: 'Isolated' };
 
 const FACTOR = {
   no_owner: 'Owner',
@@ -241,7 +241,7 @@ const AGENTS = (REPORT.agents || []).map((a, i) => ({
   index: i,
   obs: (MEMBERS[i] || []).map((j) => OBS[j]).filter(Boolean),
 }));
-const AGENT_BY_ID = {};
+const AGENT_BY_ID = Object.create(null);
 AGENTS.forEach((x) => { AGENT_BY_ID[x.a.id] = x; });
 
 // UNLISTED are the agent records no entry names: low confidence and no id.
@@ -249,18 +249,24 @@ const UNLISTED = (PAGE.unlisted || []).map((j) => OBS[j]).filter(Boolean);
 
 const SOURCES = REPORT.sources || [];
 
+// own reads a key an object holds itself, never one every object inherits,
+// so an address such as #agent/constructor finds nothing.
+function own(o, k) {
+  return o && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined;
+}
+
 function sourceName(id) {
-  const p = (PAGE.sources || {})[id];
+  const p = own(PAGE.sources, id);
   return (p && p.name) || id;
 }
 
 function sourceFacts(id) {
-  return (PAGE.sources || {})[id] || {};
+  return own(PAGE.sources, id) || {};
 }
 
 // displayName is the name of a signature id (a coding agent, a program).
 function displayName(id) {
-  return ((PAGE.names || {})[id]) || id;
+  return own(PAGE.names, id) || id;
 }
 
 function notChecked(a, what) {
@@ -297,6 +303,11 @@ function ownerWord(a) {
   if (a.owner && (a.owner.person || a.owner.account)) return a.owner.person || a.owner.account;
   if (a.unowned) return 'No owner';
   return NOT_CHECKED;
+}
+
+// stageGood is true for a stage where a control enforces a policy.
+function stageGood(a) {
+  return a.stage === 'constrained' || a.stage === 'isolated';
 }
 
 function stageWord(a) {
@@ -359,7 +370,7 @@ function card(title, opts) {
 
 // ---------------------------------------------------------------- the frame
 
-const SCREENS = {};
+const SCREENS = Object.create(null);
 let PRINTING = false;
 let firstDraw = true;
 let draws = 0;
@@ -426,15 +437,16 @@ function footer() {
   if (tool.signatures) made += ' with signatures from ' + day(tool.signatures);
   made += '.';
   const push = PAGE.push;
+  const at = push && push.to ? ' at ' + push.to : '';
   let where;
   if (!push) {
     where = 'Read-only: nothing in this report left this machine.';
   } else if (push.outcome === 'sent') {
-    where = 'This run sent the report to the Trustabl Console at ' + push.to + '.';
+    where = 'This run sent the report to the Trustabl Console' + at + '.';
   } else if (push.outcome === 'failed') {
-    where = 'This run tried to send the report to the Trustabl Console at ' + push.to + ', and the push failed.';
+    where = 'This run tried to send the report to the Trustabl Console' + at + ', and the push failed.';
   } else {
-    where = 'This run is sending the report to the Trustabl Console at ' + push.to + '.';
+    where = 'This run is sending the report to the Trustabl Console' + at + '.';
   }
   return h('footer', { class: 'frame-f' }, h('div', { class: 'frame-in' },
     h('span', { class: 'hint', id: 'footer-made' }, made + ' ' + where),
@@ -443,7 +455,9 @@ function footer() {
 
 // route reads the address: #overview, #agents, #sources, #agent/<id>.
 function route() {
-  const hash = decodeURIComponent((location.hash || '').replace(/^#/, ''));
+  let hash = (location.hash || '').replace(/^#/, '');
+  // A broken escape in a typed address must not stop the page.
+  try { hash = decodeURIComponent(hash); } catch (e) { /* keep it as typed */ }
   const slash = hash.indexOf('/');
   let name = slash < 0 ? hash : hash.slice(0, slash);
   const arg = slash < 0 ? '' : hash.slice(slash + 1);
