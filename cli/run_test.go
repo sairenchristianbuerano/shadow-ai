@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -296,5 +297,103 @@ func TestDiscover_PushFailedExits6(t *testing.T) {
 	}
 	if !exists(filepath.Join(out, report.FileJSON)) {
 		t.Fatal("the report was not kept")
+	}
+}
+
+// gitTestRepo makes a git repo with one commit, or skips when git is missing.
+func gitTestRepo(t *testing.T) string {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.py"), []byte("print(1)\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"remote", "add", "origin", "https://github.com/acme/a.git"}, {"add", "-A"}, {"commit", "-q", "-m", "one"}} {
+		cmd := exec.Command("git", append([]string{"-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull,
+			"GIT_AUTHOR_NAME=Dana", "GIT_AUTHOR_EMAIL=dana@corp.test",
+			"GIT_COMMITTER_NAME=Dana", "GIT_COMMITTER_EMAIL=dana@corp.test")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	return dir
+}
+
+func TestGate_Flags(t *testing.T) {
+	cases := map[string][]string{
+		"base alone":            {"--base", "main"},
+		"bad band":              {"--fail-on", "low"},
+		"base with no repo":     {"--fail-on", "high", "--base", "main"},
+		"base looks like flag":  {"--fail-on", "high", "--base=-x", "--repo", "."},
+		"base holds a space":    {"--fail-on", "high", "--base", "a b", "--repo", "."},
+		"base is empty":         {"--fail-on", "high", "--base", "", "--repo", "."},
+		"base without fail-on":  {"--base", "main", "--repo", "."},
+		"bad band with a base":  {"--fail-on", "critical", "--base", "main", "--repo", "."},
+		"base option lookalike": {"--fail-on", "high", "--base=--upload-pack=x", "--repo", "."},
+	}
+	for name, args := range cases {
+		t.Run(name, func(t *testing.T) {
+			out := filepath.Join(t.TempDir(), "r")
+			code, _, _ := runDeps(emptyDeps(t), append(args, "--no-endpoint", "--out", out)...)
+			if code != 2 {
+				t.Fatalf("exit %d, want 2", code)
+			}
+			if exists(out) {
+				t.Fatal("the report folder was made")
+			}
+		})
+	}
+}
+
+func TestGate_MissingBase(t *testing.T) {
+	repo := gitTestRepo(t)
+	out := filepath.Join(t.TempDir(), "r")
+	code, _, stderr := runDeps(emptyDeps(t), "--no-endpoint", "--repo", repo,
+		"--fail-on", "high", "--base", "origin/nope", "--out", out)
+	if code != 2 {
+		t.Fatalf("exit %d, want 2, stderr %q", code, stderr)
+	}
+	if !strings.Contains(stderr, "git fetch origin origin/nope") {
+		t.Fatalf("stderr = %q", stderr)
+	}
+	if exists(out) {
+		t.Fatal("the report folder was made")
+	}
+}
+
+func TestGate_NoAgentMet(t *testing.T) {
+	f := fakeSource("okta")
+	f.SyncFunc = func(context.Context, connector.Input) (*connector.Output, error) {
+		return &connector.Output{Read: 1}, nil
+	}
+	m := detecttest.Machine{GOOS: "linux", Home: t.TempDir(),
+		Vars: map[string]string{detect.VarName("okta", "token"): "tok-" + t.Name()}}
+	out := filepath.Join(t.TempDir(), "r")
+	code, stdout, stderr := runDeps(testDeps(t, registryOf(t, f), m),
+		"--no-endpoint", "--yes", "--fail-on", "medium", "--out", out)
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "Gate --fail-on medium: no agent met it.") {
+		t.Fatalf("stdout = %q", stdout)
+	}
+}
+
+func TestGate_BaseRunsWithoutAgents(t *testing.T) {
+	repo := gitTestRepo(t)
+	d := emptyDeps(t)
+	out := filepath.Join(t.TempDir(), "r")
+	code, stdout, stderr := runDeps(d, "--no-endpoint", "--repo", repo, "--no-analyze",
+		"--fail-on", "high", "--base", "main", "--out", out)
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "no agent met it") {
+		t.Fatalf("stdout = %q", stdout)
 	}
 }

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	"github.com/trustabl/shadow-ai/report"
 	"github.com/trustabl/shadow-ai/repos"
 	discover "github.com/trustabl/shadow-ai/run"
+	"github.com/trustabl/shadow-ai/schema"
 )
 
 const htmlNotBuilt = "HTML is not in this build yet; use --format json,sarif"
@@ -32,6 +34,9 @@ type discoverFlags struct {
 	noAnalyze  bool
 	push       string
 	collector  string
+	failOn     string
+	base       string
+	baseSet    bool // --base was given, even when empty
 }
 
 func addDiscoverFlags(cmd *cobra.Command, f *discoverFlags) {
@@ -46,6 +51,8 @@ func addDiscoverFlags(cmd *cobra.Command, f *discoverFlags) {
 	fl.BoolVar(&f.noAnalyze, "no-analyze", false, "do not run the Analyzer; repos are then reported as candidates")
 	fl.StringVar(&f.push, "push", "", "send the report to the Trustabl Console at `URL` (token in "+report.TokenVariable+")")
 	fl.StringVar(&f.collector, "collector", "discover", "collector `NAME` to put in the report and push under")
+	fl.StringVar(&f.failOn, "fail-on", "", "exit 4 when an agent scores at or above `BAND`: high or medium")
+	fl.StringVar(&f.base, "base", "", "with --fail-on, count only agents in local repos that are new or changed since `REF`")
 }
 
 // runDiscovery is the whole run: it checks the flags, detects the sources,
@@ -76,6 +83,31 @@ func runDiscovery(cmd *cobra.Command, f *discoverFlags, now func() time.Time, d 
 	for _, p := range f.repos {
 		if fi, err := os.Stat(p); err != nil || !fi.IsDir() {
 			return usageError("--repo %s is not a folder", p)
+		}
+	}
+	if f.failOn != "" && f.failOn != "high" && f.failOn != "medium" {
+		return usageError("--fail-on must be high or medium")
+	}
+	f.baseSet = cmd.Flags().Changed("base")
+	if f.baseSet && f.failOn == "" {
+		return usageError("--base needs --fail-on")
+	}
+	local := localRepoInputs(f, d)
+	var commits []string
+	if f.baseSet {
+		if len(local) == 0 {
+			return usageError("--base needs a local repo: run in a git work tree or pass --repo")
+		}
+		for _, in := range local {
+			commit, err := discover.ResolveBase(cmd.Context(), in.Path, f.base)
+			switch {
+			case errors.Is(err, discover.ErrBaseMissing):
+				return usageError("the base %s is not in the local clone of %s; the tool never fetches. Fetch it first, for example: git fetch origin %s",
+					f.base, in.Path, f.base)
+			case err != nil:
+				return usageError("--base: %v", err)
+			}
+			commits = append(commits, commit)
 		}
 	}
 	var target pushTarget
@@ -142,6 +174,7 @@ func runDiscovery(cmd *cobra.Command, f *discoverFlags, now func() time.Time, d 
 		Client: clientOpts, Endpoints: d.endpoints, Hosts: d.hosts,
 		MachineDeadline: d.machineDeadline,
 		NoAnalyze:       f.noAnalyze, AnalyzerPath: d.analyzer,
+		ForGate: f.failOn != "", Repos: local,
 	}
 	if !f.noEndpoint {
 		env, err := d.endpoint()
@@ -150,14 +183,6 @@ func runDiscovery(cmd *cobra.Command, f *discoverFlags, now func() time.Time, d 
 		} else {
 			opts.Machine = &env
 		}
-	}
-	switch {
-	case len(f.repos) > 0:
-		for _, p := range f.repos {
-			opts.Repos = append(opts.Repos, code.RepoInput{Path: p, Local: true})
-		}
-	case d.inWorkTree("."):
-		opts.Repos = []code.RepoInput{{Path: ".", Local: true}}
 	}
 	res, err := discover.Discover(cmd.Context(), opts)
 	if err != nil {
@@ -178,6 +203,22 @@ func runDiscovery(cmd *cobra.Command, f *discoverFlags, now func() time.Time, d 
 		}
 	}
 
+	// The gate is worked out before anything is written, so a base that cannot
+	// be read leaves no files behind.
+	var met []schema.Agent
+	if f.failOn != "" {
+		counted, err := gateCounted(cmd, f, res, commits, discover.BaseOptions{
+			Bundle: bundle, NoAnalyze: f.noAnalyze, AnalyzerPath: d.analyzer,
+			Now: at, Collector: f.collector, ToolVersion: toolVersion(), RunID: runID,
+		})
+		if err != nil {
+			return err
+		}
+		if met, err = report.FailOn(f.failOn, counted); err != nil {
+			return err
+		}
+	}
+
 	// 4. Write, summarize and send.
 	written, err := report.Write(final, report.Options{Dir: f.out, Formats: formats, Schema: f.schema, Now: at})
 	if err != nil {
@@ -189,6 +230,11 @@ func runDiscovery(cmd *cobra.Command, f *discoverFlags, now func() time.Time, d 
 	if res.Code != nil {
 		for _, note := range stderrNotes(res.Code, f.noAnalyze) {
 			fmt.Fprintln(stderr, note)
+		}
+	}
+	if f.failOn != "" {
+		if err := report.Gate(stdout, f.failOn, met); err != nil {
+			return err
 		}
 	}
 	pushFailed := false
@@ -217,10 +263,74 @@ func runDiscovery(cmd *cobra.Command, f *discoverFlags, now func() time.Time, d 
 	if code := report.ExitCode(report.Outcome{
 		NoneInFull: !report.ReadInFull(final.Sources),
 		PushFailed: pushFailed,
+		FailOnMet:  len(met) > 0,
 	}); code != report.ExitOK {
 		return &exitError{code: code}
 	}
 	return nil
+}
+
+// localRepoInputs is the repos the code scan reads from this machine: the
+// --repo folders, or else the current folder when it is in a git work tree.
+func localRepoInputs(f *discoverFlags, d deps) []code.RepoInput {
+	var out []code.RepoInput
+	switch {
+	case len(f.repos) > 0:
+		for _, p := range f.repos {
+			out = append(out, code.RepoInput{Path: p, Local: true})
+		}
+	case d.inWorkTree("."):
+		out = []code.RepoInput{{Path: ".", Local: true}}
+	}
+	return out
+}
+
+// gateCounted is the agents the gate judges. Without --base that is every
+// agent. With it, an agent counts when something the local code scan found for
+// it is new or changed since the base. Where the base could not be scanned in
+// full, every agent of that repo counts.
+func gateCounted(cmd *cobra.Command, f *discoverFlags, res *discover.Result,
+	commits []string, bo discover.BaseOptions) ([]schema.Agent, error) {
+	var all []schema.Agent
+	if !f.baseSet {
+		for _, g := range res.Gate {
+			all = append(all, g.Agent)
+		}
+		return all, nil
+	}
+	if res.Code == nil {
+		return nil, usageError("--base needs a local repo that was scanned")
+	}
+	for i, rr := range res.Code.Repos {
+		bo.Repos = append(bo.Repos, discover.BaseRepo{
+			Path: rr.Path, Name: rr.Name, Commit: commits[i], HeadAnalyzer: rr.Analyzer,
+		})
+	}
+	shapes, incomplete, err := discover.BaseShapes(cmd.Context(), bo)
+	if err != nil {
+		if cmd.Context().Err() != nil {
+			return nil, cmd.Context().Err()
+		}
+		return nil, usageError("--base: %v", err)
+	}
+	changed := discover.Changed(res.HeadShapes, shapes)
+	for _, name := range incomplete {
+		fmt.Fprintf(cmd.ErrOrStderr(), "the base of %s could not be scanned in full, so every agent there counts\n", name)
+		for anchor := range res.HeadShapes {
+			if strings.HasPrefix(anchor, "repo:"+name+":") || strings.HasPrefix(anchor, "part:repo:"+name+":") {
+				changed[anchor] = true
+			}
+		}
+	}
+	for _, g := range res.Gate {
+		for _, a := range g.Anchors {
+			if changed[a] {
+				all = append(all, g.Agent)
+				break
+			}
+		}
+	}
+	return all, nil
 }
 
 // parseOrgs reads every --org. It returns the names of each provider, in the

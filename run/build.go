@@ -46,10 +46,14 @@ type Gathered struct {
 	Setups                        []schema.Setup
 	Machine                       *endpoint.Result      // nil when no machine was scanned
 	InCode                        map[string]code.Agent // agents in code by fingerprint
+	ForGate                       bool                  // also score every agent for the pull request gate
 }
 
 // Built is a finished run.
-type Built struct{ Report *schema.Report }
+type Built struct {
+	Report *schema.Report
+	Gate   []GateAgent // every agent scored for the gate, when ForGate
+}
 
 // Build is steps 4 to 6 of a run: it correlates the observations into
 // agents, scores each, and finishes the report. lap, when set, is called after
@@ -70,6 +74,14 @@ func Build(g Gathered, lap func(step string)) (*Built, error) {
 
 	read := readRoles(g.Sources)
 	agents := make([]schema.Agent, 0, len(found.Agents))
+	type gateInfo struct {
+		facts   risk.Facts
+		anchors []string
+	}
+	var forGate map[string]gateInfo
+	if g.ForGate {
+		forGate = map[string]gateInfo{}
+	}
 	for _, rec := range found.Agents {
 		var a schema.Agent
 		rec.Fill(&a)
@@ -79,6 +91,9 @@ func Build(g Gathered, lap func(step string)) (*Built, error) {
 		a.Risks = slices.Clone(f.Risks)
 		a.NotChecked = sortedSet(append(a.NotChecked, notChecked...))
 		agents = append(agents, a)
+		if g.ForGate {
+			forGate[a.ID] = gateInfo{facts: f, anchors: anchorsOf(rec.Members, g.Observations, g.From)}
+		}
 	}
 	lap("score")
 
@@ -102,7 +117,23 @@ func Build(g Gathered, lap func(step string)) (*Built, error) {
 	}
 	final := report.Finish(r, g.Catalog)
 	lap("finish")
-	return &Built{Report: final}, nil
+	built := &Built{Report: final}
+	if g.ForGate {
+		for _, a := range final.Agents {
+			info, ok := forGate[a.ID]
+			if !ok {
+				continue
+			}
+			// The score for the gate reads no age. It fills its own columns and
+			// replaces the not-checked list, so the report's list is merged back.
+			c := a
+			risk.AssessForGate(info.facts).Fill(&c)
+			c.Risks = slices.Clone(info.facts.Risks)
+			c.NotChecked = sortedSet(append(slices.Clone(c.NotChecked), a.NotChecked...))
+			built.Gate = append(built.Gate, GateAgent{Agent: c, Anchors: info.anchors})
+		}
+	}
+	return built, nil
 }
 
 // infoOf finds a source in the catalog.

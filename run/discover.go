@@ -47,6 +47,7 @@ type Options struct {
 	AnalyzerPath    string // empty: the Analyzer on PATH
 	Log             *slog.Logger
 	Lap             func(step string)
+	ForGate         bool // score every agent for the pull request gate
 }
 
 // Result is what one run found. Nothing is written or pushed.
@@ -54,6 +55,10 @@ type Result struct {
 	Report *schema.Report
 	Passes []connector.Result // every connector pass, job order; a no-hosts pass has Interactions nil
 	Code   *code.Result       // the local code scan, nil when none ran
+	// Gate and HeadShapes are set when Options.ForGate is: every agent scored
+	// for the gate, and the shapes of what the local code scan found.
+	Gate       []GateAgent
+	HeadShapes map[string]string
 }
 
 // Discover does steps 4 to 8 of a run, in order: the connectors (both phases),
@@ -209,6 +214,7 @@ func Discover(ctx context.Context, o Options) (*Result, error) {
 	// 3. The local repos.
 	agentsInCode := map[string]code.Agent{}
 	var codeRes *code.Result
+	var headShapes map[string]string
 	codeInfo := infoOf(o.Catalog, code.ConnectorID)
 	if len(o.Repos) == 0 {
 		sources = append(sources, report.SkippedEntry(codeInfo, lastOK(code.ConnectorID, false)))
@@ -258,6 +264,9 @@ func Discover(ctx context.Context, o Options) (*Result, error) {
 			})
 		}
 		codeRes = res
+		if o.ForGate {
+			headShapes = Shapes(rep.Observations, localAgents(res))
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -281,9 +290,10 @@ func Discover(ctx context.Context, o Options) (*Result, error) {
 		Bundle: o.Bundle, State: st, Catalog: o.Catalog,
 		Observations: observations, From: from, Sources: sources,
 		NotCovered: notCovered, Setups: setups, Machine: machine, InCode: agentsInCode,
+		ForGate: o.ForGate,
 	}, o.Lap)
 	if err != nil {
 		return nil, err
 	}
-	return &Result{Report: built.Report, Passes: results, Code: codeRes}, nil
+	return &Result{Report: built.Report, Passes: results, Code: codeRes, Gate: built.Gate, HeadShapes: headShapes}, nil
 }
