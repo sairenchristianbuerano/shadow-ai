@@ -4,13 +4,13 @@ Source id `endpoint`, the endpoint scan. Fills: found, identity, access, control
 
 **Untested, use at your own risk.** The endpoint scan has not had its live check on real machines yet. Its tests run on fixture folder trees. If you run it, please [send feedback](#feedback).
 
-It scans the machine it runs on for AI agents and prints one report. It makes no network call unless you send the report with `--push`, and installs nothing. It reads names and settings, never the contents of your files. For detail, see [The endpoint command](../endpoint.md).
+It scans the machine it runs on for AI agents and prints one report. The discovery run does the same scan (see [run.md](../run.md)). It makes no network call unless you send the report with `--push`, and installs nothing. It reads names and settings, never the contents of your files. For detail, see [The endpoint command](../endpoint.md).
 
 ## What it reads
 
 - The device name, operating system and version, and a hashed serial number and hardware id where the system gives them. The serial number and hardware id themselves are not kept.
 - Home folders: installed applications, global packages, editor extensions, whether each product's config file exists, MCP server lists, and the settings, hooks, skills, subagents and plugins of Claude Code, and the approval and sandbox settings of Codex.
-- The name and program path of each running process. Command lines and environments are never kept.
+- The name and program path of each running process, and on Windows the account that runs it. Command lines and environments are never kept.
 - The git email of each home, for the owner, from the files the signatures bundle names.
 - On Windows, the profile list and uninstall keys in the registry.
 

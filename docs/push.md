@@ -3,6 +3,7 @@
 A run keeps its report on your machine. If your organization runs a Trustabl Console, you can also send the report there. The push is the only call the tool makes to anything Trustabl, and it happens only when you ask for it.
 
 ```
+trustabl-discover --push https://console.example.com
 trustabl-discover push report.json --to https://console.example.com
 trustabl-discover endpoint --push https://console.example.com > report.json
 trustabl-discover code --repo ./agents --push https://console.example.com
@@ -14,7 +15,7 @@ trustabl-discover code --repo ./agents --push https://console.example.com
 
 The Console takes a report only with a collector token, which its operator makes. Put the token in the `TRUSTABL_COLLECTOR_TOKEN` environment variable. The tool sends it as a bearer token and never prints it. If the token is missing, or the address is not one the tool takes, the command stops before it reads anything and exits 2.
 
-A token writes as one collector name. `code` reports as `discover` and `endpoint` as `discover-endpoint`, unless `--collector NAME` says otherwise. `push` sends under the name in the file, or under `--collector NAME`. If the name differs from the token's, the Console answers 403.
+A token writes as one collector name. The run and `code` report as `discover`, and `endpoint` as `discover-endpoint`, unless `--collector NAME` says otherwise. `push` sends under the name in the file, or under `--collector NAME`. If the name differs from the token's, the Console answers 403.
 
 ## Setting up the Console
 
@@ -78,6 +79,7 @@ A failed push is explained in one line on stderr. No message holds the token, a 
 ## Exit codes
 
 - `push`: 0 the Console took the report, 2 bad usage or a file that is not a report, 6 the push failed.
+- The run with `--push`: 6 when the push failed and no earlier code applies. Codes are checked in the order 2, 5, 4, 6 (see [run.md](run.md)).
 - `endpoint --push` and `code --push`: 6 when the push failed. For `endpoint`, a partial scan still exits 5: codes are checked in the order 2, 3, 5, 6.
 
 ## Report files from Windows

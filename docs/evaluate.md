@@ -99,6 +99,7 @@ $r.observations | Where-Object kind -eq 'agent' | Select-Object name, agent_type
 
 ## Next
 
+- [run.md](run.md): one run that reads every source it can reach, scans this machine and your repos, and joins what it found into scored agents.
 - [setup.md](setup.md): connect sources and send reports to a Trustabl Console.
 - [deploying-to-employees.md](deploying-to-employees.md): before you scan staff machines.
 - [security-model.md](security-model.md): what Discover reads, keeps and sends, for security teams.

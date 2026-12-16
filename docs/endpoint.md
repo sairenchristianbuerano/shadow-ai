@@ -1,6 +1,6 @@
 # The endpoint command
 
-`trustabl-discover endpoint` scans the machine it runs on for AI agents and prints one report on stdout. It installs nothing, runs no helper program and makes no network call, unless `--push` asks it to send the report to a Trustabl Console. It reads names and settings, never the contents of your files.
+`trustabl-discover endpoint` scans the machine it runs on for AI agents and prints one report on stdout. It installs nothing, runs no helper program and makes no network call, unless `--push` asks it to send the report to a Trustabl Console. It reads names and settings, never the contents of your files. The discovery run ([run.md](run.md)) scans the machine the same way, without `--person` or `--person-domain`, and puts the result in its report files.
 
 ```
 trustabl-discover endpoint --machine dev-0142 --person-domain corp.test > report.json
@@ -20,7 +20,7 @@ The signatures bundle says what to look for and where (see [signatures.md](signa
 | Packages | Global npm packages, Python packages, pipx and uv tools, Homebrew formulae and casks, and scoop apps. |
 | Extensions | Editor extension folders in each home. |
 | Config files | Whether each product's config file exists in a home. Nothing is read from it. |
-| Processes | The name and program path of each running process. A path outside every home stays in the report only under a machine-wide program folder (such as `/usr`, `/opt` or Program Files); otherwise only the name is kept. |
+| Processes | The name and program path of each running process, and on Windows the account that runs it, which ties a program outside every home to that account. A path outside every home stays in the report only under a machine-wide program folder (such as `/usr`, `/opt` or Program Files); otherwise only the name is kept. |
 | MCP configs | The MCP server lists at the locations the bundle names. |
 | Parts | Claude Code settings, hooks, skills, subagents and plugins, and Codex settings, in the user's home and in the machine's managed locations (files, macOS managed preferences, the Windows registry). |
 | Owner | The git email of each home, from the files the bundle names. |

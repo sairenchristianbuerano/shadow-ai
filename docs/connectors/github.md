@@ -32,7 +32,7 @@ You need an organization on github.com (or GitHub Enterprise Server) and a crede
 
 Give either a token or an App key. The code reads the token first, so a token wins when both are set. Prefer the App: the connector asks GitHub for an installation token that can only read contents and metadata, renews it before it ends, and drops it after the run. With a token, you control what it can do.
 
-Detect looks for, in order, `GH_TOKEN` and `GITHUB_TOKEN` (or `GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN` when `GH_HOST` names an Enterprise Server host), then the output of `gh auth token`. It checks the token with GitHub before use. Under `--yes` or in CI, a token borrowed from these variables or from `gh` is used only when you name the source with `--only`. Run `trustabl-discover connect github` to store a credential in the OS keychain.
+Detect looks for, in order, `GH_TOKEN` and `GITHUB_TOKEN` (or `GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN` when `GH_HOST` names an Enterprise Server host), then the output of `gh auth token`. It checks the token with GitHub before use. Under `--yes` or in CI, a token borrowed from these variables or from `gh` is used only when you name the source with `--only`, or name a GitHub organization with `--org`. Run `trustabl-discover connect github` to store a credential in the OS keychain.
 
 ## Least permissions
 

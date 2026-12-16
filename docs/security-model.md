@@ -4,7 +4,7 @@ This page is for security teams. It says what Trustabl Discover reads, what it n
 
 ## What it is
 
-Trustabl Discover is one program. It runs when you start it, prints its output and exits. It installs nothing, and it leaves no service, background process or scheduled task. It runs with the rights of the account that starts it. Run as an administrator, the machine scan reads every account's home.
+Trustabl Discover is one program. It runs when you start it, writes or prints its report, and exits. It installs nothing, and it leaves no service, background process or scheduled task. It runs with the rights of the account that starts it. Run as an administrator, the machine scan reads every account's home.
 
 ## What each command reads and calls
 
@@ -12,7 +12,7 @@ Trustabl Discover is one program. It runs when you start it, prints its output a
 |---|---|---|
 | `endpoint` | Names and settings on this machine: apps, packages and editor extensions, whether config files exist, process names and paths, MCP server lists, Claude Code and Codex settings, and each account's git email. See [endpoint.md](endpoint.md). | None, unless `--push` is given. It runs no other program. |
 | `code` | Manifests, imports, MCP client configs, coding-agent setup files, A2A agent cards, deploy files and CODEOWNERS in the repos you name. It runs `git` to read a repo's remote and who committed to a file, and the Analyzer when it is installed, which reads the repo's source files. See [code-scan.md](code-scan.md). | None, unless `--push` is given. `git` runs with its network protocols turned off, and the Analyzer with rule updates and telemetry off. |
-| (the run) | Everything the `endpoint` and `code` rows above read, from this machine and the repos it scans, with the same limits. For each source it finds, only what that source's connector asks for, with the least permissions on its page in [connectors](connectors/README.md). See [run.md](run.md). | Read-only calls to the sources it connects, and the Console address you give to `--push`. The machine and code scans make none. `git` and the Analyzer run as in the `code` row. With `--base`, `git` also reads the base commit into a temporary folder it then deletes. |
+| (the run) | Everything the `endpoint` and `code` rows above read, from this machine and the repos it scans, with the same limits. To find sources, it reads what the `doctor` row lists, and may run the same tools. For each source it connects, only what that source's connector asks for, with the least permissions on its page in [connectors](connectors/README.md). See [run.md](run.md). | Read-only calls to the sources it finds, to check a credential and to read the connected ones. For `--org`, `git` clones each candidate repo over https (see [org-scan.md](org-scan.md)). The Console address you give to `--push`. The machine and code scans make none: on local repos, `git` and the Analyzer run as in the `code` row. With `--base`, `git` also reads the base commit into a temporary folder it then deletes. |
 | `push` | The report file you name. | The Trustabl Console address you give. |
 | `doctor` | Files, installed apps, running processes, programs on PATH and environment variables, to find sources and their credentials, and the OS keychain. To find a signed-in session it may run a service's own command line tool, such as `az` or `sf`, but not when it runs as root, as SYSTEM or elevated. | A read-only call to a service, to check a credential it found. |
 | `connect`, `disconnect` | The credential you type at a hidden prompt, and the OS keychain. | None. |
@@ -44,7 +44,7 @@ Connectors for services make read-only calls only, with the least permissions li
 
 ## Where data is kept
 
-- **Reports** from `endpoint` and `code` go to stdout, and Discover keeps no copy. The run writes its report as files, in a folder only you can read (mode 0700), each readable by you only (mode 0600), and warns when that folder is inside a git work tree. A report names people and devices, so keep it where only the people who need it can read it. [deploying-to-employees.md](deploying-to-employees.md) lists those fields.
+- **Reports** from `endpoint` and `code` go to stdout, and Discover keeps no copy. The run writes its report as files, each readable by you only (mode 0600), in a folder it makes private (mode 0700) or one that already exists, and warns when that folder is inside a git work tree. On Linux and macOS, an existing folder that other users can write to is refused. A report names people and devices, so keep it where only the people who need it can read it. [deploying-to-employees.md](deploying-to-employees.md) lists those fields.
 - **State** lives in a folder only your account can read, holds no credentials and no observations, and is refused on Linux and macOS when other users can write to it. The run keeps it. `endpoint` and `code` do not use it. See [state.md](state.md).
 - **Credentials** live in the macOS Keychain, the Windows Credential Manager or the Linux Secret Service, under the service name `trustabl-discover`. There is no plaintext fallback.
 - **Feedback files** go to `trustabl-discover-feedback/` in the folder where you run `feedback`, readable only by your account. Read one before you share it.

@@ -6,7 +6,7 @@ How large a run Trustabl Discover v1 handles, what it costs in time, memory and 
 
 Runs of up to **100,000 agents**, the largest size measured. Larger runs are not measured.
 
-At that size the run's own work (correlating, scoring, and writing the JSON and SARIF reports) took about a minute and at most 2.5 GiB of memory, and the JSON report was 163 MiB. The time the connectors take to read your sources comes on top: a connector's pass may run 10 minutes by default, a pass over the repos of a large org up to 6 hours, and the machine scan 5 minutes.
+At that size the run's own work (correlating, scoring, and writing the JSON and SARIF reports) took about a minute and at most 2.5 GiB of memory, and the JSON report was 163 MiB. The time the connectors take to read your sources comes on top: a connector's pass may run up to 10 minutes, a pass over the repos of a large org up to 6 hours, and the machine scan 5 minutes.
 
 Time and memory grow in a straight line with the number of agents: about half a millisecond and 25 KiB of memory for each one.
 

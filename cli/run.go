@@ -47,6 +47,8 @@ func addDiscoverFlags(cmd *cobra.Command, f *discoverFlags) {
 	fl.StringArrayVar(&f.repos, "repo", nil, "scan the local repo at `PATH` (repeatable; default: the current folder when it is in a git work tree)")
 	fl.StringArrayVar(&f.orgs, "org", nil, "scan every repo of an organization, as `PROVIDER:NAME` such as github:acme (repeatable)")
 	addSourceFlags(cmd, &f.src)
+	// In a run, --org names its code host as --only does.
+	fl.Lookup("yes").Usage = "no prompts; a borrowed credential is used only for a source named with --only or --org"
 	fl.BoolVar(&f.noEndpoint, "no-endpoint", false, "do not scan this machine")
 	fl.BoolVar(&f.noAnalyze, "no-analyze", false, "do not run the Analyzer; repos are then reported as candidates")
 	fl.StringVar(&f.push, "push", "", "send the report to the Trustabl Console at `URL` (token in "+report.TokenVariable+")")

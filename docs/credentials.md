@@ -34,7 +34,7 @@ To add a skipped source later, run `trustabl-discover connect <id>`.
 
 ## Unattended runs
 
-With `--yes`, or when a CI variable is set, nothing is asked. Credentials from `TRUSTABL_` variables or the keychain are used as usual. A credential borrowed from elsewhere on the machine, such as another tool's variables (`AZURE_CLIENT_SECRET`, `AWS_ACCESS_KEY_ID`) or a CLI session, is used only for a source you name with `--only`, because it was not made for this tool and may be able to write.
+With `--yes`, or when a CI variable is set, nothing is asked. Credentials from `TRUSTABL_` variables or the keychain are used as usual. A credential borrowed from elsewhere on the machine, such as another tool's variables (`AZURE_CLIENT_SECRET`, `AWS_ACCESS_KEY_ID`) or a CLI session, is used only for a source you name with `--only`, or in the discovery run for the code host of an organization you name with `--org`, because it was not made for this tool and may be able to write.
 
 When Discover runs as root, as SYSTEM, or elevated, it does not run programs found on PATH, so no CLI session is borrowed.
 

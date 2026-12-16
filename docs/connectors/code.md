@@ -4,7 +4,7 @@ Source id `code`. Fills: found, identity, access, risk. Mode: snapshot.
 
 **Untested, use at your own risk.** The code scan has not had its live check on real repos yet. Its tests run on fixture repos. If you run it, please [send feedback](#feedback).
 
-It looks through repos already on your machine for AI agents and prints one report. It makes no network call unless you send the report with `--push`. For detail, see [Code scan](../code-scan.md). The four org connectors ([GitHub](github.md), [GitLab](gitlab.md), [Azure DevOps](azure-devops.md), [Bitbucket](bitbucket.md)) clone repos and run this same scan on each clone.
+It looks through repos already on your machine for AI agents and prints one report. The discovery run does the same scan (see [run.md](../run.md)). It makes no network call unless you send the report with `--push`. For detail, see [Code scan](../code-scan.md). The four org connectors ([GitHub](github.md), [GitLab](gitlab.md), [Azure DevOps](azure-devops.md), [Bitbucket](bitbucket.md)) clone repos and run this same scan on each clone.
 
 ## What it reads
 

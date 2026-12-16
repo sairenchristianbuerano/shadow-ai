@@ -108,5 +108,5 @@ An organization with no repos, or only archived and empty ones, is a good run. I
 
 - `credential_refused`: the credential is wrong, expired or revoked. Give a new one.
 - `missing_permission` on `repos-not-scanned`: the credential can list a repo but not clone it. Give it read access to the repo.
-- `rate_limited`: the host's limit would outlast the run. Run again later, or give the run more time.
+- `rate_limited`: the host's limit would outlast the pass, which ends after 6 hours. Run again later.
 - `provider_error` with a message that git is not installed, or is older than 2.32: install or update git and run again.
