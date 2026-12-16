@@ -31,7 +31,7 @@ Connectors for the services below are built, but no command runs them yet. None 
 
 ## Quick start
 
-There is no release yet, so build from source. You need Go 1.25 or newer.
+There is no release yet, so build from source. You need Go 1.26 or newer.
 
 ```sh
 git clone https://github.com/trustabl/shadow-ai.git
