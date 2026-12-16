@@ -2,6 +2,7 @@ package run
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -187,5 +188,57 @@ func TestReadTree_NothingOutsideDst(t *testing.T) {
 	entries, _ := os.ReadDir(parent)
 	if len(entries) != 1 {
 		t.Fatalf("the parent folder holds %d entries", len(entries))
+	}
+}
+
+func TestReadTree_LeavesOutWhatTheScanNeverReads(t *testing.T) {
+	dir := newRepo(t)
+	put(t, dir, "app/a.py", "one")
+	put(t, dir, "vendor/lib/x.py", "skipped")
+	put(t, dir, "web/node_modules/y.js", "skipped")
+	put(t, dir, "big.txt", strings.Repeat("x", 2048))
+	id := commit(t, dir, "one")
+
+	dst := t.TempDir()
+	if err := readTree(context.Background(), dir, id, dst, 100, 1024, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dst, "app", "a.py")); err != nil {
+		t.Fatalf("app/a.py was not written: %v", err)
+	}
+	for _, rel := range []string{"vendor", "web/node_modules", "big.txt"} {
+		if _, err := os.Stat(filepath.Join(dst, filepath.FromSlash(rel))); err == nil {
+			t.Fatalf("%s was written", rel)
+		}
+	}
+}
+
+func TestReadTree_CapIsASentinel(t *testing.T) {
+	dir := newRepo(t)
+	put(t, dir, "a.py", "1")
+	put(t, dir, "b.py", "2")
+	id := commit(t, dir, "one")
+	err := readTree(context.Background(), dir, id, t.TempDir(), 1, 1<<20, 1<<20)
+	if !errors.Is(err, errTreeTooLarge) {
+		t.Fatalf("file cap: %v", err)
+	}
+	err = readTree(context.Background(), dir, id, t.TempDir(), 10, 1<<20, 1)
+	if !errors.Is(err, errTreeTooLarge) {
+		t.Fatalf("byte cap: %v", err)
+	}
+}
+
+func TestGitFailure_NotARepo(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	plain := t.TempDir()
+	_, err := ResolveBase(context.Background(), plain, "main")
+	if err == nil || !strings.Contains(err.Error(), "not a git repo") {
+		t.Fatalf("ResolveBase: %v", err)
+	}
+	err = ReadTree(context.Background(), plain, strings.Repeat("a", 40), t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "not a git repo") {
+		t.Fatalf("ReadTree: %v", err)
 	}
 }

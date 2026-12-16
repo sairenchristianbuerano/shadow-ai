@@ -7,7 +7,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/trustabl/shadow-ai/connector"
+	"github.com/trustabl/shadow-ai/connector/connectortest"
 	"github.com/trustabl/shadow-ai/repos"
 	"github.com/trustabl/shadow-ai/schema"
 )
@@ -72,5 +75,25 @@ func TestReposAdapter_RecordsWhatTheRunNeeds(t *testing.T) {
 	}
 	if len(s.results) != 2 {
 		t.Fatalf("results = %d", len(s.results))
+	}
+}
+
+func TestSwapRepos_LimitsOnlyNonRepoJobs(t *testing.T) {
+	other := connectortest.NewFake("platform:acme")
+	jobs := swapRepos([]connector.Job{
+		{Connector: other}, {Connector: repos.GitHub(nil)},
+	}, &repoScan{})
+	l, ok := jobs[0].Connector.(*limited)
+	if !ok || l.d != connector.DefaultTimeout {
+		t.Fatalf("a non-repo job is %T, limit %v", jobs[0].Connector, l)
+	}
+	if _, ok := jobs[1].Connector.(*limited); ok {
+		t.Fatal("a repo job was limited")
+	}
+}
+
+func TestNewRunner_PassTimeout(t *testing.T) {
+	if r := newRunner(Options{}, connector.ClientOptions{}, time.Now); r.Timeout != repos.PassTimeout {
+		t.Fatalf("Timeout = %v", r.Timeout)
 	}
 }

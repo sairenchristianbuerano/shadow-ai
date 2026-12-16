@@ -22,6 +22,44 @@ import (
 // fetches, so the person fetches it first.
 var ErrBaseMissing = errors.New("run: the base is not in this clone")
 
+// errTreeTooLarge is a base tree past the finder's file or byte cap. BaseShapes
+// treats it as a base it could not read in full, not as a failed run.
+var errTreeTooLarge = errors.New("the base tree is larger than this tool reads")
+
+// skipDirs is a copy of the folders the code scan's walker never enters (see
+// skipDirs in code/walk.go; keep the two in step). The base copy must leave out
+// what the walker never reads, so a vendored or built folder costs neither
+// disk nor the caps.
+var skipDirs = map[string]bool{
+	".git": true, "node_modules": true, ".venv": true, "venv": true,
+	"__pycache__": true, "site-packages": true, ".tox": true, ".nox": true,
+	"bower_components": true, "vendor": true, ".terraform": true,
+	".next": true, ".nuxt": true, "dist": true, "build": true, "target": true,
+	".gradle": true, ".idea": true, ".mypy_cache": true, ".pytest_cache": true,
+	".cache": true,
+}
+
+// inSkippedDir reports whether a tree path has a folder segment the walker
+// never enters. The last segment is the file and is not a folder.
+func inSkippedDir(p string) bool {
+	parts := strings.Split(p, "/")
+	for _, d := range parts[:len(parts)-1] {
+		if skipDirs[d] {
+			return true
+		}
+	}
+	return false
+}
+
+// gitFailure turns a git exit status into a message a person can act on.
+func gitFailure(err error) error {
+	var ee *gitExitError
+	if errors.As(err, &ee) && ee.Code == 128 {
+		return errors.New("git could not read this repo (it is not a git repo, or another user owns it; the tool ignores your git config, so safe.directory does not apply)")
+	}
+	return err
+}
+
 const (
 	gitQuickTimeout = 30 * time.Second
 	gitTreeTimeout  = 10 * time.Minute
@@ -60,7 +98,8 @@ func gitEnv() []string {
 }
 
 // gitCommand builds a read-only git call in repo. A repo's own config cannot
-// start a program.
+// start a program. "-c protocol.allow=never" is the guard that stops any fetch
+// on every git version; GIT_NO_LAZY_FETCH=1 only helps git 2.44 and newer.
 func gitCommand(ctx context.Context, repo string, args ...string) (*exec.Cmd, error) {
 	bin, err := exec.LookPath("git")
 	if err != nil {
@@ -148,7 +187,7 @@ func ResolveBase(ctx context.Context, repo, ref string) (string, error) {
 		if errors.As(err, &ee) && ee.Code == 1 {
 			return "", ErrBaseMissing
 		}
-		return "", fmt.Errorf("the base REF could not be read: %w", err)
+		return "", fmt.Errorf("the base REF could not be read: %w", gitFailure(err))
 	}
 	id := strings.TrimSpace(string(out))
 	if !isHex(id) || (len(id) != 40 && len(id) != 64) {
@@ -209,15 +248,19 @@ func windowsUnsafe(name string) bool {
 	}
 }
 
-// listTree reads the regular files of a commit under repo's folder. Links and submodules are not
-// listed, and neither is a path that cannot be written safely.
-func listTree(ctx context.Context, repo, commit string, maxFiles int) ([]treeFile, error) {
+// listTree reads the regular files of a commit under repo's folder, with
+// their sizes. Links and submodules are not listed, nor a path that cannot be
+// written safely, nor a file in a folder the code scan never enters, nor a
+// file larger than maxFile. Only what would be written is counted against
+// maxFiles and maxTotal; past either, it gives errTreeTooLarge.
+func listTree(ctx context.Context, repo, commit string, maxFiles int, maxFile, maxTotal int64) ([]treeFile, error) {
 	out, err := gitOutput(ctx, repo, gitTreeTimeout, gitListMax,
-		"ls-tree", "-r", "-z", commit)
+		"ls-tree", "-r", "-z", "-l", commit)
 	if err != nil {
-		return nil, fmt.Errorf("the base tree could not be listed: %w", err)
+		return nil, fmt.Errorf("the base tree could not be listed: %w", gitFailure(err))
 	}
 	var files []treeFile
+	var total int64
 	for _, rec := range bytes.Split(out, []byte{0}) {
 		if len(rec) == 0 {
 			continue
@@ -227,18 +270,26 @@ func listTree(ctx context.Context, repo, commit string, maxFiles int) ([]treeFil
 			return nil, errors.New("the base tree listing is not in the form this tool reads")
 		}
 		fields := strings.Fields(string(meta))
-		if len(fields) != 3 {
+		if len(fields) != 4 {
 			return nil, errors.New("the base tree listing is not in the form this tool reads")
 		}
 		mode, typ, id := fields[0], fields[1], fields[2]
 		if typ != "blob" || (mode != "100644" && mode != "100755") {
 			continue // links, submodules
 		}
-		if !isHex(id) || !safeTreePath(string(path)) {
+		size, err := strconv.ParseInt(fields[3], 10, 64)
+		if err != nil || size < 0 {
+			return nil, errors.New("the base tree listing is not in the form this tool reads")
+		}
+		if !isHex(id) || !safeTreePath(string(path)) || inSkippedDir(string(path)) || size > maxFile {
 			continue
 		}
 		if len(files) >= maxFiles {
-			return nil, fmt.Errorf("the base tree holds more than %d files", maxFiles)
+			return nil, errTreeTooLarge
+		}
+		total += size
+		if total > maxTotal {
+			return nil, errTreeTooLarge
 		}
 		files = append(files, treeFile{id: id, path: string(path)})
 	}
@@ -249,14 +300,20 @@ func listTree(ctx context.Context, repo, commit string, maxFiles int) ([]treeFil
 // be empty. When repo is a folder inside a work tree, only that folder's files
 // are written, with paths relative to it, as the scan of head sees them. It reads the object database only: the work tree and the index of
 // repo are not touched. Links, submodules and paths that could leave dst are
-// not written. It stops with an error past the finder's limits. The caller
+// not written, nor files in folders the code scan never enters, nor files over
+// its size limit. It gives errTreeTooLarge past the finder's file or byte caps. The caller
 // makes dst and removes it.
 func ReadTree(ctx context.Context, repo, commit, dst string) error {
+	limits := code.DefaultLimits()
+	return readTree(ctx, repo, commit, dst, limits.MaxEntries, limits.MaxFileBytes, limits.MaxTotalBytes)
+}
+
+// readTree is ReadTree with the caps as arguments, so a test can use small ones.
+func readTree(ctx context.Context, repo, commit, dst string, maxFiles int, maxFile, maxTotal int64) error {
 	if !isHex(commit) {
 		return errors.New("the base commit is not an object id")
 	}
-	limits := code.DefaultLimits()
-	files, err := listTree(ctx, repo, commit, limits.MaxEntries)
+	files, err := listTree(ctx, repo, commit, maxFiles, maxFile, maxTotal)
 	if err != nil {
 		return err
 	}
@@ -289,7 +346,7 @@ func ReadTree(ctx context.Context, repo, commit, dst string) error {
 		w.Flush()
 		stdin.Close()
 	}()
-	werr := writeBlobs(bufio.NewReader(stdout), files, dst, limits.MaxTotalBytes)
+	werr := writeBlobs(bufio.NewReader(stdout), files, dst, maxTotal)
 	if werr != nil {
 		cancel()
 	}
@@ -327,7 +384,7 @@ func writeBlobs(r *bufio.Reader, files []treeFile, dst string, maxTotal int64) e
 		}
 		total += size
 		if total > maxTotal {
-			return fmt.Errorf("the base tree is larger than %d bytes", maxTotal)
+			return errTreeTooLarge
 		}
 		if err := writeOne(r, filepath.Join(dst, filepath.FromSlash(f.path)), size); err != nil {
 			return err

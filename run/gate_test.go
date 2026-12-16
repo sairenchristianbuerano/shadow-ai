@@ -178,3 +178,23 @@ func TestBaseShapes_Incomplete(t *testing.T) {
 		t.Fatalf("incomplete = %v", incomplete)
 	}
 }
+
+func TestBaseShapes_CapHitIsIncomplete(t *testing.T) {
+	dir := newRepo(t)
+	put(t, dir, "requirements.txt", "openai-agents\n")
+	put(t, dir, "a.py", "print(1)")
+	id := commit(t, dir, "base")
+	b := embeddedBundle(t)
+	_, incomplete, err := BaseShapes(t.Context(), BaseOptions{
+		Repos:  []BaseRepo{{Path: dir, Name: "github.com/acme/a", Commit: id}},
+		Bundle: b, NoAnalyze: true, Now: bundleDay(t, b).AddDate(0, 0, 3),
+		Collector: "night", ToolVersion: "1.0.0", RunID: strings.Repeat("ab", 16),
+		maxFiles: 1,
+	})
+	if err != nil {
+		t.Fatalf("a cap hit failed the run: %v", err)
+	}
+	if !slices.Equal(incomplete, []string{"github.com/acme/a"}) {
+		t.Fatalf("incomplete = %v", incomplete)
+	}
+}

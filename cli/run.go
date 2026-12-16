@@ -232,9 +232,19 @@ func runDiscovery(cmd *cobra.Command, f *discoverFlags, now func() time.Time, d 
 			fmt.Fprintln(stderr, note)
 		}
 	}
+	gateBlind := false
 	if f.failOn != "" {
 		if err := report.Gate(stdout, f.failOn, met); err != nil {
 			return err
+		}
+		if !codeUsed(final.Sources) {
+			switch {
+			case f.baseSet:
+				gateBlind = true
+				fmt.Fprintln(stderr, "trustabl-discover: the code scan was not read in full, so the gate cannot pass; install the Analyzer and run without --no-analyze")
+			case report.ReadInFull(final.Sources):
+				fmt.Fprintln(stderr, "note: the code scan was not read in full, so the gate did not judge agents in code")
+			}
 		}
 	}
 	pushFailed := false
@@ -261,13 +271,23 @@ func runDiscovery(cmd *cobra.Command, f *discoverFlags, now func() time.Time, d 
 		fmt.Fprintf(stderr, "warning: the state could not be saved: %v\n", err)
 	}
 	if code := report.ExitCode(report.Outcome{
-		NoneInFull: !report.ReadInFull(final.Sources),
+		NoneInFull: gateBlind || !report.ReadInFull(final.Sources),
 		PushFailed: pushFailed,
 		FailOnMet:  len(met) > 0,
 	}); code != report.ExitOK {
 		return &exitError{code: code}
 	}
 	return nil
+}
+
+// codeUsed reports whether the code scan's entry was read in full.
+func codeUsed(sources []schema.SourceEntry) bool {
+	for _, s := range sources {
+		if s.ID == code.ConnectorID {
+			return s.Status == connector.StatusUsed
+		}
+	}
+	return false
 }
 
 // localRepoInputs is the repos the code scan reads from this machine: the

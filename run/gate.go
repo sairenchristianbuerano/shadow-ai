@@ -127,6 +127,8 @@ type BaseOptions struct {
 	AnalyzerPath                  string
 	Now                           time.Time
 	Collector, ToolVersion, RunID string
+
+	maxFiles int // test hook: a smaller file cap for the base tree; 0 is the default
 }
 
 // BaseShapes reads and scans each repo's base the way the run scans head, from
@@ -140,6 +142,11 @@ func BaseShapes(ctx context.Context, o BaseOptions) (shapes map[string]string, i
 	shapes = map[string]string{}
 	for _, repo := range o.Repos {
 		res, rep, err := scanBase(ctx, o, repo)
+		if errors.Is(err, errTreeTooLarge) {
+			// Too big to read in full: every agent of this repo counts.
+			incomplete = append(incomplete, repo.Name)
+			continue
+		}
 		if err != nil {
 			return nil, nil, err
 		}
@@ -164,7 +171,14 @@ func scanBase(ctx context.Context, o BaseOptions, repo BaseRepo) (*code.Result, 
 		return nil, nil, errors.New("a folder for the base could not be made")
 	}
 	defer os.RemoveAll(dir)
-	if err := ReadTree(ctx, repo.Path, repo.Commit, dir); err != nil {
+	var rerr error
+	if o.maxFiles > 0 {
+		lim := code.DefaultLimits()
+		rerr = readTree(ctx, repo.Path, repo.Commit, dir, o.maxFiles, lim.MaxFileBytes, lim.MaxTotalBytes)
+	} else {
+		rerr = ReadTree(ctx, repo.Path, repo.Commit, dir)
+	}
+	if err := rerr; err != nil {
 		return nil, nil, fmt.Errorf("the base of %s: %w", repo.Path, err)
 	}
 	res, err := code.Scan(ctx, code.Options{

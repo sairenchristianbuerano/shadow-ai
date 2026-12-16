@@ -2,10 +2,14 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -42,7 +46,8 @@ func newRootWith(now func() time.Time, d deps) *cobra.Command {
 			"a risk score, and writes the report files. It makes read-only calls only. With --push it\n" +
 			"then sends the report to a Trustabl Console.\n\n" +
 			"Exit codes: 0 the report was written and a source was read in full, 2 bad flags or an\n" +
-			"internal error, 5 the report was written but no source was read in full, 6 the push failed.",
+			"internal error, 4 --fail-on was met, 5 the report was written but no source was read in full,\n" +
+			"6 the push failed.",
 		// Cobra's own check for a root command with subcommands rejects an
 		// unknown command and names the closest one.
 		Args:          rootArgs,
@@ -105,7 +110,11 @@ func newHelpCommand(root *cobra.Command) *cobra.Command {
 // trustabl-discover command clears it in its main function. A program that
 // calls Run decides this for itself.
 func Run(args []string, stdout, stderr io.Writer) int {
-	return run(args, stdout, stderr, time.Now)
+	// Ctrl-C or SIGTERM cancels the run's context, so the run stops and its
+	// deferred cleanup (the folder of a base tree) still runs.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return runWithContext(ctx, args, stdout, stderr, time.Now, defaultDeps())
 }
 
 func run(args []string, stdout, stderr io.Writer, now func() time.Time) int {
@@ -114,11 +123,16 @@ func run(args []string, stdout, stderr io.Writer, now func() time.Time) int {
 
 // runWith is run with injected dependencies.
 func runWith(args []string, stdout, stderr io.Writer, now func() time.Time, d deps) int {
+	return runWithContext(context.Background(), args, stdout, stderr, now, d)
+}
+
+// runWithContext is runWith under a context that ends the run when it is done.
+func runWithContext(ctx context.Context, args []string, stdout, stderr io.Writer, now func() time.Time, d deps) int {
 	root := newRootWith(now, d)
 	root.SetArgs(args)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
-	if err := root.Execute(); err != nil {
+	if err := root.ExecuteContext(ctx); err != nil {
 		var ee *exitError
 		if errors.As(err, &ee) {
 			if ee.msg != "" {

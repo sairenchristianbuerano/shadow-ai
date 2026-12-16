@@ -100,12 +100,8 @@ func Discover(ctx context.Context, o Options) (*Result, error) {
 	if len(jobs) > 0 {
 		client := o.Client
 		client.Now = clock
-		runner := connector.Runner{
-			Client: client, Endpoints: o.Endpoints, Hosts: o.Hosts,
-			Signatures: o.Bundle, Now: clock, Timeout: repos.PassTimeout, Log: o.Log,
-		}
 		var err error
-		results, err = runner.Run(ctx, jobs)
+		results, err = newRunner(o, client, clock).Run(ctx, jobs)
 		if err != nil {
 			return nil, err
 		}
@@ -296,4 +292,14 @@ func Discover(ctx context.Context, o Options) (*Result, error) {
 		return nil, err
 	}
 	return &Result{Report: built.Report, Passes: results, Code: codeRes, Gate: built.Gate, HeadShapes: headShapes}, nil
+}
+
+// newRunner builds the connector runner of a run. Its pass limit is
+// repos.PassTimeout, which the repo passes need; every other connector is
+// limited to connector.DefaultTimeout by swapRepos.
+func newRunner(o Options, client connector.ClientOptions, clock func() time.Time) *connector.Runner {
+	return &connector.Runner{
+		Client: client, Endpoints: o.Endpoints, Hosts: o.Hosts,
+		Signatures: o.Bundle, Now: clock, Timeout: repos.PassTimeout, Log: o.Log,
+	}
 }

@@ -397,3 +397,57 @@ func TestGate_BaseRunsWithoutAgents(t *testing.T) {
 		t.Fatalf("stdout = %q", stdout)
 	}
 }
+
+// agentRepo makes a git repo that names an agent framework and has a remote.
+func agentRepo(t *testing.T) string {
+	t.Helper()
+	dir := gitTestRepo(t)
+	if err := os.WriteFile(filepath.Join(dir, "requirements.txt"), []byte("openai-agents\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", "two"}} {
+		cmd := exec.Command("git", append([]string{"-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull,
+			"GIT_AUTHOR_NAME=Dana", "GIT_AUTHOR_EMAIL=dana@corp.test",
+			"GIT_COMMITTER_NAME=Dana", "GIT_COMMITTER_EMAIL=dana@corp.test")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	return dir
+}
+
+func TestGate_BaseWithoutCodeScanExits5(t *testing.T) {
+	repo := agentRepo(t)
+	out := filepath.Join(t.TempDir(), "r")
+	code, _, stderr := runDeps(emptyDeps(t), "--no-endpoint", "--repo", repo, "--no-analyze",
+		"--fail-on", "high", "--base", "HEAD~1", "--out", out)
+	if code != 5 {
+		t.Fatalf("exit %d, want 5, stderr %q", code, stderr)
+	}
+	want := "trustabl-discover: the code scan was not read in full, so the gate cannot pass; install the Analyzer and run without --no-analyze"
+	if !strings.Contains(stderr, want) {
+		t.Fatalf("stderr = %q", stderr)
+	}
+}
+
+func TestGate_NoBaseNoteWhenCodeNotRead(t *testing.T) {
+	f := fakeSource("okta")
+	f.SyncFunc = func(context.Context, connector.Input) (*connector.Output, error) {
+		return &connector.Output{Read: 1}, nil
+	}
+	m := detecttest.Machine{GOOS: "linux", Home: t.TempDir(),
+		Vars: map[string]string{detect.VarName("okta", "token"): "tok-" + t.Name()}}
+	repo := agentRepo(t)
+	out := filepath.Join(t.TempDir(), "r")
+	code, _, stderr := runDeps(testDeps(t, registryOf(t, f), m),
+		"--no-endpoint", "--yes", "--repo", repo, "--no-analyze", "--fail-on", "high", "--out", out)
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+	if !strings.Contains(stderr, "note: the code scan was not read in full, so the gate did not judge agents in code") {
+		t.Fatalf("stderr = %q", stderr)
+	}
+}
