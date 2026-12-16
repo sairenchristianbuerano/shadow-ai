@@ -16,7 +16,7 @@ import (
 	"github.com/trustabl/shadow-ai/state"
 )
 
-// Build turns an agent's observations into the facts the score reads. The run
+// A run turns an agent's observations into the facts the score reads. It
 // judges only what this build can judge, and only from a source whose sources
 // entry claims the column's role and that read the agent in full:
 //

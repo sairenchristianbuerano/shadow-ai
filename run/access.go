@@ -103,6 +103,8 @@ func tokenTouches(kind string, values []string) []schema.Touch {
 func machineView(b *signatures.Bundle, m *endpoint.Result, clients []string) view {
 	var names []string
 	matched := false
+	// A client has one record per machine, so the servers of every home on
+	// the machine join that record.
 	for _, u := range m.MCP {
 		if !slices.Contains(clients, u.Client) {
 			continue
@@ -231,14 +233,19 @@ func grantView(members []int, observations []schema.Observation, judged bool) (v
 		}
 	}
 	// Any write or admin scope is found, read in full or not. None found needs
-	// a source that read the agent in full and a scope list on every grant.
+	// a source that read the agent in full, a scope list on every grant, and
+	// only scopes known to read: a scope this build does not know may write.
+	known := !empty
 	for _, s := range scopes {
 		if risk.PrivilegedScope(s) {
 			v.priv = risk.Found
 			break
 		}
+		if !risk.ReadScope(s) {
+			known = false
+		}
 	}
-	if v.priv != risk.Found && judged && !empty {
+	if v.priv != risk.Found && judged && known {
 		v.priv = risk.NoneFound
 	}
 	return v, true
