@@ -394,6 +394,7 @@ func TestDiscover_DetectionStatuses(t *testing.T) {
 	for _, s := range []string{
 		detect.StatusReady, detect.StatusMissing, detect.StatusIncomplete, detect.StatusRefused,
 		detect.StatusFailed, detect.StatusNotDetected, detect.StatusLeftOut, detect.StatusNotNamed,
+		detect.StatusNoHosts,
 	} {
 		p.Sources = append(p.Sources, detect.Source{ID: strings.ReplaceAll(s, " ", "-"), Status: s})
 	}
@@ -406,6 +407,7 @@ func TestDiscover_DetectionStatuses(t *testing.T) {
 		"not-detected":     {"skipped", ""},
 		"left-out":         {"skipped", ""},
 		"not-named":        {"skipped", ""},
+		"no-hosts":         {"skipped", ""},
 	}
 	skips := planSkips(&p)
 	if len(skips) != len(wants) {

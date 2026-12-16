@@ -172,6 +172,7 @@ func runDiscovery(cmd *cobra.Command, f *discoverFlags, now func() time.Time, d 
 		Skip:     f.src.skip,
 		Named:    append(slices.Clone(f.src.only), orgIDs...),
 		Builtin:  scanIDs,
+		Hosts:    d.hosts,
 		Client:   connector.NewClient(clientOpts),
 	})
 	if err != nil {
@@ -433,7 +434,7 @@ func planSkips(p *detect.Plan) []discover.Skip {
 		case detect.StatusFailed:
 			out = append(out, discover.Skip{ID: s.ID, Status: connector.StatusFailed,
 				Problem: connector.Problemf(connector.CodeProviderError, "detection failed")})
-		default: // not detected, left out, not named
+		default: // not detected, left out, not named, no hosts
 			out = append(out, discover.Skip{ID: s.ID, Status: "skipped"})
 		}
 	}

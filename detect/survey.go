@@ -25,6 +25,10 @@ const (
 	StatusNotDetected = "not detected"
 	StatusLeftOut     = "left out"
 	StatusNotNamed    = "not named"
+	// StatusNoHosts is a source that reads only hosts (connector.NeedHosts)
+	// with none to read: none listed in its hosts setting, none given to the
+	// run, and no connected source that finds hosts. The run would skip it.
+	StatusNoHosts = "no hosts"
 )
 
 const (
@@ -104,6 +108,10 @@ type Options struct {
 	// the survey reads none of them: an Only list that names nothing else
 	// leaves every connector out.
 	Builtin []string
+	// Hosts are hosts the run reads besides those in a source's hosts
+	// setting and those its sources find. A source that reads only hosts is
+	// connected when there is one.
+	Hosts []string
 }
 
 // Plan is the survey's answer: one Source for each connector, in id order.
@@ -373,5 +381,36 @@ func Survey(ctx context.Context, o Options) (*Plan, error) {
 		}
 		plan.Sources = append(plan.Sources, src)
 	}
+	settleHosts(plan.Sources, o.Hosts)
 	return plan, nil
+}
+
+// settleHosts marks each connected source that reads only hosts
+// (connector.NeedHosts) StatusNoHosts when it has none to read: none listed
+// in its hosts setting, none in hosts, and no connected source that finds
+// hosts (connector.FindsHosts). A source so marked is connected again once it
+// has one, as when a source that finds hosts was connected at a prompt.
+func settleHosts(sources []Source, hosts []string) {
+	finder := len(hosts) > 0
+	for _, s := range sources {
+		if s.Status == StatusReady && connector.FindsHosts(s.Info.Category) {
+			finder = true
+		}
+	}
+	for i := range sources {
+		s := &sources[i]
+		if !slices.Contains(s.Info.Needs, connector.NeedHosts) {
+			continue
+		}
+		// The setting has the need's name, as the run reads it.
+		has := finder || len(connector.SplitList(s.Settings[connector.NeedHosts])) > 0
+		switch {
+		case s.Status == StatusReady && !has:
+			s.Status = StatusNoHosts
+			s.Why = "no host to read: list hosts in " + VarName(s.ID, connector.NeedHosts) +
+				", or connect an identity, cloud or builder source"
+		case s.Status == StatusNoHosts && has:
+			s.Status, s.Why = StatusReady, ""
+		}
+	}
 }
