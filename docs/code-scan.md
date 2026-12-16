@@ -155,9 +155,10 @@ Keys:
 A report holds at most 1000 observations. Past that, the rest are left out
 and `skipped_cap` is named.
 
-Each agent also has findings counts, a privileged mark and tools (info is not
-counted). These are in the scan's typed result, not in the `code` report,
-since the version 2 report has no agent field for them yet. The discovery
+Each agent also has findings counts, a privileged mark, tools and MCP server
+classes (info is not counted). These are in the scan's typed result, not in
+the `code` report, since the version 2 report has no agent field for them
+yet. The discovery
 run uses them to score each agent. The findings counts are the
 agent-scope findings on its file within its line range, plus the tool-scope
 findings for tools it references by name. An agent is marked privileged when
@@ -165,6 +166,9 @@ it references a tool of kind `shell_invocation`, a tool whose
 `facts.shells_out` is `"true"`, or a hosted `ShellTool`, `LocalShellTool`,
 `ComputerTool`, `CodeInterpreterTool` or `ApplyPatchTool`. An agent the
 Analyzer could not read fully (`opaque`) leaves that check incomplete.
+The run makes the tools, with the hosted tools, the agent's touches. An MCP
+server is named by its class, since the Analyzer gives no server names, and
+an MCP server makes the agent's reach found.
 
 ## Setups and parts
 

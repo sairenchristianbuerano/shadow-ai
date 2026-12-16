@@ -16,14 +16,23 @@ import (
 	"github.com/trustabl/shadow-ai/state"
 )
 
-// What no package does yet is turn an agent's observations into the facts the
-// score reads. The run judges only what this build can judge, and only from a
-// source whose sources entry claims the column's role and that read the agent
-// in full: privileged access and risks from the code scan and the Analyzer,
-// for agents in code, and controls from this machine's managed settings, for
-// the coding agents on it. Touches and reach come from the machine's MCP
-// configs, the code scan and OAuth grants. Every other column is "not
-// checked", and the score says so.
+// Build turns an agent's observations into the facts the score reads. The run
+// judges only what this build can judge, and only from a source whose sources
+// entry claims the column's role and that read the agent in full:
+//
+//   - the machine scan gives the coding agents on this machine their touches,
+//     reach and privileged access (from the MCP servers their clients declare
+//     and the settings as the client applies them), their parts, and their
+//     controls from the managed settings;
+//   - the code scan and the Analyzer give agents in code their touches, reach,
+//     privileged access and risks;
+//   - OAuth grants give the agents they are tied to their touches, reach and
+//     privileged access (write or admin scopes).
+//
+// The enforcement point of each agent comes from the detection data. Vault
+// items, cloud resources, known vulnerabilities and departed owners have no
+// source in this build: what they would fill stays "not checked", and the
+// score says so.
 
 // Source is where one observation came from.
 type Source struct {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/trustabl/shadow-ai/e2e/fakeorg"
 	"github.com/trustabl/shadow-ai/report"
 	"github.com/trustabl/shadow-ai/report/pushtest"
+	"github.com/trustabl/shadow-ai/risk"
 	"github.com/trustabl/shadow-ai/schema"
 )
 
@@ -52,6 +54,10 @@ func TestRun_FixtureOrg(t *testing.T) {
 	}
 	checkSources(t, out.report, fake, fixturePartly)
 	checkAgents(t, out.report)
+	checkScoreFacts(t, out.report)
+	if !strings.Contains(out.summary, "Owner is blank for 25 of 40 agents. Fix: agent-365 (partly read).") {
+		t.Errorf("the summary hint does not name the one source that can fill the owner:\n%s", out.summary)
+	}
 	checkJSON(t, out)
 	checkSARIF(t, out)
 	checkPush(t, out, console)
@@ -123,6 +129,87 @@ func checkAgents(t *testing.T, r *schema.Report) {
 		if strings.HasPrefix(o.Source, "device:") && o.Source != strings.ToLower(o.Source) {
 			t.Errorf("observation %q keeps the device name in capitals: %s", o.Name, o.Source)
 		}
+	}
+}
+
+// checkScoreFacts: what the run derives for the agents the fixture org is
+// known for. Claude Code reaches three MCP servers and may run any shell
+// command; Codex has approvals and the sandbox off; the agents only Fleet
+// lists were not read on a machine; a personal agent read by Okta touches its
+// grant scopes.
+func checkScoreFacts(t *testing.T, r *schema.Report) {
+	t.Helper()
+	touches := func(a schema.Agent, kind string) []string {
+		var out []string
+		for _, x := range a.Touches {
+			if x.Kind == kind {
+				out = append(out, x.Value)
+			}
+		}
+		return out
+	}
+	has := slices.Contains[[]string]
+
+	claude := agentNamed(t, r, "Claude Code")
+	if got := touches(claude, "mcp_server"); strings.Join(got, ",") != "docs,github,wiki" {
+		t.Errorf("Claude Code mcp_server touches %v, want docs, github, wiki", got)
+	}
+	if p, _ := points(claude, risk.FactorPrivileged); p != 20 {
+		t.Errorf("Claude Code privileged_access scores %d, want 20", p)
+	}
+	if p, _ := points(claude, risk.FactorSensitiveReach); p != 20 {
+		t.Errorf("Claude Code sensitive_reach scores %d, want 20", p)
+	}
+	if claude.Action != "manage_in_trustabl" {
+		t.Errorf("Claude Code action %q, want manage_in_trustabl", claude.Action)
+	}
+	for _, col := range []string{"touches", risk.FactorPrivileged, risk.FactorSensitiveReach} {
+		if has(claude.NotChecked, col) {
+			t.Errorf("Claude Code: %s is not checked (not_checked %v)", col, claude.NotChecked)
+		}
+	}
+	if len(claude.Parts) != 7 {
+		t.Errorf("Claude Code has %d parts, want 7", len(claude.Parts))
+	}
+
+	codex := agentNamed(t, r, "Codex")
+	if p, _ := points(codex, risk.FactorPrivileged); p != 20 {
+		t.Errorf("Codex privileged_access scores %d, want 20", p)
+	}
+	if len(codex.Touches) != 0 || has(codex.NotChecked, "touches") {
+		t.Errorf("Codex touches %v, not_checked %v; want none found and checked", codex.Touches, codex.NotChecked)
+	}
+	if codex.Action != "move_to_constrain" {
+		t.Errorf("Codex action %q, want move_to_constrain", codex.Action)
+	}
+
+	for _, name := range []string{"Aider", "Cursor"} {
+		a := agentNamed(t, r, name)
+		if !a.ThirdPartyOnly {
+			t.Errorf("%s is not third_party_only", name)
+		}
+		if a.PartsRead == nil || *a.PartsRead {
+			t.Errorf("%s parts_read %v, want false", name, a.PartsRead)
+		}
+		if a.Action != "move_to_constrain" {
+			t.Errorf("%s action %q, want move_to_constrain", name, a.Action)
+		}
+	}
+
+	var personal *schema.Agent
+	for i, a := range r.Agents {
+		if a.Name == "Claude" && len(a.Sources) == 1 && a.Sources[0] == "okta" {
+			personal = &r.Agents[i]
+		}
+	}
+	if personal == nil {
+		t.Fatal("no agent named Claude read only by okta")
+	}
+	if got := touches(*personal, "oauth_scope"); !has(got, "mcp.read") || !has(got, "tickets.read") {
+		t.Errorf("the personal agent's oauth_scope touches %v, want mcp.read and tickets.read", got)
+	}
+	if personal.Action != "move_to_constrain" {
+		t.Errorf("the personal agent's action %q, want move_to_constrain", personal.Action)
 	}
 }
 
