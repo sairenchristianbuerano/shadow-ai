@@ -3,7 +3,9 @@
 The `code` command looks through local repos for AI agents and prints one
 report on stdout. It reads files on your machine only. Discover makes no
 network calls itself, unless `--push` asks it to send the report to a
-Trustabl Console, and runs the Analyzer with `--no-rules-update`.
+Trustabl Console, and runs the Analyzer with `--no-rules-update`. The
+discovery run ([run.md](run.md)) does the same scan of the local repos, and
+of each repo it clones for `--org`.
 
 ```
 trustabl-discover code --repo ./agents --repo ./tools
@@ -154,8 +156,9 @@ A report holds at most 1000 observations. Past that, the rest are left out
 and `skipped_cap` is named.
 
 Each agent also has findings counts, a privileged mark and tools (info is not
-counted). These are in the scan's typed result only, since the version 2
-report has no agent field for them yet. The findings counts are the
+counted). These are in the scan's typed result, not in the `code` report,
+since the version 2 report has no agent field for them yet. The discovery
+run uses them to score each agent. The findings counts are the
 agent-scope findings on its file within its line range, plus the tool-scope
 findings for tools it references by name. An agent is marked privileged when
 it references a tool of kind `shell_invocation`, a tool whose

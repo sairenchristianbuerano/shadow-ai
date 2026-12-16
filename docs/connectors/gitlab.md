@@ -27,7 +27,7 @@ You need a group on gitlab.com or on your own GitLab server, and a token that ca
 | max_repos | `TRUSTABL_GITLAB_MAX_REPOS` | no | Most projects to clone in one run, 1 to 100000. Default 1000. |
 | token | `TRUSTABL_GITLAB_TOKEN` | yes | A token on one line, no spaces. |
 
-There is one credential form, a token. Detect looks for `GITLAB_TOKEN`, then the output of `glab config get token`. `GITLAB_HOST` picks a self-managed host for that lookup and fills the `url` setting. It checks the token with GitLab before use. Under `--yes` or in CI, a token borrowed from `GITLAB_TOKEN` or `glab` is used only when you name the source with `--only`. Run `trustabl-discover connect gitlab` to store a token in the OS keychain.
+There is one credential form, a token. Detect looks for `GITLAB_TOKEN`, then the output of `glab config get token`. `GITLAB_HOST` picks a self-managed host for that lookup and fills the `url` setting. It checks the token with GitLab before use. Under `--yes` or in CI, a token borrowed from `GITLAB_TOKEN` or `glab` is used only when you name the source with `--only`, or name a GitLab group with `--org`. Run `trustabl-discover connect gitlab` to store a token in the OS keychain.
 
 ## Least permissions
 

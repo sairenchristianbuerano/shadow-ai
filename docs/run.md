@@ -14,7 +14,7 @@ The report is written as files, not printed. The terminal gets a short summary a
 
 1. **Checks the flags.** A bad flag stops the run before anything is read or written.
 2. **Loads the detection data** and opens the [state](state.md) folder. A second run on the same folder stops with exit code 2.
-3. **Finds your sources.** It looks for credentials the way `doctor` does: environment variables, the OS keychain and a few tools you are already signed in to. In a terminal it may ask before it uses a credential or asks for one. `--yes` turns every prompt off, and then a credential borrowed from another tool is used only for a source named with `--only`. A source that needs a credential and has none is listed as not connected, and one the tool cannot find is listed as skipped. None is left out.
+3. **Finds your sources.** It looks for credentials the way `doctor` does: environment variables, the OS keychain and a few tools you are already signed in to. In a terminal it tells you once about each new source it finds, and asks for a credential when a source it found has none, or has one the service refused. `--yes` turns every prompt off. Under `--yes` or in CI, a credential borrowed from another tool is used only for a source named with `--only`, or for the code host of an organization named with `--org`. A source it finds without a credential is listed as not connected, and one it cannot find is listed as skipped. None is left out.
 4. **Reads the connected sources.** Each connector makes read-only calls to its service. The repos of an organization named with `--org` are read by its code host's connector, in the same pass.
 5. **Scans this machine,** as `endpoint` does. `--no-endpoint` skips it.
 6. **Scans your local repos,** as `code` does, with the Analyzer when it is installed.
@@ -58,7 +58,7 @@ The only call to anything Trustabl is the push, and only when you ask for it. Se
 
 ## Files
 
-The run writes `report.json` and `report.sarif` into the `--out` folder. Each file is readable by you only (mode 0600) and the folder too (mode 0700). A report names people and devices, so keep it where only the people who need it can read it. If the folder is inside a git work tree, the tool warns you, so the report does not get committed by mistake.
+The run writes `report.json` and `report.sarif` into the `--out` folder. Each file is readable by you only: mode 0600 on Linux and macOS, an access list with only your user on Windows. A folder the tool makes is private the same way (mode 0700). A folder that already exists keeps its permissions, and on Linux and macOS one that other users can write to is refused. A report names people and devices, so keep it where only the people who need it can read it. If the folder is inside a git work tree, the tool warns you, so the report does not get committed by mistake.
 
 A local report with more than 1,000 observations is one file. A push sends it in parts, as [push.md](push.md) says. For timing and size at a large scale, see [run-size.md](run-size.md).
 

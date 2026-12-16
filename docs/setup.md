@@ -60,7 +60,7 @@ The `endpoint` and `code` scans print their report on stdout, and the discovery 
 The Console needs no change for Trustabl Discover, only a token for each collector name. Its operator:
 
 1. Makes one token per collector name, a random string of at least 32 characters, for example with `openssl rand -hex 32`.
-2. Adds the tokens to the Console's `INVENTORY_COLLECTOR_TOKENS` setting as `name=token` pairs, comma separated: `discover=<token>,discover-endpoint=<token>`. `endpoint` reports as `discover-endpoint` and `code` as `discover`.
+2. Adds the tokens to the Console's `INVENTORY_COLLECTOR_TOKENS` setting as `name=token` pairs, comma separated: `discover=<token>,discover-endpoint=<token>`. `endpoint` reports as `discover-endpoint`, and `code` and the discovery run as `discover`.
 3. Restarts the Console service. It reads `INVENTORY_COLLECTOR_TOKENS` only when it starts.
 
 A kind of run that should keep its own coverage, such as a nightly CI scan, gets its own name and token: `--collector ci-nightly` with `ci-nightly=<token>`.
@@ -74,7 +74,7 @@ export TRUSTABL_COLLECTOR_TOKEN="$(cat discover-endpoint.token)"
 ./trustabl-discover endpoint --push https://console.example.com > machine-report.json
 ```
 
-`code --push URL` works the same way with the `discover` token, and `push FILE --to URL` sends a report file that a run wrote earlier. Discover sends the token as a bearer token and never prints it. [push.md](push.md) covers the address rules, parts, retries, what is printed and the exit codes.
+`--push URL` on the discovery run and on `code` works the same way with the `discover` token, and `push FILE --to URL` sends a report file that a run wrote earlier. Discover sends the token as a bearer token and never prints it. [push.md](push.md) covers the address rules, parts, retries, what is printed and the exit codes.
 
 ### Known limits
 
@@ -85,7 +85,7 @@ These hold until the Console reads schema version 2.
 
 ### From the osquery endpoint collector
 
-If your machines send reports to a Trustabl Console through Trustabl's osquery-based endpoint collector, `trustabl-discover endpoint --schema 1` writes a report in the same version 1 form, with no osquery needed. Its agents and leads carry the same fingerprints, so a machine you move keeps its records in the Console and does not show twice. Use it where a script expects that report. `--push` sends the version 1 form with or without `--schema 1`. The reports go under the collector name `discover-endpoint`, so the Console needs a token for that name.
+If your machines send reports to a Trustabl Console through Trustabl's osquery-based endpoint collector, `trustabl-discover endpoint --schema 1` writes a report in the same version 1 form, with no osquery needed. Its agents and leads carry the same fingerprints, so a machine you move keeps its records in the Console and does not show twice. Use it where a script expects that report. `--push` sends the version 1 form with or without `--schema 1`. The reports go under the collector name `discover-endpoint`, so the Console needs a token for that name. [Moving from the V1 endpoint collector](endpoint.md#moving-from-the-v1-endpoint-collector) says what stays the same and what differs.
 
 ## Run size
 
