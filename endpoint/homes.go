@@ -13,9 +13,10 @@ const profileListKey = `SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList
 
 // listHomes returns the homes to read. Elevated, that is every account on
 // the machine; otherwise only the current one. others counts the other
-// person accounts a scan could not read (names are never kept): the other
-// homes of a non-elevated scan, and profiles on a network share in either.
-// personAccounts counts person homes listed, readable or not.
+// accounts a scan could not read (names are never kept): the other homes of
+// a non-elevated scan, root's included, and person profiles on a network
+// share in either. personAccounts counts person homes listed, readable or
+// not.
 func listHomes(env Env, fs *safefs.Reader) (homes []Home, personAccounts, others int) {
 	fs.Account("", "")
 	all, network := listAll(env, fs, env.Elevated)
@@ -35,9 +36,14 @@ func listHomes(env Env, fs *safefs.Reader) (homes []Home, personAccounts, others
 	if env.Current.Path != "" {
 		cur = pathKey(resolveOr(fs, env.Current.Path), fold)
 	}
+	otherPersons := network
 	for _, h := range all {
-		if h.Person && pathKey(resolveOr(fs, h.Path), fold) != cur {
-			others++
+		if pathKey(resolveOr(fs, h.Path), fold) == cur {
+			continue
+		}
+		others++
+		if h.Person {
+			otherPersons++
 		}
 	}
 	others += network
@@ -45,7 +51,7 @@ func listHomes(env Env, fs *safefs.Reader) (homes []Home, personAccounts, others
 		homes = []Home{env.Current}
 	}
 	if env.Current.Person {
-		personAccounts = 1 + others
+		personAccounts = 1 + otherPersons
 	}
 	return homes, personAccounts, others
 }

@@ -36,12 +36,15 @@ func TestHomes_ElevatedLinux(t *testing.T) {
 	}
 }
 
+// A scan that is not elevated reads only the current home. Every other home
+// is counted as not read, root's too (it can hold tools), and root is still
+// not a person.
 func TestHomes_NotElevated(t *testing.T) {
 	env, s := linuxTree(t)
 	env.Elevated = false
-	homes, _, others := listHomes(env, s.fs)
-	if len(homes) != 1 || homes[0].Account != "dana" || others != 1 {
-		t.Fatalf("homes %v others %d", accounts(homes), others)
+	homes, persons, others := listHomes(env, s.fs)
+	if len(homes) != 1 || homes[0].Account != "dana" || persons != 2 || others != 2 {
+		t.Fatalf("homes %v persons %d others %d", accounts(homes), persons, others)
 	}
 }
 
