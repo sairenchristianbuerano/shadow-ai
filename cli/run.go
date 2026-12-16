@@ -22,6 +22,12 @@ import (
 
 const htmlNotBuilt = "HTML is not in this build yet; use --format json,sarif"
 
+// runRule says when an unattended run uses a credential borrowed from the
+// machine: under --yes or in CI, for a source named with --only or --org. It
+// ends the --yes help and the CI line, so the two cannot differ. Doctor has no
+// --org and keeps a rule of its own.
+const runRule = "a borrowed credential is used only for a source named with --only or --org"
+
 // discoverFlags are the flags of the root command, which runs the discovery.
 type discoverFlags struct {
 	src        sourceFlags
@@ -48,7 +54,7 @@ func addDiscoverFlags(cmd *cobra.Command, f *discoverFlags) {
 	fl.StringArrayVar(&f.orgs, "org", nil, "scan every repo of an organization, as `PROVIDER:NAME` such as github:acme (repeatable)")
 	addSourceFlags(cmd, &f.src)
 	// In a run, --org names its code host as --only does.
-	fl.Lookup("yes").Usage = "no prompts; a borrowed credential is used only for a source named with --only or --org"
+	fl.Lookup("yes").Usage = "no prompts; " + runRule
 	fl.BoolVar(&f.noEndpoint, "no-endpoint", false, "do not scan this machine")
 	fl.BoolVar(&f.noAnalyze, "no-analyze", false, "do not run the Analyzer; repos are then reported as candidates")
 	fl.StringVar(&f.push, "push", "", "send the report to the Trustabl Console at `URL` (token in "+report.TokenVariable+")")
@@ -163,6 +169,11 @@ func runDiscovery(cmd *cobra.Command, f *discoverFlags, now func() time.Time, d 
 	})
 	if err != nil {
 		return err
+	}
+	if plan.CI != "" {
+		// On stdout, with the summary's own warnings. It names the variable,
+		// never its value.
+		fmt.Fprintf(stdout, "CI detected (%s). No prompts; %s.\n", plan.CI, runRule)
 	}
 	if err := st.Save(); err != nil {
 		fmt.Fprintf(stderr, "warning: the state could not be saved: %v\n", err)

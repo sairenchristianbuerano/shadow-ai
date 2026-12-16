@@ -197,7 +197,9 @@ func TestDoctor_YesAndCI(t *testing.T) {
 	m := machine()
 	m.Vars = map[string]string{"GITHUB_ACTIONS": "true"}
 	_, out, _ = runDeps(testDeps(t, threeSources(t), m), "doctor")
-	if !strings.Contains(out, "CI: detected (GITHUB_ACTIONS). No prompts;") {
+	// Doctor has no --org, so its rule names --only alone. A run's rule names
+	// both (TestDiscover_CIDetectedLine).
+	if !strings.Contains(out, "CI: detected (GITHUB_ACTIONS). No prompts; a borrowed credential is used only for a source named with --only.\n") {
 		t.Errorf("CI line wrong:\n%s", out)
 	}
 }
