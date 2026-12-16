@@ -271,6 +271,16 @@ func (b *Bundle) ProductByID(id string) (*Product, bool) {
 	return nil, false
 }
 
+// FrameworkByID returns the framework with this id.
+func (b *Bundle) FrameworkByID(id string) (*Framework, bool) {
+	for i := range b.Frameworks {
+		if b.Frameworks[i].ID == id {
+			return &b.Frameworks[i], true
+		}
+	}
+	return nil, false
+}
+
 // PersonalAgentForProduct returns the personal agent that lists the product as
 // one of its lead signatures.
 func (b *Bundle) PersonalAgentForProduct(productID string) (*PersonalAgent, bool) {

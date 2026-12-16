@@ -1,0 +1,81 @@
+package run
+
+import (
+	"testing"
+
+	"github.com/trustabl/shadow-ai/code"
+	"github.com/trustabl/shadow-ai/connector"
+	"github.com/trustabl/shadow-ai/correlate"
+	"github.com/trustabl/shadow-ai/report"
+	"github.com/trustabl/shadow-ai/risk"
+	"github.com/trustabl/shadow-ai/schema"
+)
+
+func TestEnforcementPoint(t *testing.T) {
+	b := embeddedBundle(t)
+	dev := "@dev_0123456789abcdef"
+	okta := []string{"oauth-client:okta:0oa1example"}
+	for _, tc := range []struct {
+		name string
+		rec  correlate.Record
+		sdk  string
+		want bool
+	}{
+		{"product with enforcement", correlate.Record{AgentType: "coding_agent", Keys: []string{"sig:claude" + dev}}, "", true},
+		{"product without", correlate.Record{AgentType: "coding_agent", Keys: []string{"sig:aider" + dev}}, "", false},
+		{"personal agent", correlate.Record{AgentType: "personal_agent", Name: "ChatGPT", Keys: okta}, "", true},
+		{"builder agent of that name", correlate.Record{AgentType: "builder_agent", Name: "Claude helper", Keys: okta}, "", false},
+		{"framework with enforcement", correlate.Record{AgentType: "code_agent"}, "openai_agents", true},
+		{"framework without", correlate.Record{AgentType: "code_agent"}, "pydantic_ai", false},
+		{"unknown framework", correlate.Record{AgentType: "code_agent"}, "vercel_ai", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var agents []code.Agent
+			if tc.sdk != "" {
+				agents = []code.Agent{{SDK: tc.sdk}}
+			}
+			if got := enforcementPoint(b, tc.rec, agents); got != tc.want {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// The agent only Fleet lists is third-party only; Claude Code, which the
+// machine scan found, is not.
+func TestBuild_ThirdPartyOnly(t *testing.T) {
+	b := embeddedBundle(t)
+	built := buildOf(t, fleetOnly(t, b))
+	if a := agentOf(t, built.Report, "Cursor"); !a.ThirdPartyOnly {
+		t.Fatal("Fleet-only agent is not third-party only")
+	}
+	if a := buildMachine(t, workedMachine(b), b, false); a.ThirdPartyOnly {
+		t.Fatal("Claude Code is third-party only")
+	}
+}
+
+// A personal agent whose vendor has an enforcement point moves to constrain.
+func TestBuild_EnforcementPointMovesToConstrain(t *testing.T) {
+	b := embeddedBundle(t)
+	at := bundleDay(t, b).AddDate(0, 0, 3)
+	info := connector.Info{ID: "okta", Name: "Okta", Category: connector.CategoryIdentity,
+		Roles: []connector.Role{connector.RoleFound, connector.RoleIdentity, connector.RoleAccess}}
+	g := Gathered{At: at, RunID: "run-1", Collector: "night", ToolVersion: "9.9.9",
+		Bundle: b, Catalog: catalogOf(info)}
+	g.Observations = []schema.Observation{{
+		SchemaVersion: schema.Version2, Collector: "night", Connector: "okta", Role: schema.RoleFound,
+		Source: "idp:okta-corp.test", ObservedAt: at.Format("2006-01-02T15:04:05Z07:00"),
+		Kind: schema.KindAgent, Layer: 4, AgentType: "personal_agent", Name: "ChatGPT", Confidence: 95,
+		Fingerprint: "oauth:0oa1example:dana@corp.test", Person: "dana@corp.test",
+		Evidence: schema.Evidence{"client_id": "0oa1example", "kind": "oauth_grant", "provider": "okta",
+			"scopes": []any{"mcp.read"}},
+		Keys: []string{"oauth-client:okta:0oa1example", "oauth:0oa1example:dana@corp.test"},
+	}}
+	g.From = []Source{{ID: "okta"}}
+	g.Sources = []schema.SourceEntry{report.SourceEntry(info, connector.Result{ID: "okta", Status: connector.StatusUsed}, "")}
+	built := buildOf(t, g)
+	a := agentOf(t, built.Report, "ChatGPT")
+	if a.Action != risk.ActionMoveToConstrain {
+		t.Fatalf("action = %q", a.Action)
+	}
+}

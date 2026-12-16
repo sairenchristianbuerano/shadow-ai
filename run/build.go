@@ -103,6 +103,7 @@ func Build(g Gathered, lap func(step string)) (*Built, error) {
 		// The score fills its own columns; the risks and touches columns are the run's.
 		a.Risks = slices.Clone(f.Risks)
 		a.Touches = af.touches
+		a.ThirdPartyOnly = af.thirdPartyOnly
 		if rec.AgentType == "coding_agent" {
 			a.Parts = af.parts
 			if len(af.parts) == 0 && !af.partsRead {
@@ -191,6 +192,9 @@ type agentFacts struct {
 	notChecked []string
 	parts      []schema.Part
 	partsRead  bool
+	// thirdPartyOnly is an agent seen on a machine that the machine scan did
+	// not find.
+	thirdPartyOnly bool
 }
 
 // factsOf works out the facts the score reads for one agent, and the columns
@@ -272,8 +276,10 @@ func factsOf(rec correlate.Record, g Gathered, read map[string][]string) agentFa
 	if _, ok := read["endpoint"]; ok && fromMachine {
 		machineRead = true
 	}
+	f.EnforcementPoint = enforcementPoint(g.Bundle, rec, codeAgents)
 	return agentFacts{facts: f, touches: acc.touches, notChecked: notChecked,
-		parts: partsOf(rec.Members, observations), partsRead: partsWereRead(g.Bundle, clientsOf(rec.Keys), machineRead)}
+		parts: partsOf(rec.Members, observations), partsRead: partsWereRead(g.Bundle, clientsOf(rec.Keys), machineRead),
+		thirdPartyOnly: len(rec.Devices) > 0 && !slices.Contains(rec.Sources, "endpoint")}
 }
 
 // managedRead reports whether every local managed source of the clients an
