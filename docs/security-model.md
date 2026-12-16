@@ -19,7 +19,7 @@ Trustabl Discover is one program. It runs when you start it, prints its output a
 | `feedback` | The source's call record in the state folder. | None. It prints a link and uploads nothing. |
 | `sources`, `version` | Nothing on the machine. | None. |
 
-Every command also reads the signatures file given with `--signatures`, when one is given.
+`version`, `doctor`, `endpoint` and `code` also read the signatures file given with `--signatures`, when one is given.
 
 Connectors for services make read-only calls only, with the least permissions listed on each source's page in [connectors](connectors/README.md). The run is the command that runs them. A pass is stopped after 10 minutes, or 6 hours when it reads every repo of an organization.
 
@@ -47,6 +47,7 @@ Connectors for services make read-only calls only, with the least permissions li
 - **Reports** from `endpoint` and `code` go to stdout, and Discover keeps no copy. The run writes its report as files, in a folder only you can read (mode 0700), each readable by you only (mode 0600), and warns when that folder is inside a git work tree. A report names people and devices, so keep it where only the people who need it can read it. [deploying-to-employees.md](deploying-to-employees.md) lists those fields.
 - **State** lives in a folder only your account can read, holds no credentials and no observations, and is refused on Linux and macOS when other users can write to it. The run keeps it. `endpoint` and `code` do not use it. See [state.md](state.md).
 - **Credentials** live in the macOS Keychain, the Windows Credential Manager or the Linux Secret Service, under the service name `trustabl-discover`. There is no plaintext fallback.
+- **Feedback files** go to `trustabl-discover-feedback/` in the folder where you run `feedback`, readable only by your account. Read one before you share it.
 
 ## Release files
 

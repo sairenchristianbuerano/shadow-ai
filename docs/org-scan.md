@@ -15,10 +15,10 @@ Give one `--org` for each organization. The value is `PROVIDER:NAME`.
 
 Bitbucket Data Center is not supported yet.
 
-Two optional settings work the same for all four:
+Two optional settings:
 
-- `max_repos` is how many repos one run may clone. The default is 1000. Repos past the cap are not scanned, and the report says so.
-- `url` is the address of your own server. It works for GitHub Enterprise Server (`https://ghe.corp.test`) and for self-managed GitLab. It must be an https address with no path.
+- `max_repos`, for all four, is how many repos one run may clone. The default is 1000. Repos past the cap are not scanned, and the report says so.
+- `url`, for GitHub and GitLab only, is the address of your own server: GitHub Enterprise Server (`https://ghe.corp.test`) or self-managed GitLab. It must be an https address with no path.
 
 Azure DevOps means `dev.azure.com` only.
 
@@ -42,7 +42,7 @@ A GitHub App is minted a short token for each organization, and the tool renews 
 
 When you set nothing, the tool looks for a credential you already have on the machine.
 
-- GitHub: `GH_TOKEN`, then `GITHUB_TOKEN`, then the answer of `gh auth token`. It checks the token with GitHub before it uses it.
+- GitHub: `GH_TOKEN`, then `GITHUB_TOKEN` (or `GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN` when `GH_HOST` names an Enterprise Server host), then the answer of `gh auth token`. It checks the token with GitHub before it uses it.
 - GitLab: `GITLAB_TOKEN`, then the answer of `glab config get token`. It checks the token with GitLab.
 - Azure DevOps: `AZURE_DEVOPS_EXT_PAT`, then a token from `az account get-access-token`. It does not check the token first, because a token limited to Code (Read) cannot read a profile. A token from `az account get-access-token` lasts about an hour, so for a long run give a personal access token (`TRUSTABL_AZURE_DEVOPS_TOKEN`).
 - Bitbucket: nothing. It only notices a remote on bitbucket.org in the `.git/config` of the working folder. You still give a token.
@@ -96,7 +96,7 @@ A gap says what the run could not see. The first three are listed on every run, 
 | `committers-not-read` | Clones are shallow, so the people who committed are not known. |
 | `archived-repos` | Archived or disabled repos were skipped. |
 | `repos-not-listed` | The list of repos was cut short, for example by an error on a later page. The reason says why. |
-| `repos-not-scanned` | Some repos that should have been scanned were not. A clone failed, the scan failed, a repo had no usable name, or time ran out. The reason says which: `missing_permission` (the credential cannot read it), `unreachable`, `timeout` or `provider_error`. |
+| `repos-not-scanned` | Some repos that should have been scanned were not. A clone failed, the scan failed, a repo had no usable name, or time ran out. The reason says which: `missing_permission` (the credential cannot read it), `unreachable`, `timeout`, `provider_error`, `credential_refused`, `rate_limited`, `budget_spent` or `limit_reached`, and `partial` for a repo with no usable name. |
 | `repos-over-limit` | There were more candidate repos than `max_repos`. |
 | `repos-too-large` | Some repos were over 1 GiB and were not cloned. |
 

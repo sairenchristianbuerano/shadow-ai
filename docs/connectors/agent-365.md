@@ -48,7 +48,7 @@ The connector only reads. Microsoft documents only `AgentIdentity.ReadWrite.All`
 |---|---|---|
 | `POST /{id}/oauth2/v2.0/token` | 1 with a client secret, 0 with an access token | A new one only within 2 minutes of expiry. |
 | `GET /v1.0/servicePrincipals/microsoft.graph.agentIdentity` | about `I / 100` pages, at most 200 | `$top=100`. Reading stops at 1000 identities. |
-| `GET .../{id}/microsoft.graph.agentIdentity/owners` | at least 1 per identity | The code sets no page size. Up to 100 people kept per list. Not sent for the rest after a refusal. |
+| `GET .../{id}/microsoft.graph.agentIdentity/owners` | at least 1 per identity | The code sets no page size. Reads up to 100 per list, and keeps up to 10 people per agent. Not sent for the rest after a refusal. |
 | `GET .../{id}/microsoft.graph.agentIdentity/sponsors` | at least 1 per identity | The code sets no page size. Not sent for the rest after a refusal. |
 | `GET /v1.0/copilot/admin/catalog/packages` | 1 to 200 pages | The code sets no page size. Reading stops at 1000 agent packages. |
 | `GET /v1.0/copilot/admin/catalog/packages/{id}` | 1 per agent package whose element types include a bot or custom engine agent | |
@@ -72,7 +72,7 @@ Each run requests a token (with a client secret) and then lists and reads, in Mi
 - `entries-unreadable`: an entry Graph sent that could not be read at all.
 - `agents-over-limit`: more agents or identities than one run reads.
 
-A value the report format refuses is left out, and the report says so (`values-left-out`). A run fails only when the token is refused, or neither source could be read.
+A value the report format refuses is left out, and the report says so (`values-left-out`). A run fails only when the token is refused, or when neither source could be read for a reason other than a refusal. A refused read becomes a gap.
 
 ## Feedback
 

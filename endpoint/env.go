@@ -19,11 +19,13 @@ type Home struct {
 	Owner   OwnerClaim // filled by the scan (owner rules 2 and 7)
 }
 
-// Process is one running process. Only the name and the program path are
-// ever read, never the command line or the environment.
+// Process is one running process. Only the name, the program path and the
+// account that runs it are ever read, never the command line or the
+// environment.
 type Process struct {
 	Name string
 	Path string // a machine path, or "" when it could not be read
+	SID  string // Windows: the SID of the account that runs it; "" elsewhere or when it could not be read
 }
 
 // Env describes the machine the scan runs on. Every OS call sits behind it,

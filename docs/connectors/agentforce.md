@@ -18,7 +18,7 @@ All calls are reads. The first two use SOQL through the REST API. The rest use t
 - `GET /services/data/{version}/tooling/query`:
   - `GenAiPlannerDefinition`: id and the version it is linked to.
   - `GenAiFunctionDefinition` (an action): developer name, label, invocation target and its type, planner id, topic id.
-  - `GenAiPluginDefinition` (a topic): id and planner id. If the Tooling API refuses it, the connector tries the REST API.
+  - `GenAiPluginDefinition` (a topic): id and planner id. If the Tooling API cannot query it (`INVALID_TYPE`, `INVALID_FIELD` or `INSUFFICIENT_ACCESS`), the connector tries the REST API.
   - `ExternalServiceRegistration`: developer name and named credential.
 - `GET /services/data/{version}/query/{locator}` and `GET /services/data/{version}/tooling/query/{locator}`: the next page of a listing. A next link must be a path on the same instance for the same API version, or it is refused.
 

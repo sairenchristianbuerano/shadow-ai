@@ -209,7 +209,7 @@ func checkFixtureReport(t *testing.T, osName string, res *Result, out Output, ca
 	if rep.NotCovered != nil {
 		covered = *rep.NotCovered
 	}
-	for _, code := range WaveTwoGaps(osName) {
+	for _, code := range LaterGaps(osName) {
 		if !slices.Contains(covered, code) {
 			t.Errorf("not_covered lacks %q: %v", code, covered)
 		}

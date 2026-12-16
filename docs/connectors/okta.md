@@ -28,7 +28,7 @@ You need an Okta org. Consent events exist only for custom authorization servers
 
 Prefer the private key (the connector's own requirements call it recommended). It asks for only two scopes, where an API token reads with all of its administrator's access. With a private key the connector signs a client assertion and asks for a token. If Okta requires DPoP (the code notes that a new service app requires it by default), it answers with a DPoP proof made from a key it creates for the run.
 
-Detect looks for an API token only. It reads `OKTA_CLIENT_ORGURL` with `OKTA_CLIENT_TOKEN`, then the `orgUrl` and `token` lines of `~/.okta/okta.yaml`. It uses them only when the address is an https Okta domain the connector accepts. It checks the token with one call to `GET /api/v1/users/me` and keeps nothing from the answer. It also notices Okta Verify, an `okta` command and `TRUSTABL_OKTA_DOMAIN` as signs. Run `trustabl-discover connect okta` to store a credential in the keychain.
+Detect looks for an API token only. It reads `OKTA_CLIENT_ORGURL` with `OKTA_CLIENT_TOKEN`, then the `orgUrl` and `token` lines of `~/.okta/okta.yaml`. It uses them only when the address is an https Okta domain the connector accepts. It checks the token with one call to `GET /api/v1/users/me` and keeps nothing from the answer. It also notices Okta Verify (on macOS and Windows), an `okta` command, the `~/.okta/okta.yaml` file and `TRUSTABL_OKTA_DOMAIN` as signs. Run `trustabl-discover connect okta` to store a credential in the keychain.
 
 ## Least permissions
 

@@ -110,7 +110,7 @@ the third `-3`, and so on, in order of path and start line.
 ## Observations and keys
 
 A repo needs a name. It is the name the caller gave, else the `origin`
-remote read with `git config --get remote.origin.url`, cleaned. User info
+remote read with `git config --local --get remote.origin.url`, cleaned. User info
 and an ssh port are dropped, so `https://user:secret@github.com/acme/agents.git`
 and `ssh://git@github.com:22/acme/agents.git` both give
 `github.com/acme/agents`. The raw URL is never stored or printed. A repo with
@@ -233,7 +233,7 @@ entry and in `not_covered`. The source has status `used` with no gaps, else
 | `git_failed` | A git command failed. |
 | `setup_parts_not_read` | A coding-agent setup was found but its parts were not read. |
 | `values_left_out` | The schema refused some values, and they were left out. |
-| `skipped_cap` | A limit was hit (link keys, or 1000 observations). |
+| `skipped_cap` | A limit was hit, such as the finder's depth, entry or file size limit, the link keys, or 1000 observations. |
 | `scan_deadline` | The finder ran out of time. |
 | `skipped_special_file` | Links, devices or pipes were skipped. |
 | `read_denied.repo` | A repo folder could not be read. |

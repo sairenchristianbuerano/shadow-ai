@@ -4,7 +4,7 @@ Source id `endpoint`, the endpoint scan. Fills: found, identity, access, control
 
 **Untested, use at your own risk.** The endpoint scan has not had its live check on real machines yet. Its tests run on fixture folder trees. If you run it, please [send feedback](#feedback).
 
-It scans the machine it runs on for AI agents and prints one report. It makes no network call and installs nothing. It reads names and settings, never the contents of your files. For detail, see [The endpoint command](../endpoint.md).
+It scans the machine it runs on for AI agents and prints one report. It makes no network call unless you send the report with `--push`, and installs nothing. It reads names and settings, never the contents of your files. For detail, see [The endpoint command](../endpoint.md).
 
 ## What it reads
 
@@ -27,6 +27,7 @@ No credential is needed.
 | `--interval-seconds N` | none | no | How often the report repeats. 0 leaves it out. |
 | `--schema 1` or `2` | none | no | Report version. Default 2. |
 | `--collector NAME` | none | no | Collector name. Default `discover-endpoint`. |
+| `--push URL` | `TRUSTABL_COLLECTOR_TOKEN` | no | Send the report to a Trustabl Console. See [push.md](../push.md). |
 
 `--osqueryi` and `--print-pack` are accepted and ignored. A newer bundle comes with `--signatures`.
 
@@ -38,7 +39,7 @@ Read access to the files it reads. A normal run reads your own home only and cou
 
 | Call | How many per run | Notes |
 |---|---|---|
-| Network requests | 0 | The endpoint scan makes none. |
+| Network requests | 0 | The endpoint scan makes none. `--push` sends the report, see [push.md](../push.md). |
 | Local programs | 0 | This build runs no helper program. |
 
 The scan stops after 5 minutes and reports what it had (`scan_deadline`). Per file it allows 16 MiB and 2 seconds; per account 256 MiB read, 200,000 entries and 16 folders deep. Links are not followed.

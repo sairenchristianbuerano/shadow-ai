@@ -63,7 +63,7 @@ The request budgets are the default 10,000 each for the `ecs` API and for the `r
 
 ## Audit events
 
-The connector signs in (an STS call), then sends `POST` calls for list and describe operations, which only read. An assumed role's session carries the name `trustabl-discover` in your audit trail, as the code states. Whether AWS records the ECS reads is not verified. Check your AWS audit log after a first run. A registry you list will see anonymous pull requests from this machine.
+The connector signs in (an STS call), then sends `POST` calls for list and describe operations, which only read. An assumed role's session carries the name `trustabl-discover` in your audit trail, as the code states. Whether AWS records the ECS reads is not verified. Check your AWS audit log after a first run. A registry you list will see anonymous pull requests from this machine, and so will the token service it names.
 
 ## What it cannot see
 

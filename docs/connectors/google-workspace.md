@@ -44,11 +44,11 @@ The connector asks for nothing broader and sends only reads. Whether Google trea
 | Call | How many per run | Notes |
 |---|---|---|
 | `POST /token` | 2 | One for the user and token scopes, one for the audit scope. A refusal is not retried except a busy answer. |
-| `GET /admin/directory/v1/users` | 1 to 2 | Pages of 500 until 1,000 people are read or the list ends. One more if a stored page token is refused. |
+| `GET /admin/directory/v1/users` | 1 to 2 | Pages of up to 500 until 1,000 people are read or the list ends, more if Google sends fewer per page. One more if a stored page token is refused. |
 | `GET /admin/directory/v1/users/{id}/tokens` | up to 1,000 | One per person who is not suspended, in the first 1,000 read (suspended people count toward the 1,000). |
 | `GET /admin/reports/v1/activity/users/all/applications/token` | 1 to 200 | At least one per 7-day window (a first run has about 26 windows), 1,000 events per page, 200 pages at most per run. |
 
-Total: `2 + user pages (1 to 2) + people + report pages`, so at most about 1,204 requests with the caps (one more if a stored page token is refused). A busy answer that is tried again counts as a request. The request budgets are 10 for the API `google-oauth` and 1,500 for `google-admin` per pass. The caps that stop a large domain: 1,000 people per run and 200 report pages per run.
+Total: `2 + user pages + people + report pages`, so at most about 1,204 requests with the caps and full pages (one more if a stored page token is refused). A busy answer that is tried again counts as a request. The request budgets are 10 for the API `google-oauth` and 1,500 for `google-admin` per pass. The caps that stop a large domain: 1,000 people per run and 200 report pages per run.
 
 First run: the audit log is read from 180 days back (as far as Google answers), one 7-day window at a time, oldest first. After a run that reaches now, it stores a start time 6 hours before now, because a token event can reach the log late, and the next run reads from there. If a run stops at the page cap, it stores the week where it stopped and goes on from there. The people sweep keeps Google's page token: a later run goes on from where the last stopped, and starts over when it reaches the end or when Google refuses the stored token.
 

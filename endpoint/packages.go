@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/trustabl/shadow-ai/endpoint/internal/safefs"
+	"github.com/trustabl/shadow-ai/schema"
 	"github.com/trustabl/shadow-ai/signatures"
 )
 
@@ -33,6 +35,10 @@ var pkgNPMHome = []pkgRoot{
 	{"~/.npm-global/lib/node_modules", pkgUnix},
 	{"~/.nvm/versions/node/*/lib/node_modules", pkgUnix},
 	{"~/AppData/Roaming/npm/node_modules", pkgWin},
+	// nvm for Windows: one folder per Node version, under Local AppData
+	// (older installs used Roaming AppData).
+	{"~/AppData/Local/nvm/v*/node_modules", pkgWin},
+	{"~/AppData/Roaming/nvm/v*/node_modules", pkgWin},
 }
 
 var pkgPyMachine = []pkgRoot{
@@ -152,20 +158,70 @@ func (s *scanner) packages() []Finding {
 func (s *scanner) pkgNPM(roots []string, h *Home) []Finding {
 	var out []Finding
 	for _, root := range roots {
-		dirs := append(s.glob(root+"/*", pkgClass), s.glob(root+"/@*/*", pkgClass)...)
-		for _, d := range dirs {
-			name := strings.TrimPrefix(d, root+"/")
-			if strings.HasPrefix(name, "@") && !strings.Contains(name, "/") {
-				continue // a scope folder, its packages come from the second glob
-			}
-			m, ok := s.bundle.Match(signatures.Row{Kind: signatures.RowNPM, Name: name})
+		for _, p := range s.npmPackages(root) {
+			m, ok := s.bundle.Match(signatures.Row{Kind: signatures.RowNPM, Name: p.name})
 			if !ok {
 				continue
 			}
-			ver := appVersion(m, s.pkgJSONField(d+"/package.json", "version"))
+			read := ""
+			if !p.link {
+				read = s.pkgJSONField(p.path+"/package.json", "version")
+			}
+			ver := appVersion(m, read)
 			out = append(out, Finding{Product: m.Product, Version: ver, Home: h,
-				Evidence: appEvidence("npm_package", "package", name, "version", ver, "path", reportPath(d, h))})
+				Evidence: appEvidence("npm_package", "package", p.name, "version", ver, "path", reportPath(p.path, h))})
 		}
+	}
+	return out
+}
+
+// npmPackage is one package in a global node_modules folder.
+type npmPackage struct {
+	name string // "codex" or "@openai/codex"
+	path string
+	link bool
+}
+
+// npmPackages lists the packages in a global node_modules folder, one scope
+// level deep, unscoped ones first. A package installed from a folder (or by
+// npm link) is a link: it is listed by its own name and never followed. A
+// linked scope folder cannot be listed without following it, so it is
+// counted.
+func (s *scanner) npmPackages(root string) []npmPackage {
+	ents, err := s.fs.ReadDir(root, pkgClass)
+	if err != nil {
+		return nil
+	}
+	var plain, scoped []npmPackage
+	for _, e := range ents {
+		switch {
+		case strings.HasPrefix(e.Name, "."):
+		case strings.HasPrefix(e.Name, "@") && e.Link:
+			s.fs.Count(safefs.GapLink, 1)
+		case strings.HasPrefix(e.Name, "@") && e.Dir:
+			sub, err := s.fs.ReadDir(root+"/"+e.Name, pkgClass)
+			if err != nil {
+				continue
+			}
+			for _, se := range sub {
+				if !strings.HasPrefix(se.Name, ".") {
+					scoped = s.npmAdd(scoped, root, e.Name+"/"+se.Name, se)
+				}
+			}
+		default:
+			plain = s.npmAdd(plain, root, e.Name, e)
+		}
+	}
+	return append(plain, scoped...)
+}
+
+// npmAdd keeps a folder or a link and counts a special file.
+func (s *scanner) npmAdd(out []npmPackage, root, name string, e safefs.Entry) []npmPackage {
+	switch {
+	case e.Dir || e.Link:
+		return append(out, npmPackage{name: name, path: root + "/" + name, link: e.Link})
+	case !e.Regular:
+		s.fs.Count(schema.GapSkippedSpecialFile, 1)
 	}
 	return out
 }
@@ -268,17 +324,46 @@ func (s *scanner) pkgBrewCellar() []Finding {
 	return out
 }
 
+// pkgScoop reads scoop app folders. An app is known by its folder name, or
+// else by a bundle path pattern for its install folder.
 func (s *scanner) pkgScoop(dirs []string, h *Home) []Finding {
 	var out []Finding
 	for _, d := range dirs {
 		name := appBase(d)
+		rp := reportPath(d, h)
 		m, ok := s.bundle.Match(signatures.Row{Kind: signatures.RowPackage, Name: name})
+		if !ok {
+			m, ok = s.bundle.Match(signatures.Row{Kind: signatures.RowFile, Path: rp + "/"})
+		}
 		if !ok {
 			continue
 		}
-		ver := appVersion(m, s.pkgJSONField(d+"/current/manifest.json", "version"))
+		ver := appVersion(m, s.scoopVersion(d))
 		out = append(out, Finding{Product: m.Product, Version: ver, Home: h,
-			Evidence: appEvidence("installed_app", "app", name, "version", ver, "path", reportPath(d, h))})
+			Evidence: appEvidence("installed_app", "app", name, "version", ver, "path", rp)})
 	}
 	return out
+}
+
+// scoopVersion reads an app's version from its current folder. Scoop makes
+// that folder a link (a junction) to the version folder, and a link is never
+// followed, so then the version is the name of the highest version folder.
+func (s *scanner) scoopVersion(d string) string {
+	if e, err := s.fs.Stat(d + "/current"); err == nil && e.Dir {
+		return s.pkgJSONField(d+"/current/manifest.json", "version")
+	}
+	ents, err := s.fs.ReadDir(d, pkgClass)
+	if err != nil {
+		return ""
+	}
+	best := ""
+	for _, e := range ents {
+		if !e.Dir || e.Name == "current" || strings.HasPrefix(e.Name, ".") {
+			continue
+		}
+		if best == "" || pkgVersionLess(best, e.Name) {
+			best = e.Name
+		}
+	}
+	return best
 }
