@@ -63,6 +63,8 @@ Check the build and the age of its detection data:
 
 On Windows, the program is `trustabl-discover.exe`.
 
+[docs/evaluate.md](docs/evaluate.md) walks through a first scan of one machine and one repo, and how to read the report. [docs/setup.md](docs/setup.md) covers setting it up for a team: connecting sources and the optional push.
+
 ## Outputs
 
 `endpoint` and `code` each print one JSON report on stdout, and notes for you on stderr. The report follows version 2 of the schema in [docs/report-schema.md](docs/report-schema.md). `endpoint --schema 1` writes the older form.
@@ -79,9 +81,11 @@ With `--push URL`, `endpoint` and `code` also send the report to a Trustabl Cons
 - **Installs nothing.** Discover is one program that runs, prints its report and exits. The machine scan runs no helper program. The code scan runs `git` with its network protocols turned off, and the Analyzer when it is installed (`--no-analyze` skips it).
 - **Nothing leaves the machine unless you push it.** Discover makes no network call in the machine and code scans, and the code scan runs the Analyzer with rule updates and telemetry off. Reports go to stdout. Only `push`, or `--push` on a scan, sends a report, and only to the Trustabl Console address you give, over https (plain http goes only to this machine).
 - **No secrets in reports.** Discover never keeps a process's command line or environment, an MCP server's environment values, headers or arguments other than the package it launches or the host it connects to, or API keys and tokens. Code scans keep MCP server names only, and credentials are removed from git remote URLs.
-- **Reports can name people.** A machine report can hold the address given with `--person`, addresses built with `--person-domain`, and each account's git email. A code report can hold the address CODEOWNERS gives for an agent's file. For a repo listed as a candidate, it can hold the CODEOWNERS address or the address with the most commits in the last 90 days to the file that made it a candidate.
+- **Reports can name people.** A machine report can hold the address given with `--person`, addresses built with `--person-domain`, and each account's git email. A code report can hold the address CODEOWNERS gives for an agent's file. For a repo listed as a candidate, it can hold the CODEOWNERS address or the address with the most commits in the last 90 days to the file that made it a candidate. Before you scan staff machines, see [docs/deploying-to-employees.md](docs/deploying-to-employees.md).
 - **Credentials in the OS keychain.** `trustabl-discover connect` stores a source's credential in the macOS Keychain, the Windows Credential Manager or the Linux Secret Service, never in a plain file. It asks for the secret at a hidden prompt and never takes it on the command line. Variables named `TRUSTABL_<ID>_<FIELD>` work too, for CI. Connectors make read-only calls only. See [docs/credentials.md](docs/credentials.md).
 - **Private state.** What Discover keeps between runs sits in a folder only you can read, and holds no credentials. On Linux and macOS it refuses a folder that other users can write to. See [docs/state.md](docs/state.md).
+
+For security teams, [docs/security-model.md](docs/security-model.md) says what each command reads and calls, what Discover never reads, keeps or sends, and how to check a release.
 
 ## Status
 
