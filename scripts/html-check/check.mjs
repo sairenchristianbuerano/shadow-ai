@@ -158,14 +158,19 @@ async function setTheme(page, theme) {
   }, theme);
 }
 
-// go shows a screen and waits for it to be drawn.
+// go shows a screen and waits for it to be drawn. The address the page is
+// already on fires no hashchange, so it goes to another screen first. A
+// screen that is not drawn in time fails the check.
 async function go(page, route) {
+  if (await page.evaluate((r) => location.hash === '#' + r, route)) {
+    await go(page, route === 'sources' ? 'overview' : 'sources');
+  }
   const before = await page.evaluate(() => document.getElementById('main').getAttribute('data-draws'));
   await page.evaluate((r) => { location.hash = r; }, route);
   await page.waitForFunction((b) => {
     const d = document.getElementById('main').getAttribute('data-draws');
     return d !== b;
-  }, before).catch(() => {});
+  }, before, { timeout: 15000 });
 }
 
 async function axe(page, where) {
