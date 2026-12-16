@@ -240,6 +240,48 @@ func TestSurvey_UnknownIDs(t *testing.T) {
 	}
 }
 
+// TestSurvey_BuiltinNames: --only, --skip and the named list may name a source
+// built into the program, such as a scan, though no connector has its name.
+// An --only list that names only such a source leaves every connector out, so
+// no Detect runs, and the built-in source never becomes a connector source.
+func TestSurvey_BuiltinNames(t *testing.T) {
+	var calls atomic.Int32
+	okta, gh := fake("okta"), fake("github")
+	okta.DetectFunc = func(context.Context, connector.Env) (connector.Availability, error) {
+		calls.Add(1)
+		return connector.Availability{}, nil
+	}
+	gh.DetectFunc = okta.DetectFunc
+	o := opts(t, registry(t, okta, gh), detecttest.Machine{GOOS: "linux"})
+	o.Builtin = []string{"endpoint", "code"}
+	o.Only, o.Skip, o.Named = []string{"code"}, []string{"endpoint"}, []string{"code"}
+	p, err := detect.Survey(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Sources) != 2 {
+		t.Fatalf("sources = %d, want the 2 connectors", len(p.Sources))
+	}
+	for _, id := range []string{"github", "okta"} {
+		if s := find(t, p, id); s.Status != detect.StatusLeftOut || s.Why != "not named with --only" {
+			t.Errorf("%s: %q (%s)", id, s.Status, s.Why)
+		}
+	}
+	if calls.Load() != 0 {
+		t.Errorf("Detect calls = %d, want 0", calls.Load())
+	}
+	if len(p.Jobs()) != 0 {
+		t.Errorf("jobs = %d, want 0", len(p.Jobs()))
+	}
+
+	// An unknown name lists the built-in sources with the connectors.
+	o.Only = []string{"nope"}
+	if _, err := detect.Survey(context.Background(), o); err == nil ||
+		!strings.HasSuffix(err.Error(), "Known sources: code, endpoint, github, okta") {
+		t.Errorf("error %v", err)
+	}
+}
+
 func TestSurvey_Refused(t *testing.T) {
 	f := fake("okta")
 	f.DetectFunc = func(context.Context, connector.Env) (connector.Availability, error) {

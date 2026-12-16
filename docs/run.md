@@ -16,8 +16,8 @@ The report is written as files, not printed. The terminal gets a short summary a
 2. **Loads the detection data** and opens the [state](state.md) folder. A second run on the same folder stops with exit code 2.
 3. **Finds your sources.** It looks for credentials the way `doctor` does: environment variables, the OS keychain and a few tools you are already signed in to. In a terminal it tells you once about each new source it finds, and asks for a credential when a source it found has none, or has one the service refused. `--yes` turns every prompt off. Under `--yes` or in CI, a credential borrowed from another tool is used only for a source named with `--only`, or for the code host of an organization named with `--org`. A source it finds without a credential is listed as not connected, and one it cannot find is listed as skipped. None is left out.
 4. **Reads the connected sources.** Each connector makes read-only calls to its service. The repos of an organization named with `--org` are read by its code host's connector, in the same pass.
-5. **Scans this machine,** as `endpoint` does. `--no-endpoint` skips it.
-6. **Scans your local repos,** as `code` does, with the Analyzer when it is installed.
+5. **Scans this machine,** as `endpoint` does. `--no-endpoint` or `--skip endpoint` skips it.
+6. **Scans your local repos,** as `code` does, with the Analyzer when it is installed. `--skip code` skips it.
 7. **Joins what it found into agents** with owners, and scores each one from 0 to 100. What could not be checked is marked "not checked", and a score with something unchecked reads "at least".
 8. **Writes the report files and the summary.**
 9. **Sends the report** when `--push` is given, saves the state and exits.
@@ -60,7 +60,7 @@ The only call to anything Trustabl is the push, and only when you ask for it. Se
 | `--schema N` | The JSON schema version to write, 1 or 2. The default is 2. |
 | `--repo PATH` | Scan the local repo at `PATH`. Repeat it for more. With none, the run scans the current folder when it is in a git work tree, and otherwise does no code scan. |
 | `--org PROVIDER:NAME` | Scan every repo of an organization, such as `github:acme`. Repeat it for more. See [org-scan.md](org-scan.md). |
-| `--only IDS`, `--skip IDS` | Use only these sources, or leave these out. They limit connectors only: the machine scan follows `--no-endpoint` and the code scan follows `--repo`. |
+| `--only IDS`, `--skip IDS` | Use only these sources, or leave these out. The two scans are the sources `code` and `endpoint`. Once `--only` names a scan, a scan it does not name is left out. An `--only` list that names no scan limits connectors only: the machine scan then follows `--no-endpoint` and the code scan follows `--repo`. |
 | `--yes` | No prompts. |
 | `--no-endpoint` | Do not scan this machine. |
 | `--no-analyze` | Do not run the Analyzer. Repos where something was seen are then listed as candidates. |
@@ -71,7 +71,7 @@ The only call to anything Trustabl is the push, and only when you ask for it. Se
 | `--signatures FILE` | Use a newer detection bundle. See [signatures.md](signatures.md). |
 | `--state-dir DIR` | Keep state in `DIR`. See [state.md](state.md). |
 
-`--base` without `--fail-on` is a usage error.
+`--base` without `--fail-on` is a usage error, and so is `--base` when `--only` or `--skip` leaves the code scan out.
 
 ## Files
 
