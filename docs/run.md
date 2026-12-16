@@ -15,7 +15,7 @@ The report is written as files, not printed. The terminal gets a short summary a
 1. **Checks the flags.** A bad flag stops the run before anything is read or written.
 2. **Loads the detection data** and opens the [state](state.md) folder. A second run on the same folder stops with exit code 2.
 3. **Finds your sources.** It looks for credentials the way `doctor` does: environment variables, the OS keychain and a few tools you are already signed in to. In a terminal it may ask before it uses a credential or asks for one. `--yes` turns every prompt off, and then a credential borrowed from another tool is used only for a source named with `--only`. A source that needs a credential and has none is listed as not connected, and one the tool cannot find is listed as skipped. None is left out.
-4. **Reads the connected sources.** Each connector makes read-only calls to its service. The repos of an organization named with `--org` are read in the same pass, after the sources that name them.
+4. **Reads the connected sources.** Each connector makes read-only calls to its service. The repos of an organization named with `--org` are read by its code host's connector, in the same pass.
 5. **Scans this machine,** as `endpoint` does. `--no-endpoint` skips it.
 6. **Scans your local repos,** as `code` does, with the Analyzer when it is installed.
 7. **Joins what it found into agents** with owners, and scores each one from 0 to 100. What could not be checked is marked "not checked", and a score with something unchecked reads "at least".
@@ -93,7 +93,8 @@ git fetch origin main
 trustabl-discover --fail-on high --base origin/main --no-endpoint
 ```
 
-- **A base that cannot be scanned in full.** If the Analyzer ran on the work tree but could not run on the base, every agent in that repo counts, and the run says so on stderr.
+- **It needs the Analyzer.** The check judges agents in code, and those are scored by the Analyzer. If the code scan was not read in full (the Analyzer is not installed, or `--no-analyze` is set), a run with `--base` exits 5 and says so on stderr, because the check cannot pass what it did not read. Without `--base` the run keeps its exit code and prints a note that the check did not judge agents in code.
+- **A base that cannot be scanned in full.** If the Analyzer ran on the work tree but could not run on the base, every agent in that repo counts, and the run says so on stderr. The same holds for a base too large to read: the tool leaves out the folders the code scan never enters (such as `vendor` and `node_modules`) and files over its size limit, and when what remains is still past its caps, every agent in that repo counts.
 - **The score.** For the check, a score leaves out the time an agent has gone without governance. An agent is judged by what it is, not by how long it has been there.
 
 `REF` must be a branch, a tag or a commit. A value that looks like an option, holds a space or a control character, or names nothing is refused with exit 2.

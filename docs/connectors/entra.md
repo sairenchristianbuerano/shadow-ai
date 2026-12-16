@@ -78,4 +78,4 @@ A grant whose person cannot be named is counted as unattributed. A value the rep
 
 ## Feedback
 
-Run `trustabl-discover feedback entra`. It writes `./trustabl-discover-feedback/entra-<date>.log` and prints a link to open an issue with the source, version and status filled in. The file lists what the connector's last recorded pass sent: methods, path templates, page counts, retries, statuses, error codes and durations, never a header, body, token, host or record id. No command in this version runs connectors yet, so for now the file says that no pass is recorded. Read the file before you share it. Nothing is uploaded.
+Run `trustabl-discover feedback entra`. It writes `./trustabl-discover-feedback/entra-<date>.log` and prints a link to open an issue with the source, version and status filled in. The file lists what the connector's last recorded pass sent: methods, path templates, page counts, retries, statuses, error codes and durations, never a header, body, token, host or record id. A run keeps a record of every pass that reached its source, and the file is built from the last one. Read the file before you share it. Nothing is uploaded.
