@@ -54,7 +54,7 @@ Total: max(1, ceil(J / 500)) + max(1, ceil(P / 500)) + registry reads. A listing
 
 ## Audit events
 
-The connector only lists jobs and pods with the token or certificate you gave it, and may send anonymous pull requests to the registries you list. It sends no write. Whether your cluster's audit log records these list calls depends on its audit policy, which is not verified here. Check your cluster's audit log after a first run.
+The connector only lists jobs and pods with the token or certificate you gave it, and may send anonymous pull requests to the registries you list and to the token service each one names. It sends no write. Whether your cluster's audit log records these list calls depends on its audit policy, which is not verified here. Check your cluster's audit log after a first run.
 
 ## What it cannot see
 

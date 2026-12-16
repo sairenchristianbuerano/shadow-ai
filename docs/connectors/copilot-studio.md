@@ -15,7 +15,7 @@ The Power Platform inventory API (needs a refresh token):
 Dataverse, once per environment you list (needs a client secret):
 
 - `GET /api/data/v9.2/bots`: active agents. It keeps `botid`, `name` and `schemaname`.
-- `GET /api/data/v9.2/botcomponents`: the parts of each agent. The answer carries each part's content, but the connector keeps only a tool's name, the connector it uses, and a knowledge source's kind and site host (never the site's path). It keeps none of the content, and never reads topics.
+- `GET /api/data/v9.2/botcomponents`: the parts of each agent. The answer carries each part's content, but the connector keeps only a tool's name, the connector it uses, and a knowledge source's kind and site host (never the site's path). It keeps none of the content. Topics come in the same answer, and the connector drops them.
 - `GET /api/data/v9.2/connectionreferences`: which connector each reference points to.
 
 Token requests go to `POST /{id}/oauth2/v2.0/token`. The inventory's API takes only a person's delegated token, once the agent is published and up to 20 minutes late. It lists V2 agents only. Dataverse also holds drafts and classic chatbots.
