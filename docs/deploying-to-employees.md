@@ -1,0 +1,73 @@
+# Deploying to employees
+
+This page is for the people who run Trustabl Discover on staff machines, for example from a device management tool. It lists what a machine report says about people and devices, gives a notice you can adapt to tell staff, and covers how long to keep reports.
+
+Rules on scanning staff machines differ by country and by employer. Check yours with your legal or privacy team before you start. This page is not legal advice.
+
+## What a machine report holds
+
+`trustabl-discover endpoint` prints one report on stdout. It names the machine, and it can name the people who use it.
+
+| What | Where in the report | When it is there |
+|---|---|---|
+| The device name | `machine`, the `source` of each observation (`device:<name>`), the `device-name:` key and the device observation | Always. It is the host name, lower-cased, or the name given with `--machine`. |
+| The operating system and its version | The device observation | Always. |
+| A hashed serial number and hardware id | The `device-serial:` and `device-uuid:` keys | On Linux and Windows, when the system gives them. Each is a SHA-256 hash. The serial number and the id themselves are never in the report. |
+| A person's address | `person` on agents and leads | When one is known (see "Who is named"). |
+| The AI tools found | Agents, leads, parts and controls | Always: product names and versions, where they were found, process and extension names, skill, subagent, plugin and MCP server names, hook events, permission rule counts and settings flags. Paths in a home are written with `~/` for the home folder. |
+
+A report never holds the content of a file, the text of a skill or subagent, a hook's command line, a process's command line or environment, an MCP server's environment values, or API keys and tokens. [endpoint.md](endpoint.md) lists what each reader looks at.
+
+The last line on stderr is a summary of counts and codes, such as `endpoint: 18 observations, 2 homes read; not covered: ...`. It names no person and no account.
+
+## Who is named
+
+- `--person ADDRESS` names the person who owns the machine. With one person account on the machine, that person owns the device and everything found on it. With several, they own only the machine-wide items.
+- `--person-domain DOMAIN` names each account by its account name and the domain, so the account `dana` is `dana@corp.test`.
+- With neither, the items in an account's home take the git email set in that home, if there is one.
+- A personal AI assistant app that no person can be tied to is left out of the report, and the summary counts it as `lead_without_person`.
+
+From a device management tool, pass the address of the machine's assigned user with `--person`, or your mail domain with `--person-domain` when account names match mail names. "Who owns what" in [endpoint.md](endpoint.md) has the full rules.
+
+## The reminder
+
+When `--person` is set, `endpoint` prints one line on stderr before its summary:
+
+```
+note: the report names the person given with --person, and staff may need to be told about the scan. See https://github.com/trustabl/shadow-ai/blob/main/docs/deploying-to-employees.md
+```
+
+A release build links this page as it stands at that release. The summary stays the last line on stderr.
+
+## A notice for staff
+
+Adapt this notice and send it before the first scan. Fill in the parts in brackets, and leave out what does not apply.
+
+```text
+Subject: AI tools on company machines
+
+From [date], [company] will run Trustabl Discover on company machines
+[once a day]. It lists the AI tools that are installed or running on each
+machine: apps, coding assistants and editor extensions, with their versions.
+For coding assistants it also lists how they are set up, such as the names
+of their plugins and skills, and whether approval prompts are turned off.
+
+Each report holds the machine's name, its operating system, and [the work
+email address of the person who uses it]. Discover reads names and settings
+only. It does not read the contents of your files, and it does not keep
+command lines, passwords, API keys or tokens.
+
+We use the reports to [keep a list of the AI tools in use at the company and
+who owns each one]. They go to [team or system], and we keep them for
+[period].
+
+Questions: [contact].
+```
+
+## Retention
+
+- Discover keeps nothing on the machine. `endpoint` prints its report on stdout and writes no file, no copy and no state. Whoever keeps the report decides how long it lives.
+- From a device management tool, write the report to a file that only root can read, push it from there, and delete the file when the script ends. Then the report sits neither on the machine nor in the tool's script log. [push.md](push.md) covers the push.
+- A report pushed to a Trustabl Console is kept there. Ask the Console's operator how long it keeps them.
+- Pick a period, put it in the notice, and delete older reports. For a daily scan, the newest report of each machine says what is on it now. Older ones only show history.
+- Reports name people and devices. Keep them where only the people who need them can read them.
