@@ -11,7 +11,7 @@ It runs in phase 2, after the other sources. It reads only these hosts:
 - The hosts you list in the `hosts` setting.
 - Hosts that the identity, cloud and builder sources saw agents reach (a network connection, or an HTTP or MCP address in an agent's connectors). Only the host is kept, so a port on such an address is lost and the card is read over https on the default port. A host written as a private address (loopback, private range, link-local or unspecified) is dropped before this connector sees it.
 
-It never reads a host taken from repo files.
+It never reads a host taken from repo files. With no host to read (no `hosts` setting and no host from another source), the run lists this source as skipped and does not start it.
 
 ## What it reads
 
