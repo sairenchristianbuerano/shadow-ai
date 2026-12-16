@@ -520,7 +520,8 @@ func TestGate_NoAgentMet(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d, stderr %q", code, stderr)
 	}
-	if !strings.Contains(stdout, "Gate --fail-on medium: no agent met it.") {
+	if !strings.Contains(stdout, "Gate --fail-on medium: no agent met it.\n"+
+		"Gate scores leave out the time an agent has gone without governance, so they can be lower than the report's.\n") {
 		t.Fatalf("stdout = %q", stdout)
 	}
 }

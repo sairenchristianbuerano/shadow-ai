@@ -66,7 +66,7 @@ The only call to anything Trustabl is the push, and only when you ask for it. Se
 | `--no-analyze` | Do not run the Analyzer. Repos where something was seen are then listed as candidates. |
 | `--push URL` | Send the report to a Trustabl Console. The token comes from `TRUSTABL_COLLECTOR_TOKEN`. See [push.md](push.md). |
 | `--collector NAME` | The collector name in the report and the push. The default is `discover`. |
-| `--fail-on BAND` | Exit 4 when an agent scores at or above `BAND`: `high` or `medium`. |
+| `--fail-on BAND` | Exit 4 when an agent scores at or above `BAND`: `high` or `medium`. The check's score leaves out the time an agent has gone without governance, so it can be lower than the report's. See [the pull request check](#the-pull-request-check). |
 | `--base REF` | With `--fail-on`, count only agents in local repos that are new or changed since `REF`. |
 | `--signatures FILE` | Use a newer detection bundle. See [signatures.md](signatures.md). |
 | `--state-dir DIR` | Keep state in `DIR`. See [state.md](state.md). |
@@ -93,7 +93,7 @@ When more than one applies, the first of 2, 5, 4 and 6 wins. Code 3 belongs to t
 
 ## The pull request check
 
-`--fail-on` turns the run into a check. It exits 4 when an agent scores at or above the band, and the summary lists those agents with their scores.
+`--fail-on` turns the run into a check. It exits 4 when an agent scores at or above the band, and the summary lists those agents with their scores, under a line that says how the check scores them.
 
 ```
 trustabl-discover --fail-on high --base origin/main --no-endpoint --repo .
@@ -112,7 +112,7 @@ trustabl-discover --fail-on high --base origin/main --no-endpoint
 
 - **It needs the Analyzer.** The check judges agents in code, and those are scored by the Analyzer. If the code scan was not read in full (the Analyzer is not installed, or `--no-analyze` is set), a run with `--base` exits 5 and says so on stderr, because the check cannot pass what it did not read. Without `--base` the run keeps its exit code and prints a note that the check did not judge agents in code.
 - **A base that cannot be scanned in full.** If the Analyzer ran on the work tree but could not run on the base, every agent in that repo counts, and the run says so on stderr. The same holds for a base too large to read: the tool leaves out the folders the code scan never enters (such as `vendor` and `node_modules`) and files over its size limit, and when what remains is still past its caps, every agent in that repo counts.
-- **The score.** For the check, a score leaves out the time an agent has gone without governance. An agent is judged by what it is, not by how long it has been there.
+- **The score.** For the check, a score leaves out the time an agent has gone without governance. An agent is judged by what it is, not by how long it has been there. So the check's score can be lower than the report's: an agent the report scores 65, with 5 points for its time without governance, shows score 60 on the check's line, and an agent the report puts in a band can miss that band in the check.
 
 `REF` must be a branch, a tag or a commit. A value that looks like an option, holds a space or a control character, or names nothing is refused with exit 2.
 

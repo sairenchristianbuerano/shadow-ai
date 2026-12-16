@@ -59,7 +59,7 @@ func addDiscoverFlags(cmd *cobra.Command, f *discoverFlags) {
 	fl.BoolVar(&f.noAnalyze, "no-analyze", false, "do not run the Analyzer; repos are then reported as candidates")
 	fl.StringVar(&f.push, "push", "", "send the report to the Trustabl Console at `URL` (token in "+report.TokenVariable+")")
 	fl.StringVar(&f.collector, "collector", "discover", "collector `NAME` to put in the report and push under")
-	fl.StringVar(&f.failOn, "fail-on", "", "exit 4 when an agent scores at or above `BAND`: high or medium")
+	fl.StringVar(&f.failOn, "fail-on", "", "exit 4 when an agent scores at or above `BAND`: high or medium; the score leaves out the time an agent has gone without governance")
 	fl.StringVar(&f.base, "base", "", "with --fail-on, count only agents in local repos that are new or changed since `REF`")
 }
 
