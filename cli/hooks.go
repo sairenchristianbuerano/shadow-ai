@@ -22,6 +22,7 @@ type Hooks struct {
 	StateDir        func() (string, error)
 	Endpoint        func() (endpoint.Env, error)
 	MachineDeadline time.Duration
+	MachineClock    func() time.Time
 	Analyzer        string
 	RunID           func() (string, error)
 	Client          *connector.ClientOptions
@@ -54,6 +55,9 @@ func RunWith(args []string, stdout, stderr io.Writer, h Hooks) int {
 	}
 	if h.MachineDeadline != 0 {
 		d.machineDeadline = h.MachineDeadline
+	}
+	if h.MachineClock != nil {
+		d.machineClock = h.MachineClock
 	}
 	if h.Analyzer != "" {
 		d.analyzer = h.Analyzer

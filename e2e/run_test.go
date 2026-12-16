@@ -14,6 +14,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -71,8 +72,10 @@ type org struct {
 	vendors map[string]string
 	// machine is the machine to scan, nil for none (--no-endpoint).
 	machine *endpoint.Env
-	// deadline, when set, is the machine scan's time limit.
-	deadline time.Duration
+	// deadline, when set, is the machine scan's time limit, and machineClock
+	// the clock it runs on (nil: the real one).
+	deadline     time.Duration
+	machineClock func() time.Time
 	// repos are the local repo folders to scan (--repo), none for no code
 	// scan. analyzer is the Analyzer to run on them; empty runs the code scan
 	// with --no-analyze.
@@ -300,7 +303,8 @@ func discover(t testing.TB, o org) outcome {
 		Terminal: func(io.Writer) detect.Terminal { return &detecttest.Terminal{Off: true} },
 		RunID:    func() (string, error) { return runID(at), nil },
 		Client:   &client, Endpoints: o.endpoints, Hosts: hosts,
-		MachineDeadline: o.deadline, Analyzer: o.analyzer, Sleep: noSleep,
+		MachineDeadline: o.deadline, MachineClock: o.machineClock,
+		Analyzer: o.analyzer, Sleep: noSleep,
 	}
 	if o.machine != nil {
 		env := *o.machine
@@ -326,6 +330,20 @@ func discover(t testing.TB, o org) outcome {
 	}
 	out.report = r
 	return out
+}
+
+// steps is a clock that moves an hour at each reading, so a time limit set on
+// it has passed by its first check, however coarse the real clock is.
+func steps(from time.Time) func() time.Time {
+	var mu sync.Mutex
+	next := from
+	return func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		now := next
+		next = next.Add(time.Hour)
+		return now
+	}
 }
 
 // machineAt is the macOS machine of the endpoint package's fixture, under the

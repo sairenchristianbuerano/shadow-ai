@@ -27,7 +27,7 @@ type Skip struct {
 
 // Options is what one run reads.
 type Options struct {
-	Now             time.Time // the run's start, truncated to the second: reported_at and every clock
+	Now             time.Time // the run's start, truncated to the second: reported_at and the time each source reads as now
 	RunID           string
 	Collector       string
 	ToolVersion     string
@@ -42,6 +42,7 @@ type Options struct {
 	Machine         *endpoint.Env    // nil: not scanned (listed as skipped) unless MachineErr is set
 	MachineErr      error            // describing the machine failed: a failed source
 	MachineDeadline time.Duration    // zero: the scan's own 5 minutes
+	MachineClock    func() time.Time // the clock the scan's time limit runs on; nil: the real one
 	Repos           []code.RepoInput // local repos; none: code is skipped
 	NoAnalyze       bool
 	AnalyzerPath    string // empty: the Analyzer on PATH
@@ -99,7 +100,12 @@ func Discover(ctx context.Context, o Options) (*Result, error) {
 	var results []connector.Result
 	if len(jobs) > 0 {
 		client := o.Client
-		client.Now = clock
+		// The client turns a rate-limit reset time into a wait, so it needs
+		// the time now. The runner gives a client with no clock its own, the
+		// run's start, which would stretch every wait by the run's length.
+		if client.Now == nil {
+			client.Now = time.Now
+		}
 		var err error
 		results, err = newRunner(o, client, clock).Run(ctx, jobs)
 		if err != nil {
@@ -168,8 +174,10 @@ func Discover(ctx context.Context, o Options) (*Result, error) {
 	case o.Machine == nil:
 		sources = append(sources, report.SkippedEntry(endpointInfo, lastOK("endpoint", false)))
 	default:
+		// The time limit runs on a clock that moves (MachineClock in tests).
+		// On the run's start, which does not, it could never pass.
 		res, err := endpoint.Scan(ctx, endpoint.Options{
-			Bundle: o.Bundle, Env: *o.Machine, Deadline: o.MachineDeadline, Now: clock,
+			Bundle: o.Bundle, Env: *o.Machine, Deadline: o.MachineDeadline, Now: o.MachineClock,
 		})
 		switch {
 		case ctx.Err() != nil:

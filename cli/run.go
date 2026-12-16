@@ -185,8 +185,8 @@ func runDiscovery(cmd *cobra.Command, f *discoverFlags, now func() time.Time, d 
 		Bundle: bundle, State: st, Catalog: catalog(reg),
 		Jobs: plan.Jobs(), Skips: planSkips(plan),
 		Client: clientOpts, Endpoints: d.endpoints, Hosts: d.hosts,
-		MachineDeadline: d.machineDeadline,
-		NoAnalyze:       f.noAnalyze, AnalyzerPath: d.analyzer,
+		MachineDeadline: d.machineDeadline, MachineClock: d.machineClock,
+		NoAnalyze: f.noAnalyze, AnalyzerPath: d.analyzer,
 		ForGate: f.failOn != "", Repos: local,
 	}
 	if !f.noEndpoint {

@@ -28,8 +28,9 @@ type deps struct {
 
 	// The rest are what a discovery run reads besides those.
 	endpoint        func() (endpoint.Env, error)
-	machineDeadline time.Duration // zero: the scan's own limit
-	analyzer        string        // empty: the Analyzer on PATH
+	machineDeadline time.Duration    // zero: the scan's own limit
+	machineClock    func() time.Time // the clock that limit runs on; nil: the real one
+	analyzer        string           // empty: the Analyzer on PATH
 	runID           func() (string, error)
 	client          *connector.ClientOptions // nil: the real network
 	endpoints       map[string]string
