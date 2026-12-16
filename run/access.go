@@ -1,0 +1,219 @@
+package run
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/trustabl/shadow-ai/code"
+	"github.com/trustabl/shadow-ai/correlate"
+	"github.com/trustabl/shadow-ai/endpoint"
+	"github.com/trustabl/shadow-ai/risk"
+	"github.com/trustabl/shadow-ai/schema"
+	"github.com/trustabl/shadow-ai/signatures"
+)
+
+// maxTouches is how many touches one agent keeps.
+const maxTouches = 1000
+
+// view is what one source says about an agent's touches. judged means the
+// source read them in full.
+type view struct {
+	touches     []schema.Touch
+	judged      bool
+	reach, priv risk.Check
+}
+
+// combine joins the views of one agent. Touches are a sorted set. A column
+// is found when any view found it, none found only when there is a view and
+// every view says so, and not checked otherwise.
+func combine(views []view) view {
+	var out view
+	out.judged = len(views) > 0
+	allNone := len(views) > 0
+	privNone := len(views) > 0
+	for _, v := range views {
+		out.touches = append(out.touches, v.touches...)
+		if !v.judged {
+			out.judged = false
+		}
+		if v.reach == risk.Found {
+			out.reach = risk.Found
+		}
+		if v.reach != risk.NoneFound {
+			allNone = false
+		}
+		if v.priv == risk.Found {
+			out.priv = risk.Found
+		}
+		if v.priv != risk.NoneFound {
+			privNone = false
+		}
+	}
+	if out.reach != risk.Found && allNone {
+		out.reach = risk.NoneFound
+	}
+	if out.priv != risk.Found && privNone {
+		out.priv = risk.NoneFound
+	}
+	slices.SortFunc(out.touches, func(a, b schema.Touch) int {
+		if c := strings.Compare(a.Kind, b.Kind); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Value, b.Value)
+	})
+	out.touches = slices.Compact(out.touches)
+	if len(out.touches) > maxTouches {
+		out.touches = out.touches[:maxTouches]
+	}
+	return out
+}
+
+// clientsOf is the signature ids in the sig: keys of an agent, as a sorted
+// set.
+func clientsOf(keys []string) []string {
+	var ids []string
+	for _, k := range keys {
+		rest, ok := strings.CutPrefix(k, "sig:")
+		if !ok {
+			continue
+		}
+		if id, _, ok := strings.Cut(rest, "@dev_"); ok && id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return sortedSet(ids)
+}
+
+// tokenTouches is one touch of this kind per distinct value the schema takes
+// as a touch token. Each value is checked alone, so one odd value never costs
+// the others.
+func tokenTouches(kind string, values []string) []schema.Touch {
+	var out []schema.Touch
+	for _, v := range sortedSet(values) {
+		if kept, _ := schema.KeepEvidenceValues("platform_record", "connectors", []string{v}); len(kept) == 1 {
+			out = append(out, schema.Touch{Kind: kind, Value: kept[0]})
+		}
+	}
+	return out
+}
+
+// machineView is what this machine's MCP configs say about the coding agents
+// of the given clients. It is judged only when the bundle names an MCP config
+// location of one of the clients on this OS.
+func machineView(b *signatures.Bundle, m *endpoint.Result, clients []string) view {
+	var names []string
+	matched := false
+	for _, u := range m.MCP {
+		if !slices.Contains(clients, u.Client) {
+			continue
+		}
+		matched = true
+		names = append(names, u.Server.Name)
+	}
+	v := view{touches: tokenTouches("mcp_server", names)}
+	for _, c := range b.MCPConfigs {
+		if slices.Contains(clients, c.Client) && (len(c.OS) == 0 || slices.Contains(c.OS, m.Machine.OS)) {
+			v.judged = true
+			break
+		}
+	}
+	switch {
+	case matched:
+		v.reach = risk.Found
+	case v.judged:
+		v.reach = risk.NoneFound
+	}
+	return v
+}
+
+// codeView is what the Analyzer says about agents in code. An agent whose
+// tools it could not see is not judged.
+func codeView(agents []code.Agent) view {
+	v := view{judged: true, priv: risk.NoneFound}
+	var tools, servers []string
+	found := false
+	for _, a := range agents {
+		tools = append(tools, a.Tools...)
+		tools = append(tools, a.HostedTools...)
+		servers = append(servers, a.MCPServers...)
+		if len(a.MCPServers) > 0 {
+			found = true
+		}
+		if a.Opaque {
+			v.judged = false
+		}
+		switch {
+		case a.Privileged:
+			v.priv = risk.Found
+		case a.Opaque && v.priv == risk.NoneFound:
+			v.priv = risk.NotChecked
+		}
+	}
+	v.touches = append(tokenTouches("tool", tools), tokenTouches("mcp_server", servers)...)
+	switch {
+	case found:
+		v.reach = risk.Found
+	case v.judged:
+		v.reach = risk.NoneFound
+	}
+	return v
+}
+
+// grantView is what the OAuth grants among an agent's observations say. It
+// returns false when there is no grant and the source was not judged, so the
+// agent gets no view from grants.
+func grantView(members []int, observations []schema.Observation, judged bool) (view, bool) {
+	var scopes []string
+	grant := false
+	for _, m := range members {
+		ev := observations[m].Evidence
+		if ev["kind"] != "oauth_grant" {
+			continue
+		}
+		grant = true
+		switch s := ev["scopes"].(type) {
+		case []string:
+			scopes = append(scopes, s...)
+		case []any:
+			for _, x := range s {
+				if str, ok := x.(string); ok {
+					scopes = append(scopes, str)
+				}
+			}
+		}
+	}
+	if !grant && !judged {
+		return view{}, false
+	}
+	// A grant's scopes are touches even when its source did not read the
+	// agent in full, but only a source that did can say there is nothing more.
+	v := view{judged: judged, reach: risk.NoneFound}
+	if grant {
+		v.reach = risk.Found
+		// Each scope is checked alone, so the touches are never cut to the
+		// number of scopes one grant may hold.
+		for _, s := range sortedSet(scopes) {
+			if kept, _ := schema.ValidScopes([]string{s}); len(kept) == 1 {
+				v.touches = append(v.touches, schema.Touch{Kind: "oauth_scope", Value: kept[0]})
+			}
+		}
+	}
+	return v, true
+}
+
+// grantSourceRead reports whether a source that lists grants read this
+// personal agent in full: one of its members came from a source that is
+// neither the machine scan nor the code scan, and that source's sources entry
+// claims the access role.
+func grantSourceRead(rec correlate.Record, from []Source, read map[string][]string) bool {
+	for _, m := range rec.Members {
+		id := from[m].ID
+		if id == "endpoint" || id == code.ConnectorID {
+			continue
+		}
+		if slices.Contains(read[id], schema.RoleAccess) {
+			return true
+		}
+	}
+	return false
+}
