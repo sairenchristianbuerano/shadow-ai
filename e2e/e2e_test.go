@@ -1,0 +1,291 @@
+package e2e
+
+import (
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/trustabl/shadow-ai/code"
+	"github.com/trustabl/shadow-ai/connector"
+	"github.com/trustabl/shadow-ai/e2e/fakeorg"
+	"github.com/trustabl/shadow-ai/report"
+	"github.com/trustabl/shadow-ai/report/pushtest"
+	"github.com/trustabl/shadow-ai/schema"
+)
+
+// hostname is the machine's name as macOS reports it. A Console that reads
+// version 1 takes device names in lower case only, so the run must lower it
+// before anything is sent.
+const hostname = "Sams-MacBook-Pro.local"
+
+// collectorToken is the token the stand-in Console gives the collector.
+const collectorToken = "e2e-collector-token-0001"
+
+// TestRun_FixtureOrg does one whole run over the fixture org: every connector
+// that has a fake reads it, this machine is scanned, a repo is scanned with
+// the Analyzer, the report is written as JSON and SARIF, and it is pushed to a
+// stand-in Console in the version 1 form.
+func TestRun_FixtureOrg(t *testing.T) {
+	b := embedded(t)
+	now := bundleDay(t, b).AddDate(0, 0, 3)
+	fake := fakeorg.Start(t, now)
+	console := pushtest.New(t, pushtest.Options{
+		Tokens: map[string]string{runCollector: collectorToken},
+		Now:    func() time.Time { return now },
+	})
+
+	out := discover(t, org{
+		now: now, bundle: b,
+		jobs: fake.Jobs, endpoints: fake.Endpoints, hosts: fake.Hosts, client: fake.Client,
+		machine: machineAt(t, hostname), personDomain: "corp.test",
+		repos:    []code.RepoInput{{Path: copyRepo(t), Name: "github.com/acme/support-agents"}},
+		analyzer: useFakeAnalyzer(t),
+		push:     console.URL, token: collectorToken,
+	})
+	t.Logf("summary:\n%s", out.summary)
+
+	if out.exit != 0 {
+		t.Errorf("exit code %d, want 0", out.exit)
+	}
+	checkSources(t, out.report, fake)
+	checkAgents(t, out.report)
+	checkJSON(t, out)
+	checkSARIF(t, out)
+	checkPush(t, out, console)
+}
+
+// checkSources: every connector with a fake was read in full, and the ones
+// with none are listed as skipped, never left out.
+func checkSources(t *testing.T, r *schema.Report, fake *fakeorg.Org) {
+	t.Helper()
+	connected := map[string]bool{}
+	for _, j := range fake.Jobs {
+		connected[j.Connector.Info().ID] = true
+	}
+	seen := map[string]schema.SourceEntry{}
+	for _, s := range r.Sources {
+		seen[s.ID] = s
+	}
+	for _, info := range catalog() {
+		s, ok := seen[info.ID]
+		if !ok {
+			t.Errorf("%s: no sources entry", info.ID)
+			continue
+		}
+		switch {
+		case info.ID == "agent-365":
+			// Its sample keeps agents with no Entra identity, so Graph can
+			// name no owner for them: a partial read, and it says why.
+			if s.Status != connector.StatusPartial || len(s.Gaps) != 1 || s.Gaps[0] != "agents-without-identity" {
+				t.Errorf("agent-365: status %q gaps %v, want partial with agents-without-identity", s.Status, s.Gaps)
+			}
+		case connected[info.ID], info.ID == "endpoint", info.ID == code.ConnectorID:
+			if s.Status != connector.StatusUsed || s.Observations == 0 || s.LastOK == "" {
+				t.Errorf("%s: status %q, %d observations, last_ok %q; want used with observations", s.ID, s.Status, s.Observations, s.LastOK)
+			}
+		default:
+			if s.Status != "skipped" {
+				t.Errorf("%s: status %q, want skipped", s.ID, s.Status)
+			}
+		}
+	}
+}
+
+// checkAgents: the run found agents from each kind of place, and the machine
+// the endpoint scan read and the one Fleet lists are the same device.
+func checkAgents(t *testing.T, r *schema.Report) {
+	t.Helper()
+	if len(r.Agents) == 0 {
+		t.Fatal("no agents")
+	}
+	types := map[string]int{}
+	for _, a := range r.Agents {
+		types[a.AgentType]++
+		if a.Score == nil {
+			t.Errorf("%s: no score", a.ID)
+		}
+	}
+	t.Logf("%d agents by type: %v", len(r.Agents), types)
+	for _, want := range []string{"coding_agent", "code_agent", "mcp_server"} {
+		if types[want] == 0 {
+			t.Errorf("no agent of type %s", want)
+		}
+	}
+	for _, o := range r.Observations {
+		if strings.HasPrefix(o.Source, "device:") && o.Source != strings.ToLower(o.Source) {
+			t.Errorf("observation %q keeps the device name in capitals: %s", o.Name, o.Source)
+		}
+	}
+}
+
+// checkJSON: the JSON file reads back as a valid report with every agent.
+func checkJSON(t *testing.T, out outcome) {
+	t.Helper()
+	raw := readWritten(t, out.written, ".json")
+	parsed, refused := schema.ParseReport(raw, out.at)
+	if len(refused) > 0 {
+		t.Fatalf("the written report does not read back: %+v", refused)
+	}
+	if len(parsed.Agents) != len(out.report.Agents) || len(parsed.Observations) != len(out.report.Observations) {
+		t.Errorf("read back %d agents and %d observations, wrote %d and %d",
+			len(parsed.Agents), len(parsed.Observations), len(out.report.Agents), len(out.report.Observations))
+	}
+}
+
+// checkSARIF: the SARIF file holds the agents declared in code as results,
+// and no person, address or device name from any source.
+func checkSARIF(t *testing.T, out outcome) {
+	t.Helper()
+	raw := readWritten(t, out.written, ".sarif")
+	var log struct {
+		Version string `json:"version"`
+		Runs    []struct {
+			Results []struct {
+				RuleID    string `json:"ruleId"`
+				Locations []struct {
+					Physical struct {
+						Artifact struct {
+							URI string `json:"uri"`
+						} `json:"artifactLocation"`
+					} `json:"physicalLocation"`
+				} `json:"locations"`
+			} `json:"results"`
+		} `json:"runs"`
+	}
+	if err := json.Unmarshal(raw, &log); err != nil {
+		t.Fatalf("SARIF: %v", err)
+	}
+	if log.Version != "2.1.0" || len(log.Runs) != 1 {
+		t.Fatalf("SARIF version %q with %d runs", log.Version, len(log.Runs))
+	}
+	uris := map[string]bool{}
+	for _, res := range log.Runs[0].Results {
+		if res.RuleID == report.RuleAgent {
+			for _, l := range res.Locations {
+				uris[l.Physical.Artifact.URI] = true
+			}
+		}
+	}
+	for _, want := range []string{"src/agents/support.py", "src/agents/triage.py"} {
+		if !uris[want] {
+			t.Errorf("SARIF: no %s result at %s (have %v)", report.RuleAgent, want, uris)
+		}
+	}
+	text := strings.ToLower(string(raw))
+	for _, private := range privateValues(out.report) {
+		if strings.Contains(text, strings.ToLower(private)) {
+			t.Errorf("SARIF holds %q", private)
+		}
+	}
+}
+
+// privateValues are the people, addresses and devices the report names: what
+// SARIF, which every reader of a repo sees, must never hold.
+func privateValues(r *schema.Report) []string {
+	set := map[string]bool{}
+	for _, o := range r.Observations {
+		if o.Person != "" {
+			set[o.Person] = true
+		}
+		if d, ok := strings.CutPrefix(o.Source, "device:"); ok {
+			set[d] = true
+		}
+	}
+	for _, a := range r.Agents {
+		if a.Owner != nil {
+			for _, v := range []string{a.Owner.Person, a.Owner.Account} {
+				if v != "" {
+					set[v] = true
+				}
+			}
+		}
+	}
+	set[hostname] = true
+	list := make([]string, 0, len(set))
+	for v := range set {
+		list = append(list, v)
+	}
+	return list
+}
+
+// checkPush: the Console took every part and refused nothing, and the rows it
+// keeps are the run's agents and leads, with this machine's name in lower case.
+func checkPush(t *testing.T, out outcome, console *pushtest.Server) {
+	t.Helper()
+	if out.pushErr != nil {
+		t.Fatalf("push: %v", out.pushErr)
+	}
+	p := out.pushed
+	if len(p.Refused) > 0 {
+		t.Errorf("the Console refused %d: %+v", len(p.Refused), p.Refused)
+	}
+	for _, l := range p.LeftOut {
+		if l.Index >= 0 {
+			if k := out.report.Observations[l.Index].Kind; k == schema.KindAgent || k == schema.KindLead {
+				t.Errorf("observation %d, an %s, was left out: %s %s", l.Index, k, l.Field, l.Reason)
+			}
+		}
+	}
+	sendable := 0
+	for _, o := range out.report.Observations {
+		if o.Kind == schema.KindAgent || o.Kind == schema.KindLead {
+			sendable++
+		}
+	}
+	rows := console.Rows()
+	t.Logf("pushed %d parts: %d accepted, %d rows kept, %d left out; %d agents, %d unowned",
+		p.Parts, p.Accepted, len(rows), len(p.LeftOut), p.Agents, p.Unowned)
+	if p.Parts < 1 || p.Accepted != sendable || len(rows) == 0 || len(rows) > p.Accepted {
+		t.Errorf("pushed %d parts, %d accepted, %d rows; want every one of %d agents and leads", p.Parts, p.Accepted, len(rows), sendable)
+	}
+	machine := "device:" + strings.ToLower(hostname)
+	var fromMachine, fromRepo int
+	for _, row := range rows {
+		if row.SchemaVersion != schema.Version1 {
+			t.Errorf("row %q has schema version %q", row.Name, row.SchemaVersion)
+		}
+		if row.Source == machine {
+			fromMachine++
+		}
+		if strings.HasPrefix(row.Source, "repo:github.com/acme/support-agents") {
+			fromRepo++
+		}
+	}
+	if fromMachine == 0 || fromRepo == 0 {
+		t.Errorf("rows from %s: %d, from the repo: %d; want both", machine, fromMachine, fromRepo)
+	}
+	for _, req := range console.Requests() {
+		if req.Status != 200 {
+			t.Errorf("the Console answered %d", req.Status)
+		}
+		if strings.Contains(string(req.Body), hostname) {
+			t.Errorf("a request holds the machine name in capitals")
+		}
+	}
+}
+
+// readWritten reads the written file that ends in ext.
+func readWritten(t *testing.T, w report.Written, ext string) []byte {
+	t.Helper()
+	for _, p := range w.Paths {
+		if strings.HasSuffix(p, ext) {
+			raw, err := os.ReadFile(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return raw
+		}
+	}
+	t.Fatalf("no %s file written: %v", ext, w.Paths)
+	return nil
+}
+
+// decodeWritten reads the written file that ends in ext as JSON into v.
+func decodeWritten(t *testing.T, w report.Written, ext string, v any) {
+	t.Helper()
+	if err := json.Unmarshal(readWritten(t, w, ext), v); err != nil {
+		t.Fatalf("%s: %v", ext, err)
+	}
+}

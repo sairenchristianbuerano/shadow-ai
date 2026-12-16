@@ -1,0 +1,34 @@
+{
+  "repo": "/work/support-agents",
+  "scan_id": "scan-0001",
+  "rules_version": "2026.12.01",
+  "agents": [
+    {
+      "sdk": "openai_agents", "class": "Agent", "language": "python",
+      "file_path": "src/agents/support.py", "start_line": 9, "end_line": 13,
+      "name": "support_agent",
+      "tool_refs": [{"name": "lookup_order", "external": false}],
+      "hosted_tool_refs": null, "mcp_server_refs": null, "opaque": false
+    },
+    {
+      "sdk": "openai_agents", "class": "Agent", "language": "python",
+      "file_path": "src/agents/triage.py", "start_line": 3, "end_line": 3,
+      "name": "triage_agent",
+      "tool_refs": null, "hosted_tool_refs": null, "mcp_server_refs": null, "opaque": false
+    }
+  ],
+  "tools": [
+    {
+      "name": "lookup_order", "kind": "openai_tool", "language": "python",
+      "file_path": "src/agents/support.py", "start_line": 4, "end_line": 6
+    }
+  ],
+  "findings": [
+    {"rule_id": "OAI-005", "scope": "agent", "severity": "high", "tool_name": "support_agent",
+     "file_path": "src/agents/support.py", "start_line": 9, "end_line": 13,
+     "title": "Agent has no guardrails", "explanation": "", "suggested_fix": ""}
+  ],
+  "skills": [],
+  "subagents": [],
+  "claude_settings": []
+}
