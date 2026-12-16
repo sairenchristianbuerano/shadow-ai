@@ -119,12 +119,13 @@ func TestHTML_PolicyAllowsOnlyTheInlineCode(t *testing.T) {
 		t.Errorf("policy\n got %s\nwant %s", p.policy, want)
 	}
 	// Nothing outside the data names a place to fetch: no address, no
-	// attribute that loads, no import.
+	// attribute that loads, no import. The script draws text, not markup,
+	// and keeps nothing in the browser.
 	shell := strings.Replace(string(page), p.data, "", 1)
 	// The SVG namespace names no place to fetch: it is how the script makes
 	// its icons.
 	shell = strings.ReplaceAll(shell, `'http://www.w3.org/2000/svg'`, "")
-	for _, bad := range []string{"http:", "https:", "//fonts", "@import", "url(", " src=", "fetch(", "XMLHttpRequest", "WebSocket", "sendBeacon", "innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function"} {
+	for _, bad := range []string{"http:", "https:", "//fonts", "@import", "url(", " src=", "fetch(", "XMLHttpRequest", "WebSocket", "sendBeacon", "innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function", "localStorage", "sessionStorage", "indexedDB", "document.cookie", "window.open", "postMessage", "EventSource"} {
 		if strings.Contains(shell, bad) {
 			t.Errorf("the page holds %q", bad)
 		}
@@ -249,5 +250,20 @@ func TestHTML_EmbedsTheJSONReport(t *testing.T) {
 func TestHTML_NilReport(t *testing.T) {
 	if _, err := HTML(nil, Page{}); err == nil {
 		t.Error("no error for a nil report")
+	}
+}
+
+// A browser hashes the text it parsed, where every line end is a line feed.
+// The page must hold no carriage return, or its hashes would not match.
+func TestHTML_LineFeedsOnly(t *testing.T) {
+	page, err := HTML(&schema.Report{SchemaVersion: "2"}, Page{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.ContainsRune(string(page), '\r') {
+		t.Error("the page holds a carriage return")
+	}
+	if got := lineFeeds("a\r\nb\rc\nd"); got != "a\nb\nc\nd" {
+		t.Errorf("lineFeeds = %q", got)
 	}
 }
