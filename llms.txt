@@ -1,8 +1,8 @@
 # Trustabl Discover
 
-> Trustabl Discover (command `trustabl-discover`) is an open-source command-line tool that finds the AI agents a company runs, on its machines and in its code. Each scan prints one JSON report on stdout. It reads names and settings only, and makes no network call unless you ask it to send a report to a Trustabl Console.
+> Trustabl Discover (command `trustabl-discover`) is an open-source command-line tool that finds the AI agents a company runs, on its machines and in its code. Each scan prints one JSON report on stdout. It reads names and settings only. The machine and code scans make no network call, and nothing goes to Trustabl unless you push a report.
 
-Discover is written in Go and licensed under Apache-2.0. There is no release yet: build it from source with Go 1.25 or newer (`go build ./cmd/trustabl-discover`).
+Discover is written in Go and licensed under Apache-2.0. There is no release yet: build it from source with Go 1.26 or newer (`go build ./cmd/trustabl-discover`).
 
 Commands: `endpoint` scans this machine, `code` scans local repositories, `push` sends a report file to a Trustabl Console, `doctor` shows the sources and credentials it finds, `sources` lists every source, `connect` and `disconnect` store and remove a source's credential, `feedback` writes a source's call log to a local file, and `version` prints the build. Connectors for services such as GitHub, Okta and Microsoft Entra ID are built, but no command runs them yet.
 

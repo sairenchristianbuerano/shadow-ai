@@ -4,7 +4,7 @@ This page is for the person who installs Trustabl Discover and runs it for a tea
 
 ## Install
 
-There is no release yet, so build from source. You need Go 1.25 or newer, and git.
+There is no release yet, so build from source. You need Go 1.26 or newer, and git.
 
 ```sh
 git clone https://github.com/trustabl/shadow-ai.git
