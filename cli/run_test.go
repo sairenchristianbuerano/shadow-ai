@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -184,6 +185,88 @@ func TestDiscover_OneSource(t *testing.T) {
 	status, last := readJSONReport(t, out).source(t, "okta")
 	if status != "failed" || last != first {
 		t.Fatalf("second run okta = %q, last_ok %q, want failed and %q", status, last, first)
+	}
+}
+
+// ciRunRule is the rule a run prints after it detects CI. It is spelled out
+// here so a change to it fails a test. It names --org as well as --only, as the
+// run's --yes help does. Doctor keeps a rule of its own that names --only
+// alone, because doctor has no --org.
+const ciRunRule = "No prompts; a borrowed credential is used only for a source named with --only or --org."
+
+// ciVariables are a variable for GitHub Actions, GitLab, Azure Pipelines,
+// Bitbucket and Jenkins, and the generic CI one, each with a value as that
+// system sets it.
+var ciVariables = []struct{ name, value string }{
+	{"GITHUB_ACTIONS", "true"},
+	{"GITLAB_CI", "true"},
+	{"TF_BUILD", "True"},
+	{"BITBUCKET_BUILD_NUMBER", "42"},
+	{"JENKINS_URL", "https://jenkins.corp.test/"},
+	{"CI", "true"},
+}
+
+// TestDiscover_CIDetectedLine: a run in CI says so once, names the variable it
+// saw and gives the rule doctor gives. It goes on stdout, where the run's other
+// notes (the work-tree warning) go. The machine is described in data, so the
+// variables of the real environment never reach the run.
+func TestDiscover_CIDetectedLine(t *testing.T) {
+	for _, c := range ciVariables {
+		t.Run(c.name, func(t *testing.T) {
+			reg, m, _ := oneSource(t)
+			m.Vars[c.name] = c.value
+			out := filepath.Join(t.TempDir(), "r")
+			code, stdout, stderr := runDeps(testDeps(t, reg, m), "--no-endpoint", "--out", out)
+			if code != 0 {
+				t.Fatalf("exit %d, stderr %q", code, stderr)
+			}
+			want := "CI detected (" + c.name + "). " + ciRunRule + "\n"
+			if n := strings.Count(stdout, want); n != 1 {
+				t.Errorf("stdout holds %q %d times, want once:\n%s", want, n, stdout)
+			}
+			if strings.Contains(stderr, "CI detected") {
+				t.Errorf("the CI line went to stderr: %q", stderr)
+			}
+		})
+	}
+}
+
+// TestDiscover_NoCIDetectedLineOutsideCI: --yes makes a run unattended, and a
+// CI variable that is empty or off sets nothing. Neither is CI, so no line.
+func TestDiscover_NoCIDetectedLineOutsideCI(t *testing.T) {
+	cases := map[string]struct {
+		vars map[string]string
+		args []string
+	}{
+		"no variable":     {nil, nil},
+		"yes alone":       {nil, []string{"--yes"}},
+		"CI is false":     {map[string]string{"CI": "false"}, nil},
+		"named but empty": {map[string]string{"GITLAB_CI": ""}, nil},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			reg, m, _ := oneSource(t)
+			maps.Copy(m.Vars, c.vars)
+			out := filepath.Join(t.TempDir(), "r")
+			args := append([]string{"--no-endpoint", "--out", out}, c.args...)
+			code, stdout, stderr := runDeps(testDeps(t, reg, m), args...)
+			if code != 0 {
+				t.Fatalf("exit %d, stderr %q", code, stderr)
+			}
+			if strings.Contains(stdout, "CI detected") || strings.Contains(stderr, "CI detected") {
+				t.Errorf("a run outside CI printed the CI line:\nstdout %q\nstderr %q", stdout, stderr)
+			}
+		})
+	}
+}
+
+// TestDiscover_YesHelpStatesTheCIRule: the run's --yes help and its CI line
+// give one rule, so neither can name --org without the other.
+func TestDiscover_YesHelpStatesTheCIRule(t *testing.T) {
+	_, stdout, _ := runDeps(emptyDeps(t), "--help")
+	help := strings.ToLower(ciRunRule[:1]) + strings.TrimSuffix(ciRunRule[1:], ".")
+	if !strings.Contains(stdout, help) {
+		t.Errorf("the --yes help lacks %q:\n%s", help, stdout)
 	}
 }
 
