@@ -212,7 +212,8 @@ func isHex(s string) bool {
 type treeFile struct{ id, path string }
 
 // safeTreePath reports whether a tree path may be written under the folder:
-// it must stay inside it on this OS, and it must not enter a .git folder.
+// it must stay inside it on any OS, with a backslash read as a separator as
+// Windows reads it, and it must not enter a .git folder.
 func safeTreePath(p string) bool {
 	if p == "" || strings.ContainsRune(p, 0) {
 		return false
@@ -222,7 +223,7 @@ func safeTreePath(p string) bool {
 	}
 	for _, part := range strings.FieldsFunc(p, func(r rune) bool { return r == '/' || r == '\\' }) {
 		l := strings.ToLower(part)
-		if l == ".git" || l == "git~1" {
+		if l == ".." || l == ".git" || l == "git~1" {
 			return false
 		}
 		if runtime.GOOS == "windows" && windowsUnsafe(part) {
