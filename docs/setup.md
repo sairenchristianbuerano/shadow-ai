@@ -89,15 +89,4 @@ If your machines send reports to a Trustabl Console through Trustabl's osquery-b
 
 ## Run size
 
-A run reads every connected source into one report. No command runs the connectors yet, so the numbers here come from a test that calls the same code a run will call. The test uses a made-up organization with one and a half observations for each agent, and one agent in four found in code.
-
-Discover supports runs of up to 100,000 agents, the largest size measured.
-
-At 100,000 agents, the run's own work (grouping what was found into agents, scoring each one, and writing the JSON and SARIF reports) took about a minute and at most 2.5 GiB of memory, and the JSON report was 163 MiB. That was on Windows 11 with a 12-core Intel Core i7-12700K and 32 GB of memory. Time and memory grow in a straight line, about half a millisecond and 25 KiB for each agent.
-
-Reading the sources comes on top. Each source has up to 10 minutes, except the repo sources (GitHub, GitLab, Azure DevOps and Bitbucket), which may take up to 6 hours over a large organization. The machine scan has up to 5 minutes.
-
-Two limits apply to large runs:
-
-- `push FILE` reads a report of at most 256 MiB. That is about 150,000 agents at the measured mix, and fewer when agents carry more observations. The push sends the report in parts of at most 1,000 observations.
-- GitHub code scanning refuses a SARIF file over 10 MB gzipped or with more than 25,000 results, and keeps only the 5,000 most severe. Discover's SARIF has one result for each agent or possible agent found in code, and one for each repo setup with findings. The measured mix reaches 25,000 results at 100,000 agents.
+Discover supports runs of up to 100,000 agents, the largest size measured. Reading the sources comes on top of the run's own work, and a pass over the repos of a large organization may take hours. [run-size.md](run-size.md) gives the time, memory and file sizes measured at each size, how they were measured, and the limits for large runs.
