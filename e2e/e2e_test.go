@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -39,8 +40,8 @@ func TestRun_FixtureOrg(t *testing.T) {
 	out := discover(t, org{
 		now: now, bundle: b,
 		jobs: fake.Jobs, endpoints: fake.Endpoints, hosts: fake.Hosts, client: fake.Client,
-		machine: machineAt(t, hostname), personDomain: "corp.test",
-		repos:    []code.RepoInput{{Path: copyRepo(t), Name: "github.com/acme/support-agents"}},
+		machine:  machineAt(t, hostname),
+		repos:    []string{copyRepo(t)},
 		analyzer: useFakeAnalyzer(t),
 		push:     console.URL, token: collectorToken,
 	})
@@ -218,17 +219,27 @@ func privateValues(r *schema.Report) []string {
 // keeps are the run's agents and leads, with this machine's name in lower case.
 func checkPush(t *testing.T, out outcome, console *pushtest.Server) {
 	t.Helper()
-	if out.pushErr != nil {
-		t.Fatalf("push: %v", out.pushErr)
+	if out.exit == 6 {
+		t.Fatalf("the push failed:\n%s", out.stderr)
 	}
-	p := out.pushed
-	if len(p.Refused) > 0 {
-		t.Errorf("the Console refused %d: %+v", len(p.Refused), p.Refused)
+	if !strings.Contains(out.stdout, "The Console accepted the report") {
+		t.Errorf("the run does not say the Console took the report:\n%s", out.stdout)
 	}
-	for _, l := range p.LeftOut {
-		if l.Index >= 0 {
-			if k := out.report.Observations[l.Index].Kind; k == schema.KindAgent || k == schema.KindLead {
-				t.Errorf("observation %d, an %s, was left out: %s %s", l.Index, k, l.Field, l.Reason)
+	// The command names what the Console left out or refused on stderr, by
+	// the index into the sorted observations.
+	sorted := report.Sorted(out.report).Observations
+	for _, line := range strings.Split(out.stderr, "\n") {
+		if !strings.HasPrefix(line, "push: ") {
+			continue
+		}
+		t.Logf("%s", line)
+		if strings.Contains(line, "refused by the Console") {
+			t.Errorf("the Console refused something: %s", line)
+		}
+		var i int
+		if _, err := fmt.Sscanf(strings.TrimPrefix(line, "push: left out: "), "observations[%d]", &i); err == nil && i >= 0 && i < len(sorted) {
+			if k := sorted[i].Kind; k == schema.KindAgent || k == schema.KindLead {
+				t.Errorf("observation %d, an %s, was left out: %s", i, k, line)
 			}
 		}
 	}
@@ -239,10 +250,9 @@ func checkPush(t *testing.T, out outcome, console *pushtest.Server) {
 		}
 	}
 	rows := console.Rows()
-	t.Logf("pushed %d parts: %d accepted, %d rows kept, %d left out; %d agents, %d unowned",
-		p.Parts, p.Accepted, len(rows), len(p.LeftOut), p.Agents, p.Unowned)
-	if p.Parts < 1 || p.Accepted != sendable || len(rows) == 0 || len(rows) > p.Accepted {
-		t.Errorf("pushed %d parts, %d accepted, %d rows; want every one of %d agents and leads", p.Parts, p.Accepted, len(rows), sendable)
+	t.Logf("pushed in %d requests: %d rows kept; %d agents and leads in the report", len(console.Requests()), len(rows), sendable)
+	if len(console.Requests()) < 1 || len(rows) == 0 || len(rows) > sendable {
+		t.Errorf("%d requests, %d rows kept; want at least one request and no more rows than the %d agents and leads", len(console.Requests()), len(rows), sendable)
 	}
 	machine := "device:" + strings.ToLower(hostname)
 	var fromMachine, fromRepo int
@@ -271,7 +281,7 @@ func checkPush(t *testing.T, out outcome, console *pushtest.Server) {
 }
 
 // readWritten reads the written file that ends in ext.
-func readWritten(t *testing.T, w report.Written, ext string) []byte {
+func readWritten(t testing.TB, w report.Written, ext string) []byte {
 	t.Helper()
 	for _, p := range w.Paths {
 		if strings.HasSuffix(p, ext) {

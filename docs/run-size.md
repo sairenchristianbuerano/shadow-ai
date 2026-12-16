@@ -46,7 +46,7 @@ Peak memory is what the operating system reports for the whole process at its pe
 
 ## How it was measured
 
-The run command does not exist yet, so the measurement does the steps the command will do, with the packages it will call: correlation, the score, finishing the report, and writing JSON and SARIF. The test is `TestRunSize` in `e2e/size_test.go`.
+The measurement runs the build step of the run command, which joins what was found into agents, scores them and finishes the report, and then writes JSON and SARIF, as the command does. The test is `TestRunSize` in `e2e/size_test.go`.
 
 The organization is made up. Each unit is one person with four agents: a personal agent they signed in to through Entra, a Copilot Studio agent, a coding agent on their machine as Fleet lists it, and an agent in a repo. The observations have the shapes those connectors give, and every agent has keys of its own, so none of them merge. One agent in code in five has a high finding.
 

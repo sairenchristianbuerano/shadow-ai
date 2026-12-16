@@ -11,7 +11,7 @@ It runs in phase 2, after the other sources. It reads only these hosts:
 - The hosts you list in the `hosts` setting.
 - Hosts that the identity, cloud and builder sources saw agents reach (a network connection, or an HTTP or MCP address in an agent's connectors). Only the host is kept, so a port on such an address is lost and the card is read over https on the default port. A host written as a private address (loopback, private range, link-local or unspecified) is dropped before this connector sees it.
 
-It never reads a host taken from repo files.
+It never reads a host taken from repo files. With no host to read (no `hosts` setting and no host from another source), the run lists this source as skipped and does not start it.
 
 ## What it reads
 
@@ -64,4 +64,4 @@ The connector only sends GET requests to well-known paths on each host. The serv
 
 ## Feedback
 
-Run `trustabl-discover feedback a2a-cards`. It writes `./trustabl-discover-feedback/a2a-cards-<date>.log` and prints a link to open an issue with the source, version and status filled in. The file lists what the connector's last recorded pass sent: methods, path templates, page counts, retries, statuses, error codes and durations, never a header, body, token, host or record id. No command in this version runs connectors yet, so for now the file says that no pass is recorded. Read the file before you share it. Nothing is uploaded.
+Run `trustabl-discover feedback a2a-cards`. It writes `./trustabl-discover-feedback/a2a-cards-<date>.log` and prints a link to open an issue with the source, version and status filled in. The file lists what the connector's last recorded pass sent: methods, path templates, page counts, retries, statuses, error codes and durations, never a header, body, token, host or record id. A run keeps a record of every pass that reached its source, and the file is built from the last one. Read the file before you share it. Nothing is uploaded.

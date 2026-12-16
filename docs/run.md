@@ -1,0 +1,104 @@
+# The discovery run
+
+This page is for people who run the tool. `trustabl-discover` with no command does one whole run: it finds the sources you can reach, reads them, scans this machine and your repos, joins what it found into agents, scores them and writes the report files. This page says what it does, its flags, its exit codes and how to use it as a pull request check.
+
+```
+trustabl-discover
+trustabl-discover --org github:acme --push https://console.example.com
+trustabl-discover --repo ./agents --no-endpoint --fail-on high --base origin/main
+```
+
+The report is written as files, not printed. The terminal gets a short summary and the paths of the files.
+
+## What one run does
+
+1. **Checks the flags.** A bad flag stops the run before anything is read or written.
+2. **Loads the detection data** and opens the [state](state.md) folder. A second run on the same folder stops with exit code 2.
+3. **Finds your sources.** It looks for credentials the way `doctor` does: environment variables, the OS keychain and a few tools you are already signed in to. In a terminal it may ask before it uses a credential or asks for one. `--yes` turns every prompt off, and then a credential borrowed from another tool is used only for a source named with `--only`. A source that needs a credential and has none is listed as not connected, and one the tool cannot find is listed as skipped. None is left out.
+4. **Reads the connected sources.** Each connector makes read-only calls to its service. The repos of an organization named with `--org` are read by its code host's connector, in the same pass.
+5. **Scans this machine,** as `endpoint` does. `--no-endpoint` skips it.
+6. **Scans your local repos,** as `code` does, with the Analyzer when it is installed.
+7. **Joins what it found into agents** with owners, and scores each one from 0 to 100. What could not be checked is marked "not checked", and a score with something unchecked reads "at least".
+8. **Writes the report files and the summary.**
+9. **Sends the report** when `--push` is given, saves the state and exits.
+
+Every source is listed in the report with a status: used, partial, failed, not connected or skipped. A source that could not be read never makes the report look clean. See [report-schema.md](report-schema.md).
+
+A source can also be skipped on purpose. A connector that reads hosts, such as the A2A agent cards, is skipped when no host is set and no other source named one.
+
+## What it reads and calls
+
+- **Connected sources** are called over the network, read-only. One connector's pass may run for up to 10 minutes. The pass that reads every repo of an organization may run for up to 6 hours. See [credentials.md](credentials.md) and [org-scan.md](org-scan.md).
+- **This machine** is read with no network call, for up to 5 minutes. It reads what [endpoint.md](endpoint.md) lists. The run passes no `--person` or `--person-domain`. If no home on the machine can be read, the machine is listed as failed, and the run goes on.
+- **Local repos** are read with no network call, as [code-scan.md](code-scan.md) says.
+
+The only call to anything Trustabl is the push, and only when you ask for it. See [security-model.md](security-model.md).
+
+## Flags
+
+| Flag | What it does |
+|---|---|
+| `--out DIR` | The folder for the report files. The default is `trustabl-discover-report`. |
+| `--format FORMATS` | A comma list of `json` and `sarif`. The default is both. HTML is not in this build: a list with `html` exits 2 and writes nothing. |
+| `--schema N` | The JSON schema version to write, 1 or 2. The default is 2. |
+| `--repo PATH` | Scan the local repo at `PATH`. Repeat it for more. With none, the run scans the current folder when it is in a git work tree, and otherwise does no code scan. |
+| `--org PROVIDER:NAME` | Scan every repo of an organization, such as `github:acme`. Repeat it for more. See [org-scan.md](org-scan.md). |
+| `--only IDS`, `--skip IDS` | Use only these sources, or leave these out. They limit connectors only: the machine scan follows `--no-endpoint` and the code scan follows `--repo`. |
+| `--yes` | No prompts. |
+| `--no-endpoint` | Do not scan this machine. |
+| `--no-analyze` | Do not run the Analyzer. Repos where something was seen are then listed as candidates. |
+| `--push URL` | Send the report to a Trustabl Console. The token comes from `TRUSTABL_COLLECTOR_TOKEN`. See [push.md](push.md). |
+| `--collector NAME` | The collector name in the report and the push. The default is `discover`. |
+| `--fail-on BAND` | Exit 4 when an agent scores at or above `BAND`: `high` or `medium`. |
+| `--base REF` | With `--fail-on`, count only agents in local repos that are new or changed since `REF`. |
+| `--signatures FILE` | Use a newer detection bundle. See [signatures.md](signatures.md). |
+| `--state-dir DIR` | Keep state in `DIR`. See [state.md](state.md). |
+
+`--base` without `--fail-on` is a usage error.
+
+## Files
+
+The run writes `report.json` and `report.sarif` into the `--out` folder. Each file is readable by you only (mode 0600) and the folder too (mode 0700). A report names people and devices, so keep it where only the people who need it can read it. If the folder is inside a git work tree, the tool warns you, so the report does not get committed by mistake.
+
+A local report with more than 1,000 observations is one file. A push sends it in parts, as [push.md](push.md) says. For timing and size at a large scale, see [run-size.md](run-size.md).
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | The report was written and at least one source was read in full. |
+| 2 | Bad flags, a report that could not be written, or an error. Nothing is written for a bad flag. |
+| 4 | `--fail-on` was met: an agent scored at or above the band. |
+| 5 | The report was written, but no source was read in full. With `--fail-on` and `--base`, also when the code scan was not read in full. |
+| 6 | The report was written, but the push failed. |
+
+When more than one applies, the first of 2, 5, 4 and 6 wins. Code 3 belongs to the `endpoint` command only. No command uses 1. A push that the Console takes only in part exits 0, and the run lists what it refused on stderr.
+
+## The pull request check
+
+`--fail-on` turns the run into a check. It exits 4 when an agent scores at or above the band, and the summary lists those agents with their scores.
+
+```
+trustabl-discover --fail-on high --base origin/main --no-endpoint --repo .
+```
+
+Without `--base`, every agent in the report counts. With `--base REF`, only agents the change adds or alters count, so a pull request is not blamed for agents that were already there. It works on the local repos only: connected sources are not compared.
+
+- **What counts.** An agent counts when it is new since `REF`, or when its tools, MCP servers, findings, parts or settings flags changed. An agent the change removed never fails the check.
+- **How `REF` is read.** The tool resolves `REF` in every local repo before it reads anything. It reads the files of that commit with `git` into a temporary folder and scans them the same way as the work tree, then deletes the folder. It never changes your work tree, your index or your branches.
+- **It never fetches.** If `REF` is not in the local clone, the run exits 2 and says how to fetch it. In CI, fetch the base first, or check out with full history:
+
+```
+git fetch origin main
+trustabl-discover --fail-on high --base origin/main --no-endpoint
+```
+
+- **It needs the Analyzer.** The check judges agents in code, and those are scored by the Analyzer. If the code scan was not read in full (the Analyzer is not installed, or `--no-analyze` is set), a run with `--base` exits 5 and says so on stderr, because the check cannot pass what it did not read. Without `--base` the run keeps its exit code and prints a note that the check did not judge agents in code.
+- **A base that cannot be scanned in full.** If the Analyzer ran on the work tree but could not run on the base, every agent in that repo counts, and the run says so on stderr. The same holds for a base too large to read: the tool leaves out the folders the code scan never enters (such as `vendor` and `node_modules`) and files over its size limit, and when what remains is still past its caps, every agent in that repo counts.
+- **The score.** For the check, a score leaves out the time an agent has gone without governance. An agent is judged by what it is, not by how long it has been there.
+
+`REF` must be a branch, a tag or a commit. A value that looks like an option, holds a space or a control character, or names nothing is refused with exit 2.
+
+## State
+
+The run keeps a small amount of state between runs, in the folder `--state-dir` names or in your user config folder. It holds when each agent was first seen and when each source was last read in full, and no credentials or observations. The report writes the second as `last_ok`. The state is saved after sources are found, and again at the end of a run that wrote its report. The record of what each connector sent, which `feedback` reads, is kept there too. See [state.md](state.md). In CI, cache the `--state-dir` folder to keep first-seen dates between runs.

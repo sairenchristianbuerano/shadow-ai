@@ -80,19 +80,6 @@ func TestRun_VersionFlag(t *testing.T) {
 	}
 }
 
-func TestRun_NoArgsPrintsHelp(t *testing.T) {
-	code, out, errOut := runCLI()
-	if code != 0 {
-		t.Fatalf("exit %d, want 0", code)
-	}
-	if !strings.Contains(out, "Usage:") || !strings.Contains(out, "version") {
-		t.Errorf("help text missing Usage or version: %q", out)
-	}
-	if errOut != "" {
-		t.Errorf("stderr not empty: %q", errOut)
-	}
-}
-
 func TestRun_Help(t *testing.T) {
 	code, out, errOut := runCLI("--help")
 	if code != 0 {

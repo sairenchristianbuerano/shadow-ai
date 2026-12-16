@@ -1,0 +1,305 @@
+package run
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/trustabl/shadow-ai/code"
+	"github.com/trustabl/shadow-ai/connector"
+	"github.com/trustabl/shadow-ai/correlate"
+	"github.com/trustabl/shadow-ai/endpoint"
+	"github.com/trustabl/shadow-ai/report"
+	"github.com/trustabl/shadow-ai/repos"
+	"github.com/trustabl/shadow-ai/schema"
+	"github.com/trustabl/shadow-ai/signatures"
+	"github.com/trustabl/shadow-ai/state"
+)
+
+// Skip is a source the run does not read, and why.
+type Skip struct {
+	ID      string
+	Status  string             // "skipped", connector.StatusNotConnected or connector.StatusFailed
+	Problem *connector.Problem // nil for skipped
+}
+
+// Options is what one run reads.
+type Options struct {
+	Now             time.Time // the run's start, truncated to the second: reported_at and every clock
+	RunID           string
+	Collector       string
+	ToolVersion     string
+	Bundle          *signatures.Bundle
+	State           *state.State
+	Catalog         []connector.Info // every source this build knows, id order
+	Jobs            []connector.Job  // the connected sources
+	Skips           []Skip           // every other connector
+	Client          connector.ClientOptions
+	Endpoints       map[string]string
+	Hosts           []string
+	Machine         *endpoint.Env    // nil: not scanned (listed as skipped) unless MachineErr is set
+	MachineErr      error            // describing the machine failed: a failed source
+	MachineDeadline time.Duration    // zero: the scan's own 5 minutes
+	Repos           []code.RepoInput // local repos; none: code is skipped
+	NoAnalyze       bool
+	AnalyzerPath    string // empty: the Analyzer on PATH
+	Log             *slog.Logger
+	Lap             func(step string)
+	ForGate         bool // score every agent for the pull request gate
+}
+
+// Result is what one run found. Nothing is written or pushed.
+type Result struct {
+	Report *schema.Report
+	Passes []connector.Result // every connector pass, job order; a no-hosts pass has Interactions nil
+	Code   *code.Result       // the local code scan, nil when none ran
+	// Gate and HeadShapes are set when Options.ForGate is: every agent scored
+	// for the gate, and the shapes of what the local code scan found.
+	Gate       []GateAgent
+	HeadShapes map[string]string
+}
+
+// Discover does steps 4 to 8 of a run, in order: the connectors (both phases),
+// the machine, the local repos, then correlation, the score and the finished
+// report. It writes nothing and pushes nothing.
+func Discover(ctx context.Context, o Options) (*Result, error) {
+	at := o.Now.UTC().Truncate(time.Second)
+	clock := func() time.Time { return at }
+	stamp := at.Format(time.RFC3339)
+	st := o.State
+	if st == nil {
+		st = state.New()
+	}
+	lastOK := func(id string, used bool) string {
+		if used {
+			return stamp
+		}
+		if when, ok := st.LastOK(id); ok {
+			return when.UTC().Format(time.RFC3339)
+		}
+		return ""
+	}
+
+	var (
+		observations []schema.Observation
+		from         []Source
+		sources      []schema.SourceEntry
+		notCovered   []string
+		setups       []schema.Setup
+	)
+
+	// 1. The connectors, both phases in one call.
+	scan := &repoScan{
+		noAnalyze: o.NoAnalyze, analyzer: o.AnalyzerPath,
+		collector: o.Collector, toolVersion: o.ToolVersion, runID: o.RunID,
+	}
+	jobs := swapRepos(o.Jobs, scan)
+	var results []connector.Result
+	if len(jobs) > 0 {
+		client := o.Client
+		client.Now = clock
+		var err error
+		results, err = newRunner(o, client, clock).Run(ctx, jobs)
+		if err != nil {
+			return nil, err
+		}
+	}
+	isRepo := map[string]bool{}
+	for _, c := range repos.All(nil) {
+		isRepo[c.Info().ID] = true
+	}
+	scan.mu.Lock()
+	claims := scan.claims
+	scan.mu.Unlock()
+	for i, res := range results {
+		info := infoOf(o.Catalog, res.ID)
+		if l, ok := jobs[i].Connector.(*limited); ok && l.noHosts.Load() {
+			// Nothing to read: the entry says so, and the pass sent nothing.
+			res.Interactions = nil
+			results[i] = res
+			sources = append(sources, report.SkippedEntry(info, lastOK(res.ID, false)))
+			continue
+		}
+		used := res.Status == connector.StatusUsed
+		sources = append(sources, report.SourceEntry(info, res, lastOK(res.ID, used)))
+		if res.Output == nil {
+			continue
+		}
+		looked := used && hasRole(info.Roles, connector.RoleIdentity)
+		for _, obs := range res.Output.Observations {
+			// A connector leaves the collector blank: the run names it.
+			obs.Collector = o.Collector
+			src := Source{ID: res.ID, Looked: looked}
+			if c, ok := claims[obs.Fingerprint]; ok && isRepo[res.ID] {
+				src.Claim = correlate.Claim{Via: c.Via, Person: c.Person, Account: c.Account}
+				src.Looked = used && c.OwnerLooked
+			}
+			observations = append(observations, obs)
+			from = append(from, src)
+		}
+	}
+	for _, s := range o.Skips {
+		info := infoOf(o.Catalog, s.ID)
+		if s.Status == "skipped" {
+			sources = append(sources, report.SkippedEntry(info, lastOK(s.ID, false)))
+			continue
+		}
+		sources = append(sources, report.SourceEntry(info, connector.Result{
+			ID: s.ID, Status: s.Status, Problem: s.Problem,
+		}, lastOK(s.ID, false)))
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	// 2. This machine.
+	var machine *endpoint.Result
+	endpointInfo := infoOf(o.Catalog, "endpoint")
+	failedMachine := func(reason, why string) {
+		sources = append(sources, report.SourceEntry(endpointInfo, connector.Result{
+			ID: "endpoint", Status: connector.StatusFailed, Problem: connector.Problemf(reason, "%s", why),
+		}, lastOK("endpoint", false)))
+	}
+	switch {
+	case o.MachineErr != nil:
+		failedMachine(connector.CodeProviderError, "this machine could not be scanned")
+	case o.Machine == nil:
+		sources = append(sources, report.SkippedEntry(endpointInfo, lastOK("endpoint", false)))
+	default:
+		res, err := endpoint.Scan(ctx, endpoint.Options{
+			Bundle: o.Bundle, Env: *o.Machine, Deadline: o.MachineDeadline, Now: clock,
+		})
+		switch {
+		case ctx.Err() != nil:
+			return nil, ctx.Err()
+		case errors.Is(err, endpoint.ErrNoReadableHome):
+			failedMachine(connector.CodeMissingPermission, "no home on this machine could be read")
+		case err != nil:
+			failedMachine(connector.CodeProviderError, "this machine could not be scanned")
+		default:
+			out, err := endpoint.BuildReport(res, endpoint.ReportOptions{
+				Collector: o.Collector, At: at,
+				Tool:   schema.Tool{Name: code.ToolName, Version: o.ToolVersion, Signatures: o.Bundle.Version},
+				Stale:  o.Bundle.Stale(at),
+				Now:    at,
+				Tested: endpointInfo.Tested.Status(),
+			})
+			if err != nil {
+				return nil, fmt.Errorf("endpoint report: %w", err)
+			}
+			machine = res
+			entry := out.Report.Sources[0]
+			entry.LastOK = lastOK("endpoint", entry.Status == connector.StatusUsed)
+			sources = append(sources, entry)
+			if out.Report.NotCovered != nil {
+				notCovered = append(notCovered, *out.Report.NotCovered...)
+			}
+			for i, obs := range out.Report.Observations {
+				c := out.Owners[i]
+				observations = append(observations, obs)
+				from = append(from, Source{
+					ID: "endpoint", Claim: correlate.Claim{Via: c.Via, Person: c.Person, Account: c.Account},
+					Looked: c.OwnerLooked,
+				})
+			}
+		}
+	}
+
+	// 3. The local repos.
+	agentsInCode := map[string]code.Agent{}
+	var codeRes *code.Result
+	var headShapes map[string]string
+	codeInfo := infoOf(o.Catalog, code.ConnectorID)
+	if len(o.Repos) == 0 {
+		sources = append(sources, report.SkippedEntry(codeInfo, lastOK(code.ConnectorID, false)))
+	} else {
+		res, err := code.Scan(ctx, code.Options{
+			Repos: o.Repos, Bundle: o.Bundle, NoAnalyze: o.NoAnalyze, AnalyzerPath: o.AnalyzerPath, Now: at,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("code scan: %w", err)
+		}
+		meta := code.ReportMeta{
+			Collector: o.Collector, ToolVersion: o.ToolVersion, Signatures: o.Bundle.Version,
+			RunID: o.RunID, Now: at, Tested: codeInfo.Tested.Status(),
+		}
+		if o.Bundle.Stale(at) {
+			meta.Gaps = []string{schema.GapSignaturesStale}
+		}
+		rep, err := code.BuildReport(res, meta)
+		if err != nil {
+			return nil, fmt.Errorf("code report: %w", err)
+		}
+		localClaims := map[string]code.OwnerClaim{}
+		for _, rr := range res.Repos {
+			for _, a := range rr.Agents {
+				fp := "repo:" + rr.Name + ":" + a.Path + "#" + a.ID
+				localClaims[fp] = a.Owner
+				agentsInCode[fp] = a
+			}
+			if c := rr.Candidate; c != nil {
+				localClaims["repo:"+rr.Name+":"+c.Path] = c.Owner
+			}
+		}
+		entry := rep.Sources[0]
+		entry.LastOK = lastOK(code.ConnectorID, entry.Status == connector.StatusUsed)
+		sources = append(sources, entry)
+		if rep.NotCovered != nil {
+			notCovered = append(notCovered, *rep.NotCovered...)
+		}
+		setups = append(setups, rep.Setups...)
+		for _, obs := range rep.Observations {
+			c := localClaims[obs.Fingerprint]
+			observations = append(observations, obs)
+			from = append(from, Source{
+				ID:     code.ConnectorID,
+				Claim:  correlate.Claim{Via: c.Via, Person: c.Person, Account: c.Account},
+				Looked: c.OwnerLooked,
+			})
+		}
+		codeRes = res
+		if o.ForGate {
+			headShapes = Shapes(rep.Observations, localAgents(res))
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	// What the repo connectors' scans found joins the build's.
+	scan.mu.Lock()
+	for fp, a := range scan.inCode {
+		agentsInCode[fp] = a
+	}
+	setups = append(setups, scan.setups...)
+	scan.mu.Unlock()
+
+	if o.Bundle.Stale(at) {
+		notCovered = append(notCovered, schema.GapSignaturesStale)
+	}
+
+	// 4 to 8. Correlation, the score and the report.
+	built, err := Build(Gathered{
+		At: at, RunID: o.RunID, Collector: o.Collector, ToolVersion: o.ToolVersion,
+		Bundle: o.Bundle, State: st, Catalog: o.Catalog,
+		Observations: observations, From: from, Sources: sources,
+		NotCovered: notCovered, Setups: setups, Machine: machine, InCode: agentsInCode,
+		ForGate: o.ForGate,
+	}, o.Lap)
+	if err != nil {
+		return nil, err
+	}
+	return &Result{Report: built.Report, Passes: results, Code: codeRes, Gate: built.Gate, HeadShapes: headShapes}, nil
+}
+
+// newRunner builds the connector runner of a run. Its pass limit is
+// repos.PassTimeout, which the repo passes need; every other connector is
+// limited to connector.DefaultTimeout by swapRepos.
+func newRunner(o Options, client connector.ClientOptions, clock func() time.Time) *connector.Runner {
+	return &connector.Runner{
+		Client: client, Endpoints: o.Endpoints, Hosts: o.Hosts,
+		Signatures: o.Bundle, Now: clock, Timeout: repos.PassTimeout, Log: o.Log,
+	}
+}

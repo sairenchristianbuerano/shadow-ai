@@ -1,0 +1,421 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/trustabl/shadow-ai/code"
+	"github.com/trustabl/shadow-ai/connector"
+	"github.com/trustabl/shadow-ai/detect"
+	"github.com/trustabl/shadow-ai/feedback"
+	"github.com/trustabl/shadow-ai/report"
+	"github.com/trustabl/shadow-ai/repos"
+	discover "github.com/trustabl/shadow-ai/run"
+	"github.com/trustabl/shadow-ai/schema"
+)
+
+const htmlNotBuilt = "HTML is not in this build yet; use --format json,sarif"
+
+// discoverFlags are the flags of the root command, which runs the discovery.
+type discoverFlags struct {
+	src        sourceFlags
+	out        string
+	format     string
+	schema     int
+	repos      []string
+	orgs       []string
+	noEndpoint bool
+	noAnalyze  bool
+	push       string
+	collector  string
+	failOn     string
+	base       string
+	baseSet    bool // --base was given, even when empty
+}
+
+func addDiscoverFlags(cmd *cobra.Command, f *discoverFlags) {
+	fl := cmd.Flags()
+	fl.StringVar(&f.out, "out", report.DefaultDir, "write the report files to folder `DIR`")
+	fl.StringVar(&f.format, "format", "json,sarif", "report files to write, as a comma list of `FORMATS`: json, sarif")
+	fl.IntVar(&f.schema, "schema", 2, "JSON schema version `N` to write, 1 or 2")
+	fl.StringArrayVar(&f.repos, "repo", nil, "scan the local repo at `PATH` (repeatable; default: the current folder when it is in a git work tree)")
+	fl.StringArrayVar(&f.orgs, "org", nil, "scan every repo of an organization, as `PROVIDER:NAME` such as github:acme (repeatable)")
+	addSourceFlags(cmd, &f.src)
+	fl.BoolVar(&f.noEndpoint, "no-endpoint", false, "do not scan this machine")
+	fl.BoolVar(&f.noAnalyze, "no-analyze", false, "do not run the Analyzer; repos are then reported as candidates")
+	fl.StringVar(&f.push, "push", "", "send the report to the Trustabl Console at `URL` (token in "+report.TokenVariable+")")
+	fl.StringVar(&f.collector, "collector", "discover", "collector `NAME` to put in the report and push under")
+	fl.StringVar(&f.failOn, "fail-on", "", "exit 4 when an agent scores at or above `BAND`: high or medium")
+	fl.StringVar(&f.base, "base", "", "with --fail-on, count only agents in local repos that are new or changed since `REF`")
+}
+
+// runDiscovery is the whole run: it checks the flags, detects the sources,
+// reads them, writes the report and sends it.
+func runDiscovery(cmd *cobra.Command, f *discoverFlags, now func() time.Time, d deps) error {
+	stdout, stderr := cmd.OutOrStdout(), cmd.ErrOrStderr()
+
+	// 1. Every flag, before anything is read or written.
+	for _, word := range strings.Split(f.format, ",") {
+		if strings.EqualFold(strings.TrimSpace(word), "html") {
+			return usageError(htmlNotBuilt)
+		}
+	}
+	formats, err := report.ParseFormats(f.format)
+	if err != nil {
+		return usageError("--format: %v", err)
+	}
+	if f.schema != 1 && f.schema != 2 {
+		return usageError("--schema must be 1 or 2")
+	}
+	if err := checkCollector(f.collector); err != nil {
+		return err
+	}
+	orgs, orgIDs, err := parseOrgs(f.orgs)
+	if err != nil {
+		return err
+	}
+	for _, p := range f.repos {
+		if fi, err := os.Stat(p); err != nil || !fi.IsDir() {
+			return usageError("--repo %s is not a folder", p)
+		}
+	}
+	if f.failOn != "" && f.failOn != "high" && f.failOn != "medium" {
+		return usageError("--fail-on must be high or medium")
+	}
+	f.baseSet = cmd.Flags().Changed("base")
+	if f.baseSet && f.failOn == "" {
+		return usageError("--base needs --fail-on")
+	}
+	local := localRepoInputs(f, d)
+	var commits []string
+	if f.baseSet {
+		if len(local) == 0 {
+			return usageError("--base needs a local repo: run in a git work tree or pass --repo")
+		}
+		for _, in := range local {
+			commit, err := discover.ResolveBase(cmd.Context(), in.Path, f.base)
+			switch {
+			case errors.Is(err, discover.ErrBaseMissing):
+				return usageError("the base %s is not in the local clone of %s; the tool never fetches. Fetch it first, for example: git fetch origin %s",
+					f.base, in.Path, f.base)
+			case err != nil:
+				return usageError("--base: %v", err)
+			}
+			commits = append(commits, commit)
+		}
+	}
+	var target pushTarget
+	if f.push != "" {
+		if target, err = checkPush("--push", f.push); err != nil {
+			return err
+		}
+		target.sleep = d.sleep
+	}
+
+	// 2. Signatures, state and detection.
+	bundle, err := loadSignatures(cmd)
+	if err != nil {
+		return err
+	}
+	at := now()
+	warnIfStale(stderr, bundle, at)
+	reg, err := d.registry()
+	if err != nil {
+		return err
+	}
+	runID, err := d.runID()
+	if err != nil {
+		return err
+	}
+	st, err := openState(cmd, d)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	stateDir, err := stateFolder(cmd, d)
+	if err != nil {
+		return err
+	}
+	var clientOpts connector.ClientOptions
+	if d.client != nil {
+		clientOpts = *d.client
+	}
+	term := d.terminal(stderr)
+	plan, err := detect.Prepare(cmd.Context(), detect.Options{
+		Registry: reg,
+		Machine:  withOrgs(d.machine(), orgs),
+		Keyring:  d.keyring(!f.src.yes && term.Interactive()),
+		Store:    st,
+		Terminal: term,
+		Yes:      f.src.yes,
+		Only:     f.src.only,
+		Skip:     f.src.skip,
+		Named:    append(slices.Clone(f.src.only), orgIDs...),
+		Client:   connector.NewClient(clientOpts),
+	})
+	if err != nil {
+		return err
+	}
+	if err := st.Save(); err != nil {
+		fmt.Fprintf(stderr, "warning: the state could not be saved: %v\n", err)
+	}
+
+	// 3. The run.
+	opts := discover.Options{
+		Now: at, RunID: runID, Collector: f.collector, ToolVersion: toolVersion(),
+		Bundle: bundle, State: st, Catalog: catalog(reg),
+		Jobs: plan.Jobs(), Skips: planSkips(plan),
+		Client: clientOpts, Endpoints: d.endpoints, Hosts: d.hosts,
+		MachineDeadline: d.machineDeadline,
+		NoAnalyze:       f.noAnalyze, AnalyzerPath: d.analyzer,
+		ForGate: f.failOn != "", Repos: local,
+	}
+	if !f.noEndpoint {
+		env, err := d.endpoint()
+		if err != nil {
+			opts.MachineErr = err
+		} else {
+			opts.Machine = &env
+		}
+	}
+	res, err := discover.Discover(cmd.Context(), opts)
+	if err != nil {
+		return err
+	}
+	final := res.Report
+
+	// What each pass sent is kept for the feedback command.
+	version := toolVersion()
+	warned := false
+	for _, pass := range res.Passes {
+		if pass.Interactions == nil {
+			continue
+		}
+		if err := feedback.Save(stateDir, feedback.FromResult(pass, version, at)); err != nil && !warned {
+			warned = true
+			fmt.Fprintf(stderr, "warning: feedback for %s could not be saved\n", pass.ID)
+		}
+	}
+
+	// The gate is worked out before anything is written, so a base that cannot
+	// be read leaves no files behind.
+	var met []schema.Agent
+	if f.failOn != "" {
+		counted, err := gateCounted(cmd, f, res, commits, discover.BaseOptions{
+			Bundle: bundle, NoAnalyze: f.noAnalyze, AnalyzerPath: d.analyzer,
+			Now: at, Collector: f.collector, ToolVersion: toolVersion(), RunID: runID,
+		})
+		if err != nil {
+			return err
+		}
+		if met, err = report.FailOn(f.failOn, counted); err != nil {
+			return err
+		}
+	}
+
+	// 4. Write, summarize and send.
+	written, err := report.Write(final, report.Options{Dir: f.out, Formats: formats, Schema: f.schema, Now: at})
+	if err != nil {
+		return usageError("the report could not be written: %v", err)
+	}
+	if err := report.Summary(stdout, final, written, opts.Catalog); err != nil {
+		return err
+	}
+	if res.Code != nil {
+		for _, note := range stderrNotes(res.Code, f.noAnalyze) {
+			fmt.Fprintln(stderr, note)
+		}
+	}
+	gateBlind := false
+	if f.failOn != "" {
+		if err := report.Gate(stdout, f.failOn, met); err != nil {
+			return err
+		}
+		if !codeUsed(final.Sources) {
+			switch {
+			case f.baseSet:
+				gateBlind = true
+				fmt.Fprintln(stderr, "trustabl-discover: the code scan was not read in full, so the gate cannot pass; install the Analyzer and run without --no-analyze")
+			case report.ReadInFull(final.Sources):
+				fmt.Fprintln(stderr, "note: the code scan was not read in full, so the gate did not judge agents in code")
+			}
+		}
+	}
+	pushFailed := false
+	if f.push != "" {
+		line, err := sendReport(cmd, final, target, "", at)
+		if err != nil {
+			pushFailed = true
+			fmt.Fprintln(stderr, err)
+		} else {
+			fmt.Fprintln(stdout, line)
+		}
+	}
+
+	// 5. State, then the exit code.
+	for _, s := range final.Sources {
+		if s.Status == connector.StatusUsed {
+			if err := st.SetLastOK(s.ID, at); err != nil {
+				fmt.Fprintf(stderr, "warning: the state could not be updated: %v\n", err)
+				break
+			}
+		}
+	}
+	if err := st.Save(); err != nil {
+		fmt.Fprintf(stderr, "warning: the state could not be saved: %v\n", err)
+	}
+	if code := report.ExitCode(report.Outcome{
+		NoneInFull: gateBlind || !report.ReadInFull(final.Sources),
+		PushFailed: pushFailed,
+		FailOnMet:  len(met) > 0,
+	}); code != report.ExitOK {
+		return &exitError{code: code}
+	}
+	return nil
+}
+
+// codeUsed reports whether the code scan's entry was read in full.
+func codeUsed(sources []schema.SourceEntry) bool {
+	for _, s := range sources {
+		if s.ID == code.ConnectorID {
+			return s.Status == connector.StatusUsed
+		}
+	}
+	return false
+}
+
+// localRepoInputs is the repos the code scan reads from this machine: the
+// --repo folders, or else the current folder when it is in a git work tree.
+func localRepoInputs(f *discoverFlags, d deps) []code.RepoInput {
+	var out []code.RepoInput
+	switch {
+	case len(f.repos) > 0:
+		for _, p := range f.repos {
+			out = append(out, code.RepoInput{Path: p, Local: true})
+		}
+	case d.inWorkTree("."):
+		out = []code.RepoInput{{Path: ".", Local: true}}
+	}
+	return out
+}
+
+// gateCounted is the agents the gate judges. Without --base that is every
+// agent. With it, an agent counts when something the local code scan found for
+// it is new or changed since the base. Where the base could not be scanned in
+// full, every agent of that repo counts.
+func gateCounted(cmd *cobra.Command, f *discoverFlags, res *discover.Result,
+	commits []string, bo discover.BaseOptions) ([]schema.Agent, error) {
+	var all []schema.Agent
+	if !f.baseSet {
+		for _, g := range res.Gate {
+			all = append(all, g.Agent)
+		}
+		return all, nil
+	}
+	if res.Code == nil {
+		return nil, usageError("--base needs a local repo that was scanned")
+	}
+	for i, rr := range res.Code.Repos {
+		bo.Repos = append(bo.Repos, discover.BaseRepo{
+			Path: rr.Path, Name: rr.Name, Commit: commits[i], HeadAnalyzer: rr.Analyzer,
+		})
+	}
+	shapes, incomplete, err := discover.BaseShapes(cmd.Context(), bo)
+	if err != nil {
+		if cmd.Context().Err() != nil {
+			return nil, cmd.Context().Err()
+		}
+		return nil, usageError("--base: %v", err)
+	}
+	changed := discover.Changed(res.HeadShapes, shapes)
+	for _, name := range incomplete {
+		fmt.Fprintf(cmd.ErrOrStderr(), "the base of %s could not be scanned in full, so every agent there counts\n", name)
+		for anchor := range res.HeadShapes {
+			if strings.HasPrefix(anchor, "repo:"+name+":") || strings.HasPrefix(anchor, "part:repo:"+name+":") {
+				changed[anchor] = true
+			}
+		}
+	}
+	for _, g := range res.Gate {
+		for _, a := range g.Anchors {
+			if changed[a] {
+				all = append(all, g.Agent)
+				break
+			}
+		}
+	}
+	return all, nil
+}
+
+// parseOrgs reads every --org. It returns the names of each provider, in the
+// order given, and the providers in id order.
+func parseOrgs(values []string) (map[string][]string, []string, error) {
+	orgs := map[string][]string{}
+	for _, v := range values {
+		id, name, err := repos.ParseOrg(v)
+		if err != nil {
+			return nil, nil, usageError("--org: %v", err)
+		}
+		if !slices.Contains(orgs[id], name) {
+			orgs[id] = append(orgs[id], name)
+		}
+	}
+	ids := make([]string, 0, len(orgs))
+	for id := range orgs {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	return orgs, ids, nil
+}
+
+// withOrgs gives detection the organizations named with --org as each
+// provider's orgs setting, ahead of a variable of the same name.
+func withOrgs(m detect.Machine, orgs map[string][]string) detect.Machine {
+	if len(orgs) == 0 {
+		return m
+	}
+	vars := make(map[string]string, len(orgs))
+	for id, names := range orgs {
+		vars[detect.VarName(id, repos.OrgsSetting)] = strings.Join(names, ",")
+	}
+	base := m.Getenv
+	m.Getenv = func(name string) (string, bool) {
+		if v, ok := vars[name]; ok {
+			return v, true
+		}
+		if base == nil {
+			return "", false
+		}
+		return base(name)
+	}
+	return m
+}
+
+// planSkips turns the sources detection did not connect into the entries the
+// report shows for them.
+func planSkips(p *detect.Plan) []discover.Skip {
+	var out []discover.Skip
+	for _, s := range p.Sources {
+		switch s.Status {
+		case detect.StatusReady:
+		case detect.StatusMissing, detect.StatusIncomplete:
+			out = append(out, discover.Skip{ID: s.ID, Status: connector.StatusNotConnected,
+				Problem: connector.Problemf(connector.CodeNotConnected, "no credential or setting is set for this source")})
+		case detect.StatusRefused:
+			out = append(out, discover.Skip{ID: s.ID, Status: connector.StatusFailed,
+				Problem: connector.Problemf(connector.CodeCredentialRefused, "the provider refused the credential")})
+		case detect.StatusFailed:
+			out = append(out, discover.Skip{ID: s.ID, Status: connector.StatusFailed,
+				Problem: connector.Problemf(connector.CodeProviderError, "detection failed")})
+		default: // not detected, left out, not named
+			out = append(out, discover.Skip{ID: s.ID, Status: "skipped"})
+		}
+	}
+	return out
+}

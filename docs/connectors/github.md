@@ -6,7 +6,7 @@ Source id `github`. Fills: found, identity, access, risk. Mode: snapshot.
 
 It lists the repos of a GitHub organization, decides from file paths and manifests which ones may hold an agent, clones those, and runs the code scan on each clone. It finds agents in code and adds an owner, the things each agent touches and its risks. Setup, permissions and gaps for all four repo hosts are in [Scanning an organization's repos](../org-scan.md). This page adds the GitHub details.
 
-**Status in this build.** No code scan is wired into the four repo connectors yet. A run of this connector ends at once with a problem saying no code scan is set up, before it sends any request to GitHub. Detecting a credential and `connect` still work. What follows describes what the connector does once a scan is set up.
+**Status in this build.** The discovery run (`trustabl-discover --org github:NAME`, see [run.md](../run.md)) runs this connector and hands each clone to the code scan.
 
 ## What it reads
 
@@ -52,7 +52,7 @@ Detect looks for, in order, `GH_TOKEN` and `GITHUB_TOKEN` (or `GH_ENTERPRISE_TOK
 | `GET /repos/{owner}/{repo}/contents/{path}` | 0 to 10 per repo | None when a marker path is seen. More than 10 manifests means no reads and a clone. |
 | `git clone` (not an API call) | 1 per candidate repo | At most `max_repos` (default 1000), 5 minutes each. |
 
-API requests per run: the rate limit check (0 or 1) + 2 x orgs (App only, more when a token is renewed) + list pages + R + M, where R is the repos listed and M is at most 10 x R. The request budget for `github` is 200,000 per pass; a pass that runs out stops and the report names a gap. Repos over 1 GiB (by the size GitHub reports) are not cloned. A pass runs for 10 minutes by default. The code names 6 hours for a large organization (`PassTimeout`), but nothing in this build sets it yet, so a large organization would stop at 10 minutes and the report would carry a `pass-timeout` gap.
+API requests per run: the rate limit check (0 or 1) + 2 x orgs (App only, more when a token is renewed) + list pages + R + M, where R is the repos listed and M is at most 10 x R. The request budget for `github` is 200,000 per pass; a pass that runs out stops and the report names a gap. Repos over 1 GiB (by the size GitHub reports) are not cloned. A pass in the discovery run may run for up to 6 hours, so a large organization can be read in full. A pass that runs out of time keeps what it read and the report carries a `pass-timeout` gap.
 
 ## Audit events
 
@@ -75,4 +75,4 @@ Gaps from the code scan on a repo are added with the reason `partial`.
 
 ## Feedback
 
-Run `trustabl-discover feedback github`. It writes `./trustabl-discover-feedback/github-<date>.log` and prints a link to open an issue with the source, version and status filled in. The file lists what the connector's last recorded pass sent: methods, path templates, page counts, retries, statuses, error codes and durations, never a header, body, token, host or record id. No command in this version runs connectors yet, so for now the file says that no pass is recorded. Read the file before you share it. Nothing is uploaded.
+Run `trustabl-discover feedback github`. It writes `./trustabl-discover-feedback/github-<date>.log` and prints a link to open an issue with the source, version and status filled in. The file lists what the connector's last recorded pass sent: methods, path templates, page counts, retries, statuses, error codes and durations, never a header, body, token, host or record id. A run keeps a record of every pass that reached its source, and the file is built from the last one. Read the file before you share it. Nothing is uploaded.

@@ -35,7 +35,7 @@ Either way, a repo needs an `origin` remote, because the report names a repo by 
 
 The machine scan (`endpoint`) and the code scan (`code`) need no credentials.
 
-Connectors for services such as GitHub, Okta and Microsoft Entra ID are built in, but no command runs them yet. You can set up their credentials now:
+Connectors for services such as GitHub, Okta and Microsoft Entra ID are built in. The discovery run (`./trustabl-discover` with no command, see [run.md](run.md)) reads every source it finds a credential for. Set up their credentials with:
 
 ```sh
 ./trustabl-discover sources
@@ -53,7 +53,7 @@ No connector has run against a real account yet, so each is marked "Untested, us
 
 ## Send reports to a Trustabl Console (optional)
 
-A scan prints its report on stdout and sends it nowhere by itself. If your organization runs a Trustabl Console, `--push` also sends the report there. This is the only call Discover makes to anything Trustabl, and it happens only when you ask for it.
+The `endpoint` and `code` scans print their report on stdout, and the discovery run writes its report files to a folder. None of them sends a report anywhere by itself. If your organization runs a Trustabl Console, `--push` also sends the report there. This is the only call Discover makes to anything Trustabl, and it happens only when you ask for it.
 
 ### On the Console
 
@@ -85,7 +85,7 @@ These hold until the Console reads schema version 2.
 
 ### From the osquery endpoint collector
 
-If your machines send reports to a Trustabl Console through Trustabl's osquery-based endpoint collector, `trustabl-discover endpoint --schema 1` writes a report in the same version 1 form, with no osquery needed. Use it where a script expects that report. `--push` sends the version 1 form with or without `--schema 1`. The reports go under the collector name `discover-endpoint`, so the Console needs a token for that name.
+If your machines send reports to a Trustabl Console through Trustabl's osquery-based endpoint collector, `trustabl-discover endpoint --schema 1` writes a report in the same version 1 form, with no osquery needed. Its agents and leads carry the same fingerprints, so a machine you move keeps its records in the Console and does not show twice. Use it where a script expects that report. `--push` sends the version 1 form with or without `--schema 1`. The reports go under the collector name `discover-endpoint`, so the Console needs a token for that name.
 
 ## Run size
 

@@ -1,9 +1,8 @@
 package e2e
 
 import (
-	"errors"
 	"maps"
-	"net/http/httptest"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,11 +16,9 @@ import (
 	"github.com/trustabl/shadow-ai/connector"
 	"github.com/trustabl/shadow-ai/e2e/fakeorg"
 	"github.com/trustabl/shadow-ai/endpoint"
-	"github.com/trustabl/shadow-ai/report"
 	"github.com/trustabl/shadow-ai/report/pushtest"
 	"github.com/trustabl/shadow-ai/risk"
 	"github.com/trustabl/shadow-ai/schema"
-	"github.com/trustabl/shadow-ai/state"
 )
 
 // These tests are the places where a source that could not be read must not
@@ -163,7 +160,7 @@ func TestMissing_AgentSeenByOneSource(t *testing.T) {
 func TestMissing_RisksOnlyFromTheAnalyzer(t *testing.T) {
 	t.Run("with the Analyzer", func(t *testing.T) {
 		o, _ := base(t)
-		o.repos = []code.RepoInput{{Path: copyRepo(t), Name: "github.com/acme/support-agents"}}
+		o.repos = []string{copyRepo(t)}
 		o.analyzer = useFakeAnalyzer(t)
 		out := discover(t, o)
 
@@ -193,7 +190,7 @@ func TestMissing_RisksOnlyFromTheAnalyzer(t *testing.T) {
 	})
 	t.Run("with no Analyzer", func(t *testing.T) {
 		o, _ := base(t)
-		o.repos = []code.RepoInput{{Path: copyRepo(t), Name: "github.com/acme/support-agents"}}
+		o.repos = []string{copyRepo(t)}
 		out := discover(t, o)
 		if len(out.report.Agents) != 0 {
 			t.Errorf("%d agents from a repo no Analyzer read", len(out.report.Agents))
@@ -216,8 +213,7 @@ func TestMissing_RisksOnlyFromTheAnalyzer(t *testing.T) {
 // A run that read no source in full exits 5, a failed push exits 6, and 5
 // comes before 6. The report is written in every case.
 func TestMissing_ExitCodes(t *testing.T) {
-	gone := httptest.NewServer(nil)
-	gone.Close()
+	gone := unreachable(t)
 	cases := []struct {
 		name       string
 		setup      func(t *testing.T, o *org, fake *fakeorg.Org, console *pushtest.Server)
@@ -240,7 +236,7 @@ func TestMissing_ExitCodes(t *testing.T) {
 		}, 6, 401},
 		{"the Console could not be reached", func(t *testing.T, o *org, fake *fakeorg.Org, _ *pushtest.Server) {
 			o.jobs = pick(fake, "fleet")
-			o.push, o.token = gone.URL, collectorToken
+			o.push, o.token = gone, collectorToken
 		}, 6, 0},
 		{"nothing read and the push refused", func(t *testing.T, o *org, fake *fakeorg.Org, console *pushtest.Server) {
 			o.jobs = revoked(pick(fake, "fleet"))
@@ -262,14 +258,20 @@ func TestMissing_ExitCodes(t *testing.T) {
 			if len(out.written.Paths) != 2 {
 				t.Errorf("written %v, want the JSON and the SARIF file", out.written.Paths)
 			}
-			var pe *report.PushError
+			accepted := strings.Contains(out.stdout, "The Console accepted the report")
+			asked := console.Requests()
 			switch {
-			case tc.pushStatus < 0 && out.pushErr != nil:
-				t.Errorf("push: %v", out.pushErr)
-			case tc.pushStatus >= 0 && !errors.As(out.pushErr, &pe):
-				t.Errorf("push error %v, want a PushError", out.pushErr)
-			case tc.pushStatus >= 0 && pe.Status != tc.pushStatus:
-				t.Errorf("push status %d, want %d", pe.Status, tc.pushStatus)
+			case tc.pushStatus < 0 && o.push != "" && !accepted:
+				t.Errorf("the push did not succeed:\n%s", out.stderr)
+			case tc.pushStatus >= 0 && accepted:
+				t.Errorf("the run says the Console accepted a push that failed")
+			case tc.pushStatus > 0 && (len(asked) == 0 || asked[len(asked)-1].Status != tc.pushStatus):
+				t.Errorf("the Console's last answer %v, want status %d", asked, tc.pushStatus)
+			case tc.pushStatus == 0 && len(asked) != 0:
+				t.Errorf("the Console, which is gone, got %d requests", len(asked))
+			}
+			if tc.pushStatus >= 0 && strings.TrimSpace(out.stderr) == "" {
+				t.Errorf("a failed push says nothing on stderr")
 			}
 			if tc.exit == 5 && !strings.Contains(out.summary, "Partial view") {
 				t.Errorf("the summary does not say the view is partial:\n%s", out.summary)
@@ -278,15 +280,36 @@ func TestMissing_ExitCodes(t *testing.T) {
 	}
 }
 
+// unreachable returns an http address where no Console answers. A listener
+// holds the port for the whole test and closes every connection it accepts,
+// so no other test's server can take the port and answer in its place.
+func unreachable(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+	return "http://" + ln.Addr().String()
+}
+
 // v1 keeps no observation sets between runs, so an agent a failed source saw
 // last time is not carried over; but the state keeps each agent's first seen,
 // and each source says when it was last read in full.
 func TestMissing_StateBetweenRuns(t *testing.T) {
 	o, fake := base(t)
-	st := state.New()
 	first := o.now
 
-	o.state = st
+	o.stateDir = t.TempDir()
 	o.jobs = pick(fake, "fleet")
 	o.machine = machineAt(t, hostname)
 	run1 := discover(t, o)
@@ -322,7 +345,7 @@ func TestMissing_StateBetweenRuns(t *testing.T) {
 		t.Errorf("Codex id %s, then %s", was.ID, now.ID)
 	}
 	fresh := o
-	fresh.state = nil
+	fresh.stateDir = ""
 	fresh.jobs = nil
 	fresh.machine = machineAt(t, hostname)
 	alone := agentNamed(t, discover(t, fresh).report, "Codex")

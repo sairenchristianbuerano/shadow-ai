@@ -3,6 +3,7 @@ package e2e
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -17,7 +18,8 @@ func TestMain(m *testing.M) {
 }
 
 // fakeAnalyzer answers "version" with a version the code scan accepts, and
-// "scan" with the file E2E_FAKE_ANALYZER_OUT names.
+// "scan" with the file .fake-analyzer.json in the folder it is run in when
+// there is one, else the file E2E_FAKE_ANALYZER_OUT names.
 func fakeAnalyzer(args []string) int {
 	if len(args) == 0 {
 		return 2
@@ -27,7 +29,10 @@ func fakeAnalyzer(args []string) int {
 		fmt.Print("Trustabl 0.1.17\ncommit: 1111111\nbuilt: 2026-12-01\n")
 		return 0
 	case "scan":
-		b, err := os.ReadFile(os.Getenv("E2E_FAKE_ANALYZER_OUT"))
+		b, err := os.ReadFile(".fake-analyzer.json")
+		if err != nil {
+			b, err = os.ReadFile(os.Getenv("E2E_FAKE_ANALYZER_OUT"))
+		}
 		if err != nil {
 			return 2
 		}
@@ -41,12 +46,8 @@ func fakeAnalyzer(args []string) int {
 // prints the scan in testdata/analyzer.json. It returns the Analyzer's path.
 func useFakeAnalyzer(t *testing.T) string {
 	t.Helper()
-	out, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
 	t.Setenv("E2E_FAKE_ANALYZER", "1")
-	t.Setenv("E2E_FAKE_ANALYZER_OUT", out+string(os.PathSeparator)+"testdata"+string(os.PathSeparator)+"analyzer.json")
+	t.Setenv("E2E_FAKE_ANALYZER_OUT", filepath.Join(home, "testdata", "analyzer.json"))
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

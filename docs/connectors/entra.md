@@ -34,7 +34,7 @@ Sign-in logs need Microsoft Entra ID P1 or P2. Without either, grants are still 
 
 Prefer the client secret. The token reads only what one person may read and it ends within the hour.
 
-When you set nothing, detection looks for `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET`, and then for a session of the Azure CLI (`az account get-access-token --resource-type ms-graph`). It also notices the `az` command and `~/.azure/azureProfile.json`. A credential it finds is checked with a token request and one read of `GET /organization`; nothing from the answer is kept. A credential borrowed from the Azure CLI is used under `--yes` or in CI only when you name the source with `--only entra`. Run `trustabl-discover connect entra` to store a credential in the OS keychain.
+When you set nothing, detection looks for `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET`, and then for a session of the Azure CLI (`az account get-access-token --resource-type ms-graph`). It also notices the `az` command and `~/.azure/azureProfile.json`. A credential it finds is checked with a token request and one read of `GET /organization`; nothing from the answer is kept. A credential found in the `AZURE_` variables or the Azure CLI counts as borrowed: under `--yes` or in CI it is used only when you name the source with `--only entra`. Run `trustabl-discover connect entra` to store a credential in the OS keychain.
 
 ## Least permissions
 
@@ -78,4 +78,4 @@ A grant whose person cannot be named is counted as unattributed. A value the rep
 
 ## Feedback
 
-Run `trustabl-discover feedback entra`. It writes `./trustabl-discover-feedback/entra-<date>.log` and prints a link to open an issue with the source, version and status filled in. The file lists what the connector's last recorded pass sent: methods, path templates, page counts, retries, statuses, error codes and durations, never a header, body, token, host or record id. No command in this version runs connectors yet, so for now the file says that no pass is recorded. Read the file before you share it. Nothing is uploaded.
+Run `trustabl-discover feedback entra`. It writes `./trustabl-discover-feedback/entra-<date>.log` and prints a link to open an issue with the source, version and status filled in. The file lists what the connector's last recorded pass sent: methods, path templates, page counts, retries, statuses, error codes and durations, never a header, body, token, host or record id. A run keeps a record of every pass that reached its source, and the file is built from the last one. Read the file before you share it. Nothing is uploaded.
