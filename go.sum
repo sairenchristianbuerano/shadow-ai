@@ -2,8 +2,8 @@ github.com/alessio/shellescape v1.4.1 h1:V7yhSDDn8LP4lc4jS8pFkt0zCnzVJlG5JXy9BVK
 github.com/alessio/shellescape v1.4.1/go.mod h1:PZAiSCk0LJaZkiCSkPv8qIobYglO3FPpyFjDCtHLS30=
 github.com/aws/aws-sdk-go-v2 v1.49.1 h1:JzGbKNAFBhJKsO0zT6XjHwOGtKpWU2WoQBA9frs/8Qg=
 github.com/aws/aws-sdk-go-v2 v1.49.1/go.mod h1:Lv3znSd2Ifs7tuw9jT40tYvtFTH72fG6nnxdDzf+RZQ=
-github.com/aws/aws-sdk-go-v2/config v1.32.17 h1:FpL4/758/diKwqbytU0prpuiu60fgXKUWCpDJtApclU=
-github.com/aws/aws-sdk-go-v2/config v1.32.17/go.mod h1:OXqUMzgXytfoF9JaKkhrOYsyh72t9G+MJH8mMRaexOE=
+github.com/aws/aws-sdk-go-v2/config v1.33.30 h1:7a/WHrM6V1o+0VtuIfbXk7CxynbEfCwiuNp9R/mQAuk=
+github.com/aws/aws-sdk-go-v2/config v1.33.30/go.mod h1:tPc4zAI3Ob6xjP07+v5ceEvmrGc2MjiwgKd4+nffCYY=
 github.com/aws/aws-sdk-go-v2/credentials v1.21.11 h1:6PVxEESxe+tiu7WKPApZsdzAN0L4zxI3ik5ov3hLioU=
 github.com/aws/aws-sdk-go-v2/credentials v1.21.11/go.mod h1:y96XK/rfcswpjY+HLr8WEjZWdd+fc4AKGF3mgDwlTP8=
 github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.13 h1:LQawd3XRGWaTFOjLa4V49LmrYHD0so0NrFli2hSblT0=
