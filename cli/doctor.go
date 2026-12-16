@@ -54,11 +54,13 @@ func newDoctorCommand(now func() time.Time, d deps) *cobra.Command {
 				Only:     f.only,
 				Skip:     f.skip,
 				Named:    f.only,
+				Builtin:  scanIDs,
+				Hosts:    d.hosts,
 			})
 			if err != nil {
 				return err
 			}
-			if err := printDoctor(cmd, plan, signaturesLine(b, now())); err != nil {
+			if err := printDoctor(cmd, plan, signaturesLine(b, now()), f); err != nil {
 				return err
 			}
 			warnIfStale(cmd.ErrOrStderr(), b, now())
@@ -69,7 +71,7 @@ func newDoctorCommand(now func() time.Time, d deps) *cobra.Command {
 	return cmd
 }
 
-func printDoctor(cmd *cobra.Command, plan *detect.Plan, sigLine string) error {
+func printDoctor(cmd *cobra.Command, plan *detect.Plan, sigLine string, f sourceFlags) error {
 	w := cmd.OutOrStdout()
 	var sb strings.Builder
 	sb.WriteString("Trustabl Discover doctor\n")
@@ -116,7 +118,7 @@ func printDoctor(cmd *cobra.Command, plan *detect.Plan, sigLine string) error {
 			sb.WriteString(n + "\n")
 		}
 	}
-	sb.WriteString(scansLine(scans))
+	sb.WriteString(scansLine(scans, f))
 	if untested {
 		sb.WriteString(untestedLine)
 	}
@@ -125,11 +127,15 @@ func printDoctor(cmd *cobra.Command, plan *detect.Plan, sigLine string) error {
 }
 
 // scansLine names the scans built into this program, which need no
-// credential, with their test status.
-func scansLine(scans []connector.Info) string {
+// credential, with their test status, and why --only or --skip leaves one out.
+func scansLine(scans []connector.Info, f sourceFlags) string {
 	parts := make([]string, len(scans))
 	for i, info := range scans {
-		parts[i] = info.ID + " (" + info.Tested.Describe() + ")"
+		state := info.Tested.Describe()
+		if why := f.scanLeftOut(info.ID); why != "" {
+			state += ", " + why
+		}
+		parts[i] = info.ID + " (" + state + ")"
 	}
 	return "Built in: " + strings.Join(parts, ", ") + ". They need no credential.\n"
 }

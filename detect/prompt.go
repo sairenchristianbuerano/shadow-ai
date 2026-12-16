@@ -11,7 +11,8 @@ import (
 // Prepare runs Survey and then, when a person can be asked, announces each
 // detected source once and asks once for the credential of each source that
 // has none. Nothing is asked under --yes, in CI, or when stdin, stdout and
-// stderr are not all terminals.
+// stderr are not all terminals. A source with no host to read is announced
+// once it has one.
 func Prepare(ctx context.Context, o Options) (*Plan, error) {
 	plan, err := Survey(ctx, o)
 	if err != nil {
@@ -25,6 +26,8 @@ func Prepare(ctx context.Context, o Options) (*Plan, error) {
 		p.getenv = func(string) (string, bool) { return "", false }
 	}
 	p.run(ctx)
+	// A source that finds hosts may have been connected at a prompt.
+	settleHosts(plan.Sources, o.Hosts)
 	return plan, nil
 }
 
@@ -67,11 +70,16 @@ func (p *prompter) run(ctx context.Context) {
 			return
 		}
 		src := &p.plan.Sources[i]
-		if !src.Detected {
+		if !src.Detected || src.Status == StatusNoHosts {
 			continue
 		}
 		if p.o.Store == nil || !p.o.Store.Announced(src.ID) {
-			p.term.Say("New: " + src.Info.Name + " detected. Connecting it adds " + roleList(src.Info.Roles) + ".")
+			// A source that takes no credential has nothing to connect.
+			verb := "Connecting it adds "
+			if len(src.Info.Spec.Credentials) == 0 {
+				verb = "It adds "
+			}
+			p.term.Say("New: " + src.Info.Name + " detected. " + verb + roleList(src.Info.Roles) + ".")
 			if p.o.Store != nil {
 				_ = p.o.Store.MarkAnnounced(src.ID)
 			}

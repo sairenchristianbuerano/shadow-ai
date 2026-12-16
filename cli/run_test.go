@@ -312,6 +312,64 @@ func TestDiscover_DefaultRepo(t *testing.T) {
 	}
 }
 
+// TestDiscover_OnlyAndSkipNameTheScans: --only and --skip take code and
+// endpoint, the two scans that sources and doctor list, as well as connectors.
+// Once --only names a scan, a scan it does not name does not run. A list with
+// no scan in it limits connectors only, so the scans run as before. A scan
+// that did not run is listed as skipped; one that ran is anything else (in
+// tests the machine scan fails and the code scan has no Analyzer).
+func TestDiscover_OnlyAndSkipNameTheScans(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "requirements.txt"), []byte("openai-agents\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	const ran, skipped, used = "ran", "skipped", "used"
+	for _, c := range []struct {
+		name               string
+		args               []string
+		code, machine, src string
+	}{
+		{"only code", []string{"--only", "code"}, ran, skipped, skipped},
+		{"only endpoint", []string{"--only", "endpoint"}, skipped, ran, skipped},
+		{"only code and okta", []string{"--only", "code,okta"}, ran, skipped, used},
+		{"only a connector", []string{"--only", "okta"}, ran, ran, used},
+		{"skip endpoint", []string{"--skip", "endpoint"}, ran, skipped, used},
+		{"skip code", []string{"--skip", "code"}, skipped, ran, used},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			reg, m, _ := oneSource(t)
+			d := testDeps(t, reg, m)
+			d.inWorkTree = func(string) bool { return true }
+			out := filepath.Join(t.TempDir(), "r")
+			code, _, stderr := runDeps(d, append([]string{"--yes", "--out", out}, c.args...)...)
+			if code == 2 {
+				t.Fatalf("exit 2: %s", stderr)
+			}
+			r := readJSONReport(t, out)
+			for id, want := range map[string]string{"code": c.code, "endpoint": c.machine, "okta": c.src} {
+				got, _ := r.source(t, id)
+				if want == ran && got != skipped {
+					continue
+				}
+				if got != want {
+					t.Errorf("%s = %q, want %s", id, got, want)
+				}
+			}
+		})
+	}
+}
+
+// TestDiscover_UnknownSourceListsTheScans: a name that is no source still exits
+// 2, and the known sources it lists include the two scans.
+func TestDiscover_UnknownSourceListsTheScans(t *testing.T) {
+	reg, m, _ := oneSource(t)
+	code, _, stderr := runDeps(testDeps(t, reg, m), "--no-endpoint", "--only", "nope")
+	if code != 2 || !strings.Contains(stderr, "there is no source with that name. Known sources: code, endpoint, okta") {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+}
+
 func TestDiscover_OrgsReachDetection(t *testing.T) {
 	m := detecttest.Machine{GOOS: "linux", Home: "/h", Vars: map[string]string{"OTHER": "x"}}.Machine()
 	_, ids, err := parseOrgs([]string{"github:acme", "github:beta", "github:acme"})
@@ -336,6 +394,7 @@ func TestDiscover_DetectionStatuses(t *testing.T) {
 	for _, s := range []string{
 		detect.StatusReady, detect.StatusMissing, detect.StatusIncomplete, detect.StatusRefused,
 		detect.StatusFailed, detect.StatusNotDetected, detect.StatusLeftOut, detect.StatusNotNamed,
+		detect.StatusNoHosts,
 	} {
 		p.Sources = append(p.Sources, detect.Source{ID: strings.ReplaceAll(s, " ", "-"), Status: s})
 	}
@@ -348,6 +407,7 @@ func TestDiscover_DetectionStatuses(t *testing.T) {
 		"not-detected":     {"skipped", ""},
 		"left-out":         {"skipped", ""},
 		"not-named":        {"skipped", ""},
+		"no-hosts":         {"skipped", ""},
 	}
 	skips := planSkips(&p)
 	if len(skips) != len(wants) {
@@ -462,7 +522,8 @@ func TestGate_NoAgentMet(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d, stderr %q", code, stderr)
 	}
-	if !strings.Contains(stdout, "Gate --fail-on medium: no agent met it.") {
+	if !strings.Contains(stdout, "Gate --fail-on medium: no agent met it.\n"+
+		"Gate scores leave out the time an agent has gone without governance, so they can be lower than the report's.\n") {
 		t.Fatalf("stdout = %q", stdout)
 	}
 }
@@ -513,6 +574,24 @@ func TestGate_BaseWithoutCodeScanExits5(t *testing.T) {
 	want := "trustabl-discover: the code scan was not read in full, so the gate cannot pass; install the Analyzer and run without --no-analyze"
 	if !strings.Contains(stderr, want) {
 		t.Fatalf("stderr = %q", stderr)
+	}
+}
+
+// TestGate_BaseNeedsTheCodeScan: --base judges agents in code, so a run whose
+// --only or --skip leaves the code scan out stops before anything is written
+// and says why, even with a repo named.
+func TestGate_BaseNeedsTheCodeScan(t *testing.T) {
+	repo := agentRepo(t)
+	for _, args := range [][]string{{"--only", "endpoint"}, {"--skip", "code"}} {
+		out := filepath.Join(t.TempDir(), "r")
+		code, _, stderr := runDeps(emptyDeps(t), append(args, "--repo", repo, "--no-analyze",
+			"--fail-on", "high", "--base", "HEAD~1", "--out", out)...)
+		if code != 2 || !strings.Contains(stderr, "--base needs the code scan, which --only or --skip leaves out") {
+			t.Errorf("%v: exit %d, stderr %q", args, code, stderr)
+		}
+		if exists(out) {
+			t.Errorf("%v: the report folder was made", args)
+		}
 	}
 }
 

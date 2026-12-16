@@ -50,6 +50,13 @@ const (
 	NeedHosts = "hosts"
 )
 
+// FindsHosts is true for a category whose connectors find hosts for a phase 2
+// connector that needs them (NeedHosts): identity, cloud and builder. Their
+// records say where agents run or what they reach.
+func FindsHosts(category string) bool {
+	return category == CategoryIdentity || category == CategoryCloud || category == CategoryBuilder
+}
+
 // NeedPlatform is the need for the ids another platform's connector found.
 func NeedPlatform(platform string) string { return "platform:" + platform }
 

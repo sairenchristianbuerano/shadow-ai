@@ -64,6 +64,11 @@ func setAnalyzer(t testing.TB, dir string, content []byte) {
 	}
 }
 
+// scoreNote is the line under the gate's first line. The gate scores an
+// agent without the time it has gone without governance, so its score can be
+// lower than the report's.
+const scoreNote = "Gate scores leave out the time an agent has gone without governance, so they can be lower than the report's.\n"
+
 // gateSection is what the run printed from the gate's line on.
 func gateSection(t testing.TB, stdout string) string {
 	t.Helper()
@@ -108,8 +113,8 @@ func TestGate_PullRequest(t *testing.T) {
 			t.Fatalf("exit %d, want 4\n%s", out.exit, out.stdout)
 		}
 		gate := gateSection(t, out.stdout)
-		if !strings.HasPrefix(gate, " high: 1 agent met it.") {
-			t.Errorf("the gate line is not %q:\n%s", "Gate --fail-on high: 1 agent met it.", gate)
+		if !strings.HasPrefix(gate, " high: 1 agent met it.\n"+scoreNote) {
+			t.Errorf("the gate does not open with %q and the note on its score:\n%s", "Gate --fail-on high: 1 agent met it.", gate)
 		}
 		if !strings.Contains(gate, "triage_agent") || strings.Contains(gate, "support_agent") {
 			t.Errorf("the gate should name the new triage agent and not the unchanged support agent:\n%s", gate)
@@ -123,8 +128,8 @@ func TestGate_PullRequest(t *testing.T) {
 		if out.exit != 0 {
 			t.Fatalf("exit %d, want 0\n%s", out.exit, out.stdout)
 		}
-		if gate := gateSection(t, out.stdout); !strings.HasPrefix(gate, " high: no agent met it.") {
-			t.Errorf("the gate line says:\n%s", gate)
+		if gate := gateSection(t, out.stdout); !strings.HasPrefix(gate, " high: no agent met it.\n"+scoreNote) {
+			t.Errorf("the gate says:\n%s", gate)
 		}
 	})
 	t.Run("without a base every agent counts", func(t *testing.T) {

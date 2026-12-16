@@ -240,6 +240,105 @@ func TestSurvey_UnknownIDs(t *testing.T) {
 	}
 }
 
+// TestSurvey_BuiltinNames: --only, --skip and the named list may name a source
+// built into the program, such as a scan, though no connector has its name.
+// An --only list that names only such a source leaves every connector out, so
+// no Detect runs, and the built-in source never becomes a connector source.
+func TestSurvey_BuiltinNames(t *testing.T) {
+	var calls atomic.Int32
+	okta, gh := fake("okta"), fake("github")
+	okta.DetectFunc = func(context.Context, connector.Env) (connector.Availability, error) {
+		calls.Add(1)
+		return connector.Availability{}, nil
+	}
+	gh.DetectFunc = okta.DetectFunc
+	o := opts(t, registry(t, okta, gh), detecttest.Machine{GOOS: "linux"})
+	o.Builtin = []string{"endpoint", "code"}
+	o.Only, o.Skip, o.Named = []string{"code"}, []string{"endpoint"}, []string{"code"}
+	p, err := detect.Survey(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Sources) != 2 {
+		t.Fatalf("sources = %d, want the 2 connectors", len(p.Sources))
+	}
+	for _, id := range []string{"github", "okta"} {
+		if s := find(t, p, id); s.Status != detect.StatusLeftOut || s.Why != "not named with --only" {
+			t.Errorf("%s: %q (%s)", id, s.Status, s.Why)
+		}
+	}
+	if calls.Load() != 0 {
+		t.Errorf("Detect calls = %d, want 0", calls.Load())
+	}
+	if len(p.Jobs()) != 0 {
+		t.Errorf("jobs = %d, want 0", len(p.Jobs()))
+	}
+
+	// An unknown name lists the built-in sources with the connectors.
+	o.Only = []string{"nope"}
+	if _, err := detect.Survey(context.Background(), o); err == nil ||
+		!strings.HasSuffix(err.Error(), "Known sources: code, endpoint, github, okta") {
+		t.Errorf("error %v", err)
+	}
+}
+
+// a2aFake reads only hosts, like a2a-cards: those in its hosts setting and
+// those other sources find. It takes no credential and is always detected.
+func a2aFake() *connectortest.Fake {
+	f := connectortest.NewFake("a2a")
+	f.Meta.Name = "A2A agent cards"
+	f.Meta.Needs = []string{connector.NeedHosts}
+	f.Meta.Spec = connector.Spec{Settings: []connector.Field{{Name: "hosts", List: true}}}
+	f.DetectFunc = func(context.Context, connector.Env) (connector.Availability, error) {
+		return connector.Availability{Detected: true}, nil
+	}
+	return f
+}
+
+// A source that reads only hosts is not connected while it has none to read:
+// none in its hosts setting, none given to the run, and no connected source
+// that finds hosts.
+func TestSurvey_NoHosts(t *testing.T) {
+	survey := func(t *testing.T, vars map[string]string, hosts []string) *detect.Plan {
+		t.Helper()
+		idp := fake("okta")
+		idp.Meta.Category = connector.CategoryIdentity
+		o := opts(t, registry(t, a2aFake(), idp), detecttest.Machine{GOOS: "linux", Vars: vars})
+		o.Hosts = hosts
+		p, err := detect.Survey(context.Background(), o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	oktaVars := map[string]string{detect.VarName("okta", "domain"): "acme.okta.com", detect.VarName("okta", "token"): planted()}
+
+	p := survey(t, map[string]string{detect.VarName("okta", "domain"): "acme.okta.com"}, nil)
+	s := find(t, p, "a2a")
+	if s.Status != detect.StatusNoHosts || !strings.Contains(s.Why, "TRUSTABL_A2A_HOSTS") {
+		t.Errorf("with no host to read: %q (%s)", s.Status, s.Why)
+	}
+	if len(p.Jobs()) != 0 {
+		t.Errorf("jobs = %d, want none: okta has no credential and a2a no host", len(p.Jobs()))
+	}
+
+	for name, c := range map[string]struct {
+		vars  map[string]string
+		hosts []string
+	}{
+		"a listed host":           {vars: map[string]string{detect.VarName("a2a", "hosts"): "agents.example.com"}},
+		"a connected host source": {vars: oktaVars},
+		"a host given to the run": {hosts: []string{"agents.example.com"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := survey(t, c.vars, c.hosts)
+			if s := find(t, p, "a2a"); s.Status != detect.StatusReady || s.Why != "" {
+				t.Errorf("a2a: %q (%s)", s.Status, s.Why)
+			}
+		})
+	}
+}
+
 func TestSurvey_Refused(t *testing.T) {
 	f := fake("okta")
 	f.DetectFunc = func(context.Context, connector.Env) (connector.Availability, error) {
