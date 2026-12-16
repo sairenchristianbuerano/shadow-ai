@@ -71,8 +71,8 @@ const (
 // no credential anywhere: this process's TRUSTABL_ variables cleared, an empty
 // keychain and a machine that holds none. No source that takes a credential may
 // be connected, or reach a status that only a credential check gives, and each
-// source is marked untested. A source that takes none, such as a2a-cards, is
-// ready without one.
+// source is marked untested. A source that takes none is ready without one,
+// but a2a-cards also needs a host to read, and has none here.
 func TestDoctor_BuiltInConnectors(t *testing.T) {
 	for _, kv := range os.Environ() {
 		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "TRUSTABL_") {
@@ -207,6 +207,47 @@ func TestDoctor_YesAndCI(t *testing.T) {
 // TestDoctor_OnlyAndSkipNameTheScans: doctor takes the scans' names in --only
 // and --skip, as a run does, leaves out every connector --only does not name,
 // and says which scan such a run leaves out.
+// A source that reads only hosts, such as a2a-cards, is not shown as
+// connected while it has no host to read. doctor names the variable that
+// lists hosts.
+func TestDoctor_NoHosts(t *testing.T) {
+	a2a := connectortest.NewFake("a2a-cards")
+	a2a.Meta.Needs = []string{connector.NeedHosts}
+	a2a.Meta.Spec = connector.Spec{Settings: []connector.Field{{Name: "hosts", List: true}}}
+	a2a.DetectFunc = func(context.Context, connector.Env) (connector.Availability, error) {
+		return connector.Availability{Detected: true}, nil
+	}
+	columns := regexp.MustCompile(` {2,}`)
+	status := func(out string) string {
+		for _, line := range strings.Split(out, "\n") {
+			if strings.HasPrefix(line, "a2a-cards ") {
+				return columns.Split(strings.TrimSpace(line), -1)[1]
+			}
+		}
+		return ""
+	}
+	code, out, errOut := runDeps(testDeps(t, registryOf(t, a2a), machine()), "doctor")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	if got := status(out); got != detect.StatusNoHosts {
+		t.Errorf("status %q, want %q:\n%s", got, detect.StatusNoHosts, out)
+	}
+	if want := "a2a-cards: no host to read: list hosts in TRUSTABL_A2A_CARDS_HOSTS, or connect an identity, cloud or builder source\n"; !strings.Contains(out, want) {
+		t.Errorf("doctor does not say %q:\n%s", want, out)
+	}
+
+	m := machine()
+	m.Vars = map[string]string{detect.VarName("a2a-cards", "hosts"): "agents.example.com"}
+	code, out, errOut = runDeps(testDeps(t, registryOf(t, a2a), m), "doctor")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	if got := status(out); got != detect.StatusReady {
+		t.Errorf("with a listed host, status %q:\n%s", got, out)
+	}
+}
+
 func TestDoctor_OnlyAndSkipNameTheScans(t *testing.T) {
 	code, out, errOut := runDeps(testDeps(t, threeSources(t), machine()), "doctor", "--only", "code")
 	if code != 0 {

@@ -55,6 +55,7 @@ func newDoctorCommand(now func() time.Time, d deps) *cobra.Command {
 				Skip:     f.skip,
 				Named:    f.only,
 				Builtin:  scanIDs,
+				Hosts:    d.hosts,
 			})
 			if err != nil {
 				return err

@@ -28,7 +28,7 @@ On Linux, the keychain is used only when a D-Bus session exists. Without one, an
 
 ## Prompts
 
-When you start the discovery run (`trustabl-discover` with no command) in a terminal, it tells you once about each new source it finds. If a source has no credential, it asks for one. The first question is hidden. Press Enter to skip, and Discover remembers the skip and does not ask again. An answer that does not pass the source's checks is not stored. Press Ctrl-D to stop asking.
+When you start the discovery run (`trustabl-discover` with no command) in a terminal, it tells you once about each new source it finds. A source that takes no credential, such as `a2a-cards`, is told about once it can run. If a source has no credential, it asks for one. The first question is hidden. Press Enter to skip, and Discover remembers the skip and does not ask again. An answer that does not pass the source's checks is not stored. Press Ctrl-D to stop asking.
 
 To add a skipped source later, run `trustabl-discover connect <id>`.
 

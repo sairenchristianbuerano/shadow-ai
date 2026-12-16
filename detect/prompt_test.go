@@ -71,6 +71,50 @@ func TestPrepare_AnnouncesOnceAndStores(t *testing.T) {
 	}
 }
 
+// A source that takes no credential has nothing to connect, so it is
+// announced as one that adds what it fills. One with no host to read is not
+// announced until it has one.
+func TestPrepare_AnnouncesASourceWithoutCredential(t *testing.T) {
+	o := opts(t, registry(t, a2aFake()), detecttest.Machine{GOOS: "linux"})
+	term := detecttest.NewTerminal(t)
+	p := prep(t, o, term)
+	if got := term.Transcript(); got != "" {
+		t.Errorf("with no host to read, the run said %q", got)
+	}
+	if o.Store.Announced("a2a") {
+		t.Error("marked announced with no host to read")
+	}
+	if s := find(t, p, "a2a"); s.Status != detect.StatusNoHosts {
+		t.Errorf("a2a: %q", s.Status)
+	}
+
+	o.Machine = detecttest.Machine{GOOS: "linux", Vars: map[string]string{detect.VarName("a2a", "hosts"): "agents.example.com"}}.Machine()
+	term = detecttest.NewTerminal(t)
+	p = prep(t, o, term)
+	if got, want := term.Transcript(), "New: A2A agent cards detected. It adds agents.\n"; got != want {
+		t.Errorf("transcript %q, want %q", got, want)
+	}
+	if s := find(t, p, "a2a"); s.Status != detect.StatusReady {
+		t.Errorf("a2a: %q", s.Status)
+	}
+}
+
+// A host source connected at the prompt gives a source that reads hosts one
+// to read.
+func TestPrepare_HostSourceConnectedAtThePrompt(t *testing.T) {
+	idp := oktaFake()
+	idp.Meta.Category = connector.CategoryIdentity
+	o := opts(t, registry(t, a2aFake(), idp), oktaMachine(nil))
+	term := detecttest.NewTerminal(t).Secret(planted()).Line("acme.okta.com")
+	p := prep(t, o, term)
+	if s := find(t, p, "okta"); s.Status != detect.StatusReady {
+		t.Fatalf("okta: %q (%s)\n%s", s.Status, s.Why, term.Transcript())
+	}
+	if s := find(t, p, "a2a"); s.Status != detect.StatusReady || s.Why != "" {
+		t.Errorf("a2a: %q (%s)", s.Status, s.Why)
+	}
+}
+
 func TestPrepare_SkipIsRemembered(t *testing.T) {
 	o := opts(t, registry(t, oktaFake()), oktaMachine(nil))
 	term := detecttest.NewTerminal(t).Secret("")
