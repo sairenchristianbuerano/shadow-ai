@@ -1,0 +1,67 @@
+# Security model
+
+This page is for security teams. It says what Trustabl Discover reads, what it never reads, keeps or sends, and how to check that a release file is the one this project built.
+
+## What it is
+
+Trustabl Discover is one program. It runs when you start it, prints its output and exits. It installs nothing, and it leaves no service, background process or scheduled task. It runs with the rights of the account that starts it. Run as an administrator, the machine scan reads every account's home.
+
+## What each command reads and calls
+
+| Command | Reads | Network |
+|---|---|---|
+| `endpoint` | Names and settings on this machine: apps, packages and editor extensions, whether config files exist, process names and paths, MCP server lists, Claude Code and Codex settings, and each account's git email. See [endpoint.md](endpoint.md). | None, unless `--push` is given. It runs no other program. |
+| `code` | Manifests, imports, MCP client configs, coding-agent setup files, A2A agent cards, deploy files and CODEOWNERS in the repos you name. It runs `git` to read a repo's remote and who committed to a file, and the Analyzer when it is installed, which reads the repo's source files. See [code-scan.md](code-scan.md). | None, unless `--push` is given. `git` runs with its network protocols turned off, and the Analyzer with rule updates and telemetry off. |
+| `push` | The report file you name. | The Trustabl Console address you give. |
+| `doctor` | Files, installed apps, running processes, programs on PATH and environment variables, to find sources and their credentials, and the OS keychain. To find a signed-in session it may run a service's own command line tool, such as `az` or `sf`, but not when it runs as root, as SYSTEM or elevated. | A read-only call to a service, to check a credential it found. |
+| `connect`, `disconnect` | The credential you type at a hidden prompt, and the OS keychain. | None. |
+| `feedback` | The source's call record in the state folder. | None. It prints a link and uploads nothing. |
+| `sources`, `version` | Nothing on the machine. | None. |
+
+Every command also reads the signatures file given with `--signatures`, when one is given.
+
+Connectors for services make read-only calls only, with the least permissions listed on each source's page in [connectors](connectors/README.md). No command in this version runs them yet.
+
+## What it never reads, keeps or sends
+
+- **File contents.** On a machine, Discover reads names and settings, never the contents of your files. In a repo, it reads manifests, configs and import lines. Reports hold no file contents.
+- **Secrets and commands.** Reports never hold the text of a skill or subagent, a hook's command line (read in memory only, to match the program it runs), a process's command line or environment, an MCP server's environment values, headers or arguments other than the package it launches or the host it connects to, or API keys and tokens. Credentials are removed from git remote URLs.
+- **Telemetry.** Discover sends no telemetry, no crash report and no update check. The only call it makes to anything Trustabl is `push`, and only when you ask for it.
+- **Credentials in files.** Discover stores a credential only in the OS keychain, never in a plain file, and never prints one. It can also take one from environment variables or from a service's own signed-in tool. See [credentials.md](credentials.md).
+
+## Network rules
+
+- `push` sends only to the address you give, over https. Plain http goes only to this machine (`localhost`, `127.0.0.1` or `::1`). An address with a user name, a password, a query or a fragment is refused. Redirects are not followed. No message holds the token, a value from the report, or the text of the Console's answer. See [push.md](push.md).
+- Connectors share one HTTP client. It follows no redirects, caps the size of a response, and turns a refusal into an error that holds the status and the provider's error code. The error never holds the body, the URL, or a header other than the scope a refusal names.
+
+## Reading files it does not trust
+
+- Links are not followed at the last part of a path, nor at any part below a home. Only regular files are read: pipes, sockets and devices are skipped.
+- The machine scan's reads have limits: 16 MiB for a file, 200,000 entries, 16 folders deep, 256 MiB per account, 2 seconds for one file and 5 minutes for the whole scan. What is skipped is named in the report's `not_covered` list and counted in the summary line.
+- Discover never runs what it reads. In the code scan, `git` runs with its hooks, its file system monitor and its network protocols turned off, and without the system or global git config.
+- The parsers for JSON with comments, property lists, TOML and YAML have fuzz tests.
+
+## Where data is kept
+
+- **Reports** go to stdout. Discover writes no report file and keeps no copy. A report names people and devices, so keep it where only the people who need it can read it. [deploying-to-employees.md](deploying-to-employees.md) lists those fields.
+- **State** lives in a folder only your account can read, holds no credentials and no observations, and is refused on Linux and macOS when other users can write to it. The machine and code scans do not use it. See [state.md](state.md).
+- **Credentials** live in the macOS Keychain, the Windows Credential Manager or the Linux Secret Service, under the service name `trustabl-discover`. There is no plaintext fallback.
+
+## Release files
+
+Each release has an archive per platform, an SBOM for each binary, and `checksums.txt`, which lists the SHA-256 of every file. Every file in `checksums.txt` has a GitHub build attestation. There is no release yet.
+
+- **Identity.** Release binaries are not code signed yet, so there is no Apple Developer ID or Windows signing identity to list. Each file's attestation names the workflow that built it: `trustabl/shadow-ai/.github/workflows/release.yml`, in this repository. Check it with:
+
+  ```sh
+  gh attestation verify <file> --repo trustabl/shadow-ai \
+    --signer-workflow trustabl/shadow-ai/.github/workflows/release.yml
+  ```
+
+- **Hashes.** `checksums.txt` on each release lists the SHA-256 of every archive and SBOM. [verifying-releases.md](verifying-releases.md) shows how to check them on Linux, macOS and Windows.
+- **Code signing.** Release binaries are checksummed and attested. When a release is code signed, its notes say so, and this page and [verifying-releases.md](verifying-releases.md) will list the signing identities.
+- **Dependencies.** Each SBOM lists the Go modules built into its binary, and [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) lists their licenses. CI and the release workflow run `govulncheck`.
+
+## Reporting a vulnerability
+
+See [SECURITY.md](../SECURITY.md).

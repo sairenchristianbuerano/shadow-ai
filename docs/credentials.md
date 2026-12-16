@@ -12,7 +12,7 @@ Discover looks at the machine only: files, installed apps, running processes, pr
 
 For each source, Discover takes the first of these that has a credential:
 
-1. Environment variables named `TRUSTABL_<ID>_<FIELD>`, for example `TRUSTABL_OKTA_DOMAIN` and `TRUSTABL_OKTA_TOKEN`. A dash in the source id becomes an underscore.
+1. Environment variables named `TRUSTABL_<ID>_<FIELD>`, for example `TRUSTABL_OKTA_DOMAIN` and `TRUSTABL_OKTA_API_TOKEN`. A dash in the source id becomes an underscore.
 2. The OS keychain, where `connect` and the prompts store it.
 3. What the source's own connector finds, such as an existing CLI session.
 
