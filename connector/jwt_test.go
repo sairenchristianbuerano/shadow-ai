@@ -176,7 +176,10 @@ func TestDPoPProof(t *testing.T) {
 	}
 	x, _ := base64.RawURLEncoding.DecodeString(header.JWK["x"])
 	y, _ := base64.RawURLEncoding.DecodeString(header.JWK["y"])
-	pub := &ecdsa.PublicKey{Curve: elliptic.P256(), X: new(big.Int).SetBytes(x), Y: new(big.Int).SetBytes(y)}
+	pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), append(append([]byte{4}, x...), y...))
+	if err != nil {
+		t.Fatalf("the proof's key: %v", err)
+	}
 	if !jwtVerify(t, proof, pub) {
 		t.Fatal("the proof does not verify with its own key")
 	}

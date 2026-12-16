@@ -50,7 +50,7 @@ Dependabot bumps the GitHub Actions and the Go modules. These are bumped by hand
 
 - goreleaser (`v2.16.0`), in both workflows.
 - syft (`v1.28.0`), in both workflows.
-- staticcheck (`v0.6.1`), in `ci.yml`. It moves with the Go floor.
+- staticcheck (`v0.8.2`), in `ci.yml`. It moves with the Go floor.
 - govulncheck (`v1.11.0`), in both workflows.
 - actionlint (`v1.7.12`), in `ci.yml`.
 - jsign (`7.6`) and its checksum, in `release.yml`.
