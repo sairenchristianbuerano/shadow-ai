@@ -35,7 +35,7 @@ Push one tag at a time, and let its run finish before you push the next. Release
 
 ## Turn on signing
 
-Signing for a platform turns on when all of its settings are present. When only some are present, the preflight fails and names the missing ones. The release notes change by themselves: the signing paragraph says which platforms are signed.
+Signing for a platform turns on when its settings are present: the five macOS secrets, or the three Windows variables. When only some of them are present, the preflight fails and names the missing ones. It does not check `WINDOWS_SIGN_STOREPASS` or `WINDOWS_SIGN_TSAURL`. The release notes change by themselves: the signing paragraph says which platforms are signed.
 
 ## After a release
 

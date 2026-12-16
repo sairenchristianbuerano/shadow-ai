@@ -18,7 +18,7 @@ Trustabl Discover is one program. It runs when you start it, prints its output a
 | `feedback` | The source's call record in the state folder. | None. It prints a link and uploads nothing. |
 | `sources`, `version` | Nothing on the machine. | None. |
 
-Every command also reads the signatures file given with `--signatures`, when one is given.
+`version`, `doctor`, `endpoint` and `code` also read the signatures file given with `--signatures`, when one is given.
 
 Connectors for services make read-only calls only, with the least permissions listed on each source's page in [connectors](connectors/README.md). No command in this version runs them yet.
 
@@ -46,6 +46,7 @@ Connectors for services make read-only calls only, with the least permissions li
 - **Reports** go to stdout. Discover writes no report file and keeps no copy. A report names people and devices, so keep it where only the people who need it can read it. [deploying-to-employees.md](deploying-to-employees.md) lists those fields.
 - **State** lives in a folder only your account can read, holds no credentials and no observations, and is refused on Linux and macOS when other users can write to it. The machine and code scans do not use it. See [state.md](state.md).
 - **Credentials** live in the macOS Keychain, the Windows Credential Manager or the Linux Secret Service, under the service name `trustabl-discover`. There is no plaintext fallback.
+- **Feedback files** go to `trustabl-discover-feedback/` in the folder where you run `feedback`, readable only by your account. Read one before you share it.
 
 ## Release files
 

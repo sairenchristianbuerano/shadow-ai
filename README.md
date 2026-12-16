@@ -27,7 +27,7 @@ Connectors for the services below are built, but no command runs them yet. None 
 - **Repositories across an organization:** GitHub, GitLab, Azure DevOps and Bitbucket Cloud (Untested)
 - **Device management:** Fleet (Untested)
 - **Identity and SaaS:** Okta, Microsoft Entra ID, Microsoft 365, Google Workspace and Slack (Untested)
-- **Agent platforms and cloud:** Microsoft Agent 365, Microsoft Copilot Studio, Salesforce Agentforce, Amazon Bedrock AgentCore, Amazon ECS, Kubernetes, n8n and A2A agent cards (Untested)
+- **Agent platforms and cloud:** Microsoft Agent 365, Microsoft Copilot Studio, Salesforce Agentforce, OpenAI Frontier, Amazon Bedrock AgentCore, Amazon ECS, Kubernetes, n8n and A2A agent cards (Untested)
 
 ## Quick start
 

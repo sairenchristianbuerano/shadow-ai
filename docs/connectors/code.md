@@ -4,7 +4,7 @@ Source id `code`. Fills: found, identity, access, risk. Mode: snapshot.
 
 **Untested, use at your own risk.** The code scan has not had its live check on real repos yet. Its tests run on fixture repos. If you run it, please [send feedback](#feedback).
 
-It looks through repos already on your machine for AI agents and prints one report. It makes no network call. For detail, see [Code scan](../code-scan.md). The four org connectors ([GitHub](github.md), [GitLab](gitlab.md), [Azure DevOps](azure-devops.md), [Bitbucket](bitbucket.md)) clone repos and run this same scan on each clone.
+It looks through repos already on your machine for AI agents and prints one report. It makes no network call unless you send the report with `--push`. For detail, see [Code scan](../code-scan.md). The four org connectors ([GitHub](github.md), [GitLab](gitlab.md), [Azure DevOps](azure-devops.md), [Bitbucket](bitbucket.md)) clone repos and run this same scan on each clone.
 
 ## What it reads
 
@@ -22,6 +22,8 @@ No credential is needed.
 | `--repo` | none | no | A local repo to scan. Repeat it for more. Default `.`. |
 | `--no-analyze` | none | no | Do not run the Analyzer. Repos are then reported as candidates. |
 | `--signatures` | none | no | Use a newer signatures bundle (every command takes this). |
+| `--collector NAME` | none | no | Collector name. Default `discover`. |
+| `--push URL` | `TRUSTABL_COLLECTOR_TOKEN` | no | Send the report to a Trustabl Console. See [push.md](../push.md). |
 
 To list each agent, install the Analyzer so `trustabl` is on your PATH, and run `trustabl rules pull` once. Discover never runs `rules pull` itself. Without the Analyzer, repos where the finder saw something are listed as candidates.
 
@@ -33,7 +35,7 @@ Read access to the repo folders you name, and to the `.git` folder for the remot
 
 | Call | How many per run | Notes |
 |---|---|---|
-| Network requests | 0 | The code scan makes none. |
+| Network requests | 0 | The code scan makes none. `--push` sends the report, see [push.md](../push.md). |
 | `git` (`config`, `rev-parse`, `log`) | up to 202 per repo | One `config`, one `rev-parse` and at most 200 `log` lookups. Local only, with a fixed minimal environment. 30 seconds for each call. |
 | `trustabl version` | 1 per run | 30 seconds. |
 | `trustabl scan --format json --no-rules-update <repo>` | 1 per repo with a lead | Local. 10 minutes each, run with `CI=1` and `TRUSTABL_TELEMETRY=disabled`. Output is read up to 256 MiB. |

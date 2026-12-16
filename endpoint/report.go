@@ -262,7 +262,7 @@ func (b *builder) givenPerson() string {
 	return ""
 }
 
-// personOf is the person of an agent or lead in home h (Call 7).
+// personOf is the person of an agent or lead in home h.
 func (b *builder) personOf(h *Home) string {
 	if b.singlePerson() {
 		return b.givenPerson()
@@ -374,11 +374,11 @@ func copyAttrs(a schema.Attributes) schema.Attributes {
 	return out
 }
 
-// staticCodes are the codes named without a count: Wave 2, a stale bundle,
-// and policy that only a server holds (Call 15).
+// staticCodes are the codes named without a count: what a later release will
+// cover, a stale bundle, and policy that only a server holds.
 func (b *builder) staticCodes(stale bool) []string {
 	set := map[string]bool{}
-	for _, c := range WaveTwoGaps(b.res.Machine.OS) {
+	for _, c := range LaterGaps(b.res.Machine.OS) {
 		set[c] = true
 	}
 	if stale {

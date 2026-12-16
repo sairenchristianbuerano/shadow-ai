@@ -121,8 +121,8 @@ func TestEndpoint_IgnoredFlags(t *testing.T) {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
 	for _, want := range []string{
-		"note: --osqueryi is ignored until Wave 2; this build runs no helper programs",
-		"note: --print-pack is ignored until Wave 2; this build runs no helper programs",
+		"note: --osqueryi is ignored in this release; this build runs no helper programs",
+		"note: --print-pack is ignored in this release; this build runs no helper programs",
 	} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("stderr lacks %q: %q", want, errOut)

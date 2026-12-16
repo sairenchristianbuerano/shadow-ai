@@ -10,7 +10,7 @@ This page shows how to try Trustabl Discover on one machine and one repo, and ho
 
 Run as yourself, it reads your own account and says how many other accounts it did not read. Run it as an administrator to read every account on the machine.
 
-Notes for you go to stderr. The last line is always a summary:
+Notes for you go to stderr. When the scan reads the machine, the last line is a summary:
 
 ```
 endpoint: 18 observations, 2 homes read; not covered: ...

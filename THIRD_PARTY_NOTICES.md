@@ -276,6 +276,35 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
+## github.com/aws/aws-sdk-go-v2
+
+Includes its modules `config`, `credentials`, `feature/ec2/imds`,
+`internal/configsources`, `internal/endpoints/v2`, `internal/v4a`,
+`service/internal/accept-encoding`, `service/internal/presigned-url`,
+`service/signin`, `service/sso`, `service/ssooidc` and `service/sts`.
+
+License: Apache-2.0. Copyright 2015 Amazon.com, Inc. or its affiliates.
+
+The license text is in this repository's `LICENSE` file. The module's
+`NOTICE.txt` reads:
+
+```
+AWS SDK for Go
+Copyright 2015 Amazon.com, Inc. or its affiliates. All Rights Reserved.
+Copyright 2014-2015 Stripe, Inc.
+```
+
+## github.com/aws/smithy-go
+
+License: Apache-2.0. Copyright Amazon.com, Inc. or its affiliates.
+
+The license text is in this repository's `LICENSE` file. The module's
+`NOTICE` reads:
+
+```
+Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+```
+
 ## Repository banner images
 
 Files: `docs/assets/banner-dark.png`, `docs/assets/banner-light.png` and

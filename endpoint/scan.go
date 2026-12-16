@@ -194,7 +194,7 @@ func countPersonsWithItems(homes []Home, res *Result) int {
 	return n
 }
 
-// claimOwners fills each person home's owner claim (Call 7).
+// claimOwners fills each person home's owner claim.
 func (s *scanner) claimOwners(o Options, persons int) {
 	byDomain := o.PersonDomain != "" && !(persons <= 1 && o.Person != "")
 	for i := range s.homes {
@@ -216,7 +216,8 @@ func (s *scanner) claimOwners(o Options, persons int) {
 	s.fs.Account("", "")
 }
 
-// readInFull applies Call 6: no deadline, no denied read, no cap hit.
+// readInFull reports whether the machine was read in full: no deadline, no
+// denied read, no cap hit.
 func readInFull(gaps map[string]int) bool {
 	for code, n := range gaps {
 		if n <= 0 {

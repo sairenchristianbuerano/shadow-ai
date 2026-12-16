@@ -43,7 +43,7 @@ One request holds at most 1,000 observations and 2 MiB. A larger report goes in 
 
 ## Retries
 
-A part is sent again when the Console, or a proxy in front of it, answers 429, 502, 503 or 504, or when the connection fails. It gets up to 5 tries, with waits of 1, 2, 4 and 8 seconds, or what a `Retry-After` header in seconds asks, held to 1 to 60 seconds. A refusal (400, 401, 403, 412 or 413) is never sent again, and neither is a 500. Redirects are not followed.
+A part is sent again when the Console, or a proxy in front of it, answers 429, 502, 503 or 504, or when the connection fails. It gets up to 5 tries, with waits of 1, 2, 4 and 8 seconds, or what a `Retry-After` header in seconds asks, held to 1 to 60 seconds. A refusal (400, 401, 403, 412 or 413) is never sent again, and neither is a 500. Redirects are not followed. A certificate the tool does not accept stops the push at once, with no retry.
 
 ## What it prints
 
