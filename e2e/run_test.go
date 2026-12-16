@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -65,6 +66,9 @@ type org struct {
 	endpoints map[string]string
 	hosts     []string
 	client    connector.ClientOptions
+	// vendors are the fakes that answer the checks detection makes with a
+	// vendor's own host (fakeorg.Org.Vendors).
+	vendors map[string]string
 	// machine is the machine to scan, nil for none (--no-endpoint).
 	machine *endpoint.Env
 	// deadline, when set, is the machine scan's time limit.
@@ -285,9 +289,12 @@ func discover(t testing.TB, o org) outcome {
 	}
 	client := o.client
 	client.Now = clock
+	if len(o.vendors) > 0 {
+		client.Transport = vendorFakes{vendors: o.vendors, next: http.DefaultTransport}
+	}
 	h := cli.Hooks{
 		Now:      clock,
-		Registry: all.Registry,
+		Registry: tracedRegistry,
 		Machine:  detecttest.Machine{Vars: vars, Files: files}.Machine,
 		Keyring:  func(bool) detect.Keyring { return detecttest.MockKeyring(t) },
 		Terminal: func(io.Writer) detect.Terminal { return &detecttest.Terminal{Off: true} },

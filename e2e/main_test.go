@@ -9,11 +9,12 @@ import (
 
 // TestMain lets this test binary stand in for the Analyzer: when
 // E2E_FAKE_ANALYZER is 1 it answers as the Analyzer would instead of running
-// the tests.
+// the tests. Otherwise it puts the network guard in place first.
 func TestMain(m *testing.M) {
 	if os.Getenv("E2E_FAKE_ANALYZER") == "1" {
 		os.Exit(fakeAnalyzer(os.Args[1:]))
 	}
+	installGuard()
 	os.Exit(m.Run())
 }
 

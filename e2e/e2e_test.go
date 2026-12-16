@@ -39,7 +39,7 @@ func TestRun_FixtureOrg(t *testing.T) {
 
 	out := discover(t, org{
 		now: now, bundle: b,
-		jobs: fake.Jobs, endpoints: fake.Endpoints, hosts: fake.Hosts, client: fake.Client,
+		jobs: fake.Jobs, endpoints: fake.Endpoints, hosts: fake.Hosts, client: fake.Client, vendors: fake.Vendors,
 		machine:  machineAt(t, hostname),
 		repos:    []string{copyRepo(t)},
 		analyzer: useFakeAnalyzer(t),
@@ -50,16 +50,22 @@ func TestRun_FixtureOrg(t *testing.T) {
 	if out.exit != 0 {
 		t.Errorf("exit code %d, want 0", out.exit)
 	}
-	checkSources(t, out.report, fake)
+	checkSources(t, out.report, fake, fixturePartly)
 	checkAgents(t, out.report)
 	checkJSON(t, out)
 	checkSARIF(t, out)
 	checkPush(t, out, console)
 }
 
-// checkSources: every connector with a fake was read in full, and the ones
-// with none are listed as skipped, never left out.
-func checkSources(t *testing.T, r *schema.Report, fake *fakeorg.Org) {
+// fixturePartly are the sources the fixture org reads in part, each with the
+// one gap it must give. agent-365's sample keeps agents with no Entra
+// identity, so Graph can name no owner for them.
+var fixturePartly = map[string]string{"agent-365": "agents-without-identity"}
+
+// checkSources: every connector with a fake was read in full, but those in
+// partly, which say why they were not, and the ones with none are listed as
+// skipped, never left out.
+func checkSources(t *testing.T, r *schema.Report, fake *fakeorg.Org, partly map[string]string) {
 	t.Helper()
 	connected := map[string]bool{}
 	for _, j := range fake.Jobs {
@@ -75,12 +81,11 @@ func checkSources(t *testing.T, r *schema.Report, fake *fakeorg.Org) {
 			t.Errorf("%s: no sources entry", info.ID)
 			continue
 		}
+		gap, part := partly[info.ID]
 		switch {
-		case info.ID == "agent-365":
-			// Its sample keeps agents with no Entra identity, so Graph can
-			// name no owner for them: a partial read, and it says why.
-			if s.Status != connector.StatusPartial || len(s.Gaps) != 1 || s.Gaps[0] != "agents-without-identity" {
-				t.Errorf("agent-365: status %q gaps %v, want partial with agents-without-identity", s.Status, s.Gaps)
+		case part:
+			if s.Status != connector.StatusPartial || len(s.Gaps) != 1 || s.Gaps[0] != gap {
+				t.Errorf("%s: status %q gaps %v, want partial with %s", s.ID, s.Status, s.Gaps, gap)
 			}
 		case connected[info.ID], info.ID == "endpoint", info.ID == code.ConnectorID:
 			if s.Status != connector.StatusUsed || s.Observations == 0 || s.LastOK == "" {

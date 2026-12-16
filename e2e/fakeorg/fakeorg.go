@@ -67,12 +67,17 @@ type Org struct {
 	Hosts []string
 	// Client is the client options a runner needs for these fakes (connectortest.Options() with Now set to now).
 	Client connector.ClientOptions
+	// Vendors maps a vendor's own host to the fake that stands in for it.
+	// Detection checks a credential it finds with the vendor's own host, and
+	// it cannot be given the fakes' addresses as a run's passes are, so a
+	// test sends those checks here.
+	Vendors map[string]string
 }
 
 // Start starts every fake and returns the org. The fakes stop when the test ends. now is the run's clock: fakes that check token or record times are given it.
 func Start(t testing.TB, now time.Time) *Org {
 	t.Helper()
-	org := &Org{Endpoints: map[string]string{}}
+	org := &Org{Endpoints: map[string]string{}, Vendors: map[string]string{}}
 	org.Client = connectortest.Options()
 	org.Client.Now = func() time.Time { return now }
 
@@ -163,6 +168,10 @@ func Start(t testing.TB, now time.Time) *Org {
 	tenantSrv := serve(tenant.Handler())
 	org.Endpoints["entra-login"] = tenantSrv.URL
 	org.Endpoints["entra-graph"] = tenantSrv.URL + "/v1.0"
+	// m365's detection borrows the Entra credential and checks it with
+	// Microsoft's own hosts. The tenant fake answers that check too.
+	org.Vendors["login.microsoftonline.com"] = tenantSrv.URL
+	org.Vendors["graph.microsoft.com"] = tenantSrv.URL
 	entraSettings := func() map[string]string {
 		return map[string]string{"tenant_id": entratest.DemoTenant, "client_id": entratest.DemoClientID}
 	}
