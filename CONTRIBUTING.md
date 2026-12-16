@@ -4,7 +4,7 @@ Thank you for helping. This file says how to build, test and send a change.
 
 ## Build and test
 
-You need Go 1.25 or newer.
+You need Go 1.26 or newer.
 
     go build ./...
     go test ./...
@@ -16,7 +16,7 @@ Run these before you open a pull request.
 - Formatting: `gofmt -l .` must print nothing.
 - Vet: `go vet ./...`
 - Module files: `go mod tidy -diff` must print nothing.
-- Static analysis: `go run honnef.co/go/tools/cmd/staticcheck@v0.6.1 ./...` (run it with Go 1.25).
+- Static analysis: `go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...` (run it with Go 1.26).
 - Tests: `go test ./...`
 - Release scripts and workflow rules: `bash scripts/selftest.sh`
 
