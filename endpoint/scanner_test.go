@@ -39,19 +39,19 @@ func TestValidLabel(t *testing.T) {
 	}
 }
 
-func TestWaveTwoGaps(t *testing.T) {
+func TestLaterGaps(t *testing.T) {
 	want := []string{"jetbrains", "browser_extensions", "parts.gemini-cli", "parts.vscode",
 		"parts.cursor", "parts.codex-hooks", "rpm", "snap", "flatpak"}
 	sort.Strings(want)
-	if got := WaveTwoGaps("linux"); !reflect.DeepEqual(got, want) {
+	if got := LaterGaps("linux"); !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v", got)
 	}
-	if len(WaveTwoGaps("windows")) != 8 || len(WaveTwoGaps("darwin")) != 6 {
+	if len(LaterGaps("windows")) != 8 || len(LaterGaps("darwin")) != 6 {
 		t.Error("counts")
 	}
 }
 
-// A push names the same gaps from every machine: each OS's Wave 2 gaps, once.
+// A push names the same gaps from every machine: each OS's later-release gaps, once.
 func TestCollectorGaps(t *testing.T) {
 	got := CollectorGaps()
 	if !sort.StringsAreSorted(got) {
@@ -68,7 +68,7 @@ func TestCollectorGaps(t *testing.T) {
 		}
 	}
 	for _, os := range []string{"darwin", "linux", "windows"} {
-		for _, g := range WaveTwoGaps(os) {
+		for _, g := range LaterGaps(os) {
 			if !seen[g] {
 				t.Errorf("lacks %s's %q", os, g)
 			}

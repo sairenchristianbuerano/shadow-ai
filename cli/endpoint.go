@@ -108,10 +108,10 @@ func runEndpoint(cmd *cobra.Command, now func() time.Time) error {
 		target = t
 	}
 	if f.Changed("osqueryi") {
-		fmt.Fprintln(stderr, "note: --osqueryi is ignored until Wave 2; this build runs no helper programs")
+		fmt.Fprintln(stderr, "note: --osqueryi is ignored in this release; this build runs no helper programs")
 	}
 	if f.Changed("print-pack") {
-		fmt.Fprintln(stderr, "note: --print-pack is ignored until Wave 2; this build runs no helper programs")
+		fmt.Fprintln(stderr, "note: --print-pack is ignored in this release; this build runs no helper programs")
 	}
 
 	b, err := loadSignatures(cmd)

@@ -16,9 +16,9 @@ const (
 	GapServerPolicy    = "server_managed_policy"
 )
 
-// WaveTwoGaps returns the codes of what a later release will cover on the
+// LaterGaps returns the codes of what a later release will cover on the
 // given OS, sorted. They are always named in not_covered.
-func WaveTwoGaps(os string) []string {
+func LaterGaps(os string) []string {
 	out := []string{
 		"jetbrains", "browser_extensions",
 		"parts.gemini-cli", "parts.vscode", "parts.cursor", "parts.codex-hooks",
@@ -34,14 +34,14 @@ func WaveTwoGaps(os string) []string {
 }
 
 // CollectorGaps returns the codes a pushed endpoint report names in
-// not_covered: the Wave 2 gaps of every OS, sorted. Every machine sends the
+// not_covered: the later-release gaps of every OS, sorted. Every machine sends the
 // same list, so the one coverage row a Console keeps per collector does not
 // change from machine to machine. A machine's own gaps stay in its local
 // report and its summary line.
 func CollectorGaps() []string {
 	set := map[string]bool{}
 	for _, os := range []string{"darwin", "linux", "windows"} {
-		for _, g := range WaveTwoGaps(os) {
+		for _, g := range LaterGaps(os) {
 			set[g] = true
 		}
 	}
