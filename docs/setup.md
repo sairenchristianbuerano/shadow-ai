@@ -21,6 +21,8 @@ Releases will have an archive for each platform, with SHA-256 checksums, build a
 
 The code scan lists the agents in a repo only when the [Trustabl Analyzer](https://github.com/trustabl/agent-reliability-analyzer), the free open-source `trustabl` scanner, is on your PATH. It needs version 0.1.13 or newer. Run `trustabl rules pull` once, and again when its rule cache gets old. Without the Analyzer, repos where something was seen are listed as candidates.
 
+Either way, a repo needs an `origin` remote, because the report names a repo by it. A folder without one gives no rows, only the `repo_no_remote` gap and a note on stderr.
+
 ## Check the machine
 
 ```sh
