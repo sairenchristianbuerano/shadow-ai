@@ -255,6 +255,35 @@ func TestSync_TheLongestRegistrationNameWins(t *testing.T) {
 	}
 }
 
+// A registration names its named credential by the old text column or, in an org
+// with new-style named credentials, by lookup; with neither, the registration is
+// the system the action reaches.
+func TestSync_NamesTheNamedCredentialByTextOrByLookup(t *testing.T) {
+	const shipping = "0XA5g000000SHIPAAA"
+	cases := []struct {
+		name      string
+		text, ref any
+		want      string
+	}{
+		{"lookup", nil, shipping, "named-credential:Shipping_Carrier"},
+		{"text", "Shipping_Text", nil, "named-credential:Shipping_Text"},
+		{"both", "Shipping_Text", shipping, "named-credential:Shipping_Text"},
+		{"neither", nil, nil, "external-service:ShippingCarrierAPI"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := aft.Sample()
+			reg := f.Objects["ExternalServiceRegistration"][0]
+			reg["NamedCredential"], reg["NamedCredentialReferenceId"] = c.text, c.ref
+			out, _ := collect(t, f)
+			got := list(byFingerprint(out)[fingerprint(aft.SampleServiceAgent)].Evidence["connectors"])
+			if !slices.Contains(got, c.want) {
+				t.Errorf("connectors %v, want %q", got, c.want)
+			}
+		})
+	}
+}
+
 // A token that lapses between two pages of one query is renewed and the read goes
 // on.
 func TestSync_ATokenThatLapsesMidReadIsRenewed(t *testing.T) {

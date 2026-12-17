@@ -73,11 +73,14 @@ func Sample() Fixture {
 				// In the library, no agent's yet.
 				fn("1795g000000ACT09AA", "Draft_Email", "Draft an email", "generatePromptResponse", "Draft_Email_Template", "", ""),
 			},
+			// The shipping registration is tied to its named credential by lookup, as
+			// an org with new-style named credentials ties it, with the old text
+			// column empty; the weather one still has the text.
 			"ExternalServiceRegistration": {
 				{"Id": "0Pr5g000000SHIPAAA", "DeveloperName": "ShippingCarrierAPI", "MasterLabel": "Shipping carrier API", "Status": "Complete",
-					"RegistrationProviderType": "Custom", "NamedCredential": "Shipping_Carrier"},
+					"RegistrationProviderType": "Custom", "NamedCredential": nil, "NamedCredentialReferenceId": "0XA5g000000SHIPAAA"},
 				{"Id": "0Pr5g000000WTHRAAA", "DeveloperName": "WeatherService", "MasterLabel": "Weather service", "Status": "Complete",
-					"RegistrationProviderType": "Custom", "NamedCredential": "Weather_API"},
+					"RegistrationProviderType": "Custom", "NamedCredential": "Weather_API", "NamedCredentialReferenceId": nil},
 			},
 			"NamedCredential": {
 				{"Id": "0XA5g000000SHIPAAA", "DeveloperName": "Shipping_Carrier", "MasterLabel": "Shipping carrier", "NamedCredentialType": "SecuredEndpoint"},

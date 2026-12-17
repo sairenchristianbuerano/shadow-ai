@@ -155,8 +155,26 @@ type function struct {
 }
 
 type registration struct {
-	DeveloperName   string `json:"DeveloperName"`
-	NamedCredential string `json:"NamedCredential"`
+	DeveloperName string `json:"DeveloperName"`
+	// NamedCredential is the old text column. An org with new-style named
+	// credentials leaves it empty and ties the registration to its named
+	// credential by lookup: NamedCredentialReference, null when there is none.
+	NamedCredential          string `json:"NamedCredential"`
+	NamedCredentialReference *struct {
+		DeveloperName string `json:"DeveloperName"`
+	} `json:"NamedCredentialReference"`
+}
+
+// namedCredential is the developer name of the named credential the registration
+// calls through, or "".
+func (r registration) namedCredential() string {
+	if r.NamedCredential != "" {
+		return r.NamedCredential
+	}
+	if r.NamedCredentialReference != nil {
+		return r.NamedCredentialReference.DeveloperName
+	}
+	return ""
 }
 
 // agent is one agent as the objects put it together.
@@ -252,7 +270,8 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 	if err != nil {
 		out.AddGap(GapTopicActions, gapReasonFor(err))
 	}
-	registrations, err := query[registration](ctx, s, true, "SELECT DeveloperName, NamedCredential FROM ExternalServiceRegistration")
+	registrations, err := query[registration](ctx, s, true,
+		"SELECT DeveloperName, NamedCredential, NamedCredentialReference.DeveloperName FROM ExternalServiceRegistration")
 	if err != nil {
 		registrations = nil
 		out.AddGap(GapConnectedSystems, gapReasonFor(err))
@@ -366,8 +385,8 @@ func reach(f function, registrations []registration) (string, string) {
 				match = &registrations[i]
 			}
 		}
-		if match != nil && match.NamedCredential != "" {
-			return "connector", "named-credential:" + match.NamedCredential
+		if match != nil && match.namedCredential() != "" {
+			return "connector", "named-credential:" + match.namedCredential()
 		}
 		if match != nil {
 			return "connector", "external-service:" + match.DeveloperName
