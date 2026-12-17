@@ -250,7 +250,9 @@ func discover(t testing.TB, o org) outcome {
 	if stateDir == "" {
 		stateDir = t.TempDir()
 	}
-	args := []string{"--yes", "--out", dir, "--state-dir", stateDir, "--format", "json,sarif"}
+	// No --format: the run writes the reports the command writes by
+	// default, JSON, SARIF and HTML.
+	args := []string{"--yes", "--out", dir, "--state-dir", stateDir}
 	for _, r := range o.repos {
 		args = append(args, "--repo", r)
 	}
@@ -314,7 +316,7 @@ func discover(t testing.TB, o org) outcome {
 	exit := cli.RunWith(args, &stdout, &stderr, h)
 
 	out := outcome{stdout: stdout.String(), stderr: stderr.String(), summary: stdout.String(), exit: exit, at: at}
-	for _, ext := range []string{".json", ".sarif"} {
+	for _, ext := range []string{".json", ".sarif", ".html"} {
 		matches, _ := filepath.Glob(filepath.Join(dir, "*"+ext))
 		if len(matches) != 1 {
 			continue
