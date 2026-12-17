@@ -2,7 +2,7 @@
 
 Source id `n8n`. Fills: found, access. Mode: snapshot.
 
-**Untested, use at your own risk.** This connector has never run against a real n8n account. Its tests run against a fake server built from the vendor's documented API. If you run it, please [send feedback](#feedback).
+**Live-tested on 2026-12-17 against a self-hosted n8n.** The live check ran against n8n 3.6.5 Community Edition with an API key that holds only `workflow:list` and `workflow:read`. It covered a published workflow with an unpublished draft, a draft-only workflow, an agent used as another agent's tool, HTTP, MCP and vector store tools, and the archived workflows, disabled nodes and agents with no model that it must skip. Its tests also run against a fake server built from the vendor's documented API. If you run it on another version, please [send feedback](#feedback).
 
 It reads the workflows of one n8n instance and reports each AI agent in them. An agent is a node of type AI Agent, an agent used as another agent's tool, or an OpenAI Assistant. An agent node with no chat model attached is skipped, except an OpenAI Assistant, which brings its own. For each agent it adds the tools attached to it and the systems those tools reach.
 
@@ -55,6 +55,8 @@ The connector sends an API key on each request and only lists workflows. It send
 - `published-version-unread`: a workflow is published but the listing did not carry its published version, so its draft was read, which may differ.
 - `workflows`: the listing stopped before its end (an error after some pages, a repeated cursor, or the page cap). An error on the first page fails the run instead.
 - `values-left-out`: a name or value did not fit the report format and was left out.
+
+It does not read n8n's standalone agents, the ones built in the Agents section rather than inside a workflow, and it does not count the Databricks AI Agent node as an agent. Neither is reported, and no gap names them yet.
 
 ## Feedback
 

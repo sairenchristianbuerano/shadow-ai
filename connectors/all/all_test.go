@@ -48,12 +48,24 @@ func TestConnectors_EveryV1Source(t *testing.T) {
 	}
 }
 
-func TestConnectors_AllUntested(t *testing.T) {
-	// No connector has run against a real account yet. A live status needs
-	// that run first, with its day and the kind of account.
+// liveChecks are the connectors that have run against a real account, with the
+// day and the kind of account. A live status needs that run first, so a
+// connector joins this list only with its live check.
+var liveChecks = map[string]connector.Tested{
+	"cluster-kubernetes": {Date: "2026-12-17", Tenant: connector.TenantSelfHosted},
+	"fleet":              {Date: "2026-12-17", Tenant: connector.TenantSelfHosted},
+	"n8n":                {Date: "2026-12-17", Tenant: connector.TenantSelfHosted},
+}
+
+func TestConnectors_LiveOnlyAfterALiveCheck(t *testing.T) {
 	for _, c := range all.Connectors() {
-		if info := c.Info(); info.Tested.Live() {
-			t.Errorf("%s says it was tested live on %s", info.ID, info.Tested.Date)
+		info := c.Info()
+		want, checked := liveChecks[info.ID]
+		if info.Tested != want {
+			t.Errorf("%s: Tested = %+v, want %+v", info.ID, info.Tested, want)
+		}
+		if checked && !info.Tested.Live() {
+			t.Errorf("%s had its live check but is not live", info.ID)
 		}
 	}
 }

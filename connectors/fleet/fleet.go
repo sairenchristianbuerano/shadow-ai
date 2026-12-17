@@ -29,6 +29,7 @@ func (fleetConnector) Info() connector.Info {
 		Category: connector.CategoryDevice,
 		Free:     true,
 		Mode:     connector.ModeSnapshot,
+		Tested:   connector.Tested{Date: "2026-12-17", Tenant: connector.TenantSelfHosted},
 		Spec: connector.Spec{
 			Settings: []connector.Field{
 				{Name: "url", Required: true, Check: checkURL},

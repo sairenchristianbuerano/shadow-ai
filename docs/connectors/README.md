@@ -18,7 +18,7 @@ Each page says:
 
 ## Test status
 
-**Untested, use at your own risk.** No source has run against a real account yet. Their tests run against fake servers built from each vendor's documented API, or against fixture repos and folder trees. Once a source has had its live check, it shows `live`, the date and the kind of account it ran on (for example a developer org), never a company name.
+Fleet, Kubernetes and n8n have had their live check, against self-hosted servers, and show `live`, the date and `self-hosted`. Every other source has not run against a real account yet and is marked **Untested, use at your own risk.** The tests run against fake servers built from each vendor's documented API, or against fixture repos and folder trees. Once a source has had its live check, it shows `live`, the date and the kind of account it ran on (for example a developer org), never a company name.
 
 A fact about a vendor that the code cannot show, such as what the vendor writes to its own audit log, is marked not verified.
 
@@ -39,17 +39,17 @@ Fills says which parts of an agent's record a source can fill: `found` (the agen
 | [bedrock-agentcore](bedrock-agentcore.md) | Amazon Bedrock AgentCore | found, access | untested |
 | [bitbucket](bitbucket.md) | Bitbucket Cloud workspace repos | found, identity, access, risk | untested |
 | [cloud-ecs](cloud-ecs.md) | Amazon ECS | found, access | untested |
-| [cluster-kubernetes](cluster-kubernetes.md) | Kubernetes | found | untested |
+| [cluster-kubernetes](cluster-kubernetes.md) | Kubernetes | found | live 2026-12-17, self-hosted |
 | [code](code.md) | Code scan | found, identity, access, risk | untested |
 | [copilot-studio](copilot-studio.md) | Microsoft Copilot Studio | found, identity, access | untested |
 | [endpoint](endpoint.md) | This machine | found, identity, access, control | untested |
 | [entra](entra.md) | Microsoft Entra ID | found, identity, access | untested |
-| [fleet](fleet.md) | Fleet | found | untested |
+| [fleet](fleet.md) | Fleet | found | live 2026-12-17, self-hosted |
 | [github](github.md) | GitHub organization repos | found, identity, access, risk | untested |
 | [gitlab](gitlab.md) | GitLab group repos | found, identity, access, risk | untested |
 | [google-workspace](google-workspace.md) | Google Workspace | found, identity, access | untested |
 | [m365](m365.md) | Microsoft 365 | found, identity, access | untested |
-| [n8n](n8n.md) | n8n | found, access | untested |
+| [n8n](n8n.md) | n8n | found, access | live 2026-12-17, self-hosted |
 | [okta](okta.md) | Okta | found, identity, access | untested |
 | [openai-frontier](openai-frontier.md) | OpenAI Frontier | found | untested |
 | [slack](slack.md) | Slack | access | untested |

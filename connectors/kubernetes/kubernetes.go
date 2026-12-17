@@ -67,6 +67,7 @@ func (*Connector) Info() connector.Info {
 		Roles:    []connector.Role{connector.RoleFound},
 		Category: connector.CategoryCloud,
 		Mode:     connector.ModeSnapshot,
+		Tested:   connector.Tested{Date: "2026-12-17", Tenant: connector.TenantSelfHosted},
 		Spec: connector.Spec{
 			Settings: []connector.Field{
 				{Name: "name", Check: checkName},
