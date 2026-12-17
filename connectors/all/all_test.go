@@ -56,6 +56,7 @@ var liveChecks = map[string]connector.Tested{
 	"cluster-kubernetes": {Date: "2026-12-17", Tenant: connector.TenantSelfHosted},
 	"fleet":              {Date: "2026-12-17", Tenant: connector.TenantSelfHosted},
 	"github":             {Date: "2026-12-17", Tenant: connector.TenantFree},
+	"gitlab":             {Date: "2026-12-17", Tenant: connector.TenantFree},
 	"n8n":                {Date: "2026-12-17", Tenant: connector.TenantSelfHosted},
 }
 

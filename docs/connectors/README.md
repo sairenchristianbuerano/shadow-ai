@@ -18,7 +18,7 @@ Each page says:
 
 ## Test status
 
-Fleet, Kubernetes, n8n and A2A agent cards have had their live check, against self-hosted servers, and GitHub against a free organization. They show `live`, the date and the kind of account, `self-hosted` or `free`. Every other source has not run against a real account yet and is marked **Untested, use at your own risk.** The tests run against fake servers built from each vendor's documented API, or against fixture repos and folder trees. Once a source has had its live check, it shows `live`, the date and the kind of account it ran on (for example a developer org), never a company name.
+Fleet, Kubernetes, n8n and A2A agent cards have had their live check, against self-hosted servers, and GitHub and GitLab against free accounts. They show `live`, the date and the kind of account, `self-hosted` or `free`. Every other source has not run against a real account yet and is marked **Untested, use at your own risk.** The tests run against fake servers built from each vendor's documented API, or against fixture repos and folder trees. Once a source has had its live check, it shows `live`, the date and the kind of account it ran on (for example a developer org), never a company name.
 
 A fact about a vendor that the code cannot show, such as what the vendor writes to its own audit log, is marked not verified.
 
@@ -46,7 +46,7 @@ Fills says which parts of an agent's record a source can fill: `found` (the agen
 | [entra](entra.md) | Microsoft Entra ID | found, identity, access | untested |
 | [fleet](fleet.md) | Fleet | found | live 2026-12-17, self-hosted |
 | [github](github.md) | GitHub organization repos | found, identity, access, risk | live 2026-12-17, free |
-| [gitlab](gitlab.md) | GitLab group repos | found, identity, access, risk | untested |
+| [gitlab](gitlab.md) | GitLab group repos | found, identity, access, risk | live 2026-12-17, free |
 | [google-workspace](google-workspace.md) | Google Workspace | found, identity, access | untested |
 | [m365](m365.md) | Microsoft 365 | found, identity, access | untested |
 | [n8n](n8n.md) | n8n | found, access | live 2026-12-17, self-hosted |
