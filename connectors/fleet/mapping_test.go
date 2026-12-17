@@ -222,7 +222,7 @@ func TestRowOf(t *testing.T) {
 			signatures.Row{Kind: signatures.RowProcess, Name: "github-mcp-server", Path: "/usr/local/bin/github-mcp-server"}, "github-mcp-server"},
 	}
 	for _, tc := range tests {
-		got, ok := rowOf(tc.s)
+		got, ok := rowOf(tc.s, "")
 		if !ok {
 			t.Errorf("%s: no row", tc.name)
 			continue
@@ -235,7 +235,7 @@ func TestRowOf(t *testing.T) {
 			t.Errorf("%s: match = %v, %v; want %s", tc.name, m.Product, ok, tc.match)
 		}
 	}
-	if _, ok := rowOf(software{Name: "git", Source: "chocolatey"}); ok {
+	if _, ok := rowOf(software{Name: "git", Source: "chocolatey"}, ""); ok {
 		t.Error("chocolatey gave a row")
 	}
 	kinds := map[string]string{
@@ -245,9 +245,40 @@ func TestRowOf(t *testing.T) {
 		"jetbrains_plugins": signatures.RowJetBrains, "firefox_addons": signatures.RowBrowser,
 	}
 	for src, kind := range kinds {
-		got, ok := rowOf(software{Name: "x", ExtensionID: "x", Version: "1.2", Source: src})
+		got, ok := rowOf(software{Name: "x", ExtensionID: "x", Version: "1.2", Source: src}, "")
 		if !ok || got.Kind != kind || got.Version != "1.2" {
 			t.Errorf("%s: row = %+v, %v", src, got, ok)
+		}
+	}
+}
+
+// Fleet stores every Python package of a Linux host as python3-<name>,
+// lowercased, and keeps the package's own name on macOS and Windows. The row
+// drops the prefix once, on Linux only, so a Linux host's Python agents match.
+func TestRowOf_PythonOnLinuxDropsFleetsPrefix(t *testing.T) {
+	b := testBundle(t)
+	tests := []struct {
+		name, hostOS, stored, want, match string
+	}{
+		{"linux", "linux", "python3-aider-chat", "aider-chat", "aider"},
+		{"linux, underscore and Fleet's lowercase", "linux", "python3-open_interpreter", "open_interpreter", "open-interpreter"},
+		{"linux, a package named python3-x", "linux", "python3-python3-openid", "python3-openid", ""},
+		{"macOS keeps the name", "darwin", "aider-chat", "aider-chat", "aider"},
+		{"windows keeps the name", "windows", "python3-openid", "python3-openid", ""},
+	}
+	for _, tc := range tests {
+		got, ok := rowOf(software{Name: tc.stored, Version: "1.0", Source: "python_packages"}, tc.hostOS)
+		if !ok || got.Kind != signatures.RowPython || got.Name != tc.want {
+			t.Errorf("%s: row = %+v, %v; want name %q", tc.name, got, ok, tc.want)
+			continue
+		}
+		m, ok := b.Match(got)
+		matched := ""
+		if ok && m.Product != nil {
+			matched = m.Product.ID
+		}
+		if matched != tc.match {
+			t.Errorf("%s: match = %q, want %q", tc.name, matched, tc.match)
 		}
 	}
 }
