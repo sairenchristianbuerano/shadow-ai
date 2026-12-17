@@ -60,7 +60,7 @@ GitHub Actions gives each job its own `GITHUB_TOKEN`. That token sees only the r
 
 ## What a run does
 
-1. It lists the organization's repos. It skips archived and disabled repos and empty ones. An empty repo holds no files. GitHub repos are never judged empty by their size, since GitHub fills the size in late. Forks are kept.
+1. It lists the organization's repos. It skips archived and disabled repos and empty ones. An empty repo holds no files. GitHub repos are never judged empty by their size, since GitHub fills the size in late. A Bitbucket repo counts as empty only when it reports a size of 0 and its main branch has no commit. Forks are kept.
 2. For each repo it lists the file paths and reads up to 10 manifests (such as `requirements.txt`, `package.json` or `pom.xml`) through the host's API. It looks for the packages of known agent frameworks, and for files and folders that agent tools use, such as `.claude`, `.codex`, `.gemini` and `.mcp.json`.
 3. It clones only the repos that may hold an agent, one at a time, at depth 1 (only the default branch, no history).
 4. It scans the clone, then deletes it.
