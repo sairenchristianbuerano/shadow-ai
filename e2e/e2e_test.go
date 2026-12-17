@@ -1,9 +1,11 @@
 package e2e
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -28,8 +30,8 @@ const collectorToken = "e2e-collector-token-0001"
 
 // TestRun_FixtureOrg does one whole run over the fixture org: every connector
 // that has a fake reads it, this machine is scanned, a repo is scanned with
-// the Analyzer, the report is written as JSON and SARIF, and it is pushed to a
-// stand-in Console in the version 1 form.
+// the Analyzer, the report is written as JSON, SARIF and HTML, and it is
+// pushed to a stand-in Console in the version 1 form.
 func TestRun_FixtureOrg(t *testing.T) {
 	b := embedded(t)
 	now := bundleDay(t, b).AddDate(0, 0, 3)
@@ -63,6 +65,7 @@ func TestRun_FixtureOrg(t *testing.T) {
 	}
 	checkJSON(t, out)
 	checkSARIF(t, out)
+	checkHTML(t, out)
 	checkPush(t, out, console)
 }
 
@@ -296,6 +299,71 @@ func checkSARIF(t *testing.T, out outcome) {
 	for _, private := range private {
 		if strings.Contains(text, strings.ToLower(private)) {
 			t.Errorf("SARIF holds %q", private)
+		}
+	}
+}
+
+// The parts of report.html that checkHTML reads.
+var (
+	htmlPolicy = regexp.MustCompile(`<meta http-equiv="Content-Security-Policy" content="([^"]*)">`)
+	htmlData   = regexp.MustCompile(`(?s)<script type="application/json" id="report-data">(.*?)</script>`)
+)
+
+// checkHTML: the HTML file carries report.json's report, so it names every
+// agent of the run, and its policy lets the page load nothing, so opening it
+// sends nothing anywhere. Its secrets are checked with the other files by
+// TestPrivacy_WholeRun.
+func checkHTML(t *testing.T, out outcome) {
+	t.Helper()
+	page := readWritten(t, out.written, ".html")
+	policies := htmlPolicy.FindAllSubmatch(page, -1)
+	if len(policies) != 1 {
+		t.Fatalf("report.html has %d policies, want 1", len(policies))
+	}
+	policy := string(policies[0][1])
+	if !strings.HasPrefix(policy, "default-src 'none';") {
+		t.Errorf("report.html: the policy %q does not start from default-src 'none'", policy)
+	}
+	for _, directive := range strings.Split(policy, ";") {
+		fields := strings.Fields(directive)
+		for _, src := range fields[min(1, len(fields)):] {
+			if src != "'none'" && src != "data:" && !strings.HasPrefix(src, "'sha256-") {
+				t.Errorf("report.html: the policy lets the page load from %s: %q", src, directive)
+			}
+		}
+	}
+
+	blocks := htmlData.FindAllSubmatch(page, -1)
+	if len(blocks) != 1 {
+		t.Fatalf("report.html has %d data blocks, want 1", len(blocks))
+	}
+	var data struct {
+		Report json.RawMessage `json:"report"`
+	}
+	if err := json.Unmarshal(blocks[0][1], &data); err != nil {
+		t.Fatalf("report.html: the data block is not JSON: %v", err)
+	}
+	// The page holds the report as report.json writes it, with <, > and &
+	// escaped so nothing in it can end the data block.
+	var compact, want bytes.Buffer
+	if err := json.Compact(&compact, readWritten(t, out.written, ".json")); err != nil {
+		t.Fatal(err)
+	}
+	json.HTMLEscape(&want, compact.Bytes())
+	if !bytes.Equal(data.Report, want.Bytes()) {
+		t.Error("report.html does not carry report.json's report")
+	}
+	shown, refused := schema.ParseReport(data.Report, out.at)
+	if len(refused) > 0 {
+		t.Fatalf("report.html: the report in the page does not read back: %+v", refused)
+	}
+	names := make(map[string]string, len(shown.Agents))
+	for _, a := range shown.Agents {
+		names[a.ID] = a.Name
+	}
+	for _, a := range out.report.Agents {
+		if name, ok := names[a.ID]; !ok || name != a.Name {
+			t.Errorf("report.html does not name agent %s, %q", a.ID, a.Name)
 		}
 	}
 }
