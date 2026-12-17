@@ -134,6 +134,17 @@ func TestSync_ListsEachAgentWithItsActionsAndSystems(t *testing.T) {
 	}
 }
 
+// A planner names its version through the REST API alone: the Tooling API's planner
+// has no LinkedBotVersionId and refuses the column, which fails the whole pass, so
+// the listing goes through SOQL.
+func TestSync_ReadsEachPlannersVersionThroughSOQL(t *testing.T) {
+	_, s := collect(t, aft.Sample())
+	const q = "SELECT Id, LinkedBotVersionId FROM GenAiPlannerDefinition"
+	if !slices.Contains(s.Queries, q) || slices.Contains(s.Queries, "tooling "+q) {
+		t.Errorf("queries %v", s.Queries)
+	}
+}
+
 // With no active version, the newest counts; an active older version wins over a
 // newer draft.
 func TestSync_TheVersionThatRunsCounts(t *testing.T) {

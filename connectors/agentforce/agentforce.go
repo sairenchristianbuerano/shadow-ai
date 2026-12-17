@@ -4,13 +4,14 @@
 //
 // Salesforce has no endpoint that lists agents, so the connector reads the
 // objects that describe them: BotDefinition (an agent, Type ExternalCopilot or
-// InternalCopilot) and BotVersion through SOQL; GenAiPlannerDefinition (a
-// version's planner) and GenAiFunctionDefinition (an action, which names its
-// planner or its topic and what it invokes) through the Tooling API; and
-// ExternalServiceRegistration for the named credential an external service
-// action calls through. A topic's planner is on GenAiPluginDefinition, which
-// Salesforce does not document; where the org does not let it be queried, a
-// topic's actions cannot be tied to their agent, and the pass says so.
+// InternalCopilot), BotVersion and GenAiPlannerDefinition (a version's planner,
+// whose LinkedBotVersionId only the REST API has) through SOQL;
+// GenAiFunctionDefinition (an action, which names its planner or its topic and
+// what it invokes) through the Tooling API; and ExternalServiceRegistration for
+// the named credential an external service action calls through. A topic's
+// planner is on GenAiPluginDefinition, which Salesforce does not document;
+// where the org does not let it be queried, a topic's actions cannot be tied to
+// their agent, and the pass says so.
 //
 // An agent's fingerprint is platform:agentforce:<org id>/<BotDefinition id>: a
 // sandbox copied from production keeps the same record ids, and is another org.
@@ -223,7 +224,9 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 	if err != nil {
 		return nil, err
 	}
-	planners, err := query[planner](ctx, s, true, "SELECT Id, LinkedBotVersionId FROM GenAiPlannerDefinition")
+	// The link from a planner to its version is on the REST object alone: the
+	// Tooling API's planner has no LinkedBotVersionId and refuses the column.
+	planners, err := query[planner](ctx, s, false, "SELECT Id, LinkedBotVersionId FROM GenAiPlannerDefinition")
 	if err != nil {
 		return nil, err
 	}

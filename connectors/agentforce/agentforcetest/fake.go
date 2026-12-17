@@ -1,7 +1,8 @@
 // Package agentforcetest is a fake of the Salesforce APIs the Agentforce connector
 // reads, for tests and for a demo with no org: the client credentials token
 // endpoint on My Domain, and SOQL through the REST API and the Tooling API, on one
-// server. Its shapes are Salesforce's documented ones; no real org has been read.
+// server. Its shapes are Salesforce's documented ones, except where a Developer
+// Edition org showed otherwise (see the planner below).
 //
 // It behaves as Salesforce documents where that matters to the connector: each object
 // is served by the API that documents it and refused by the other with INVALID_TYPE,
@@ -10,6 +11,10 @@
 // a lapsed token is 401 INVALID_SESSION_ID. GenAiPluginDefinition, which Salesforce
 // does not document, is served through the Tooling API with the fields an action's
 // PluginId suggests: a guess, for the connector's sake, that no org has confirmed.
+//
+// GenAiPlannerDefinition is served by both APIs, as the Developer Edition org served
+// it, and only the REST API has its LinkedBotVersionId: the Tooling API answers that
+// column with INVALID_FIELD.
 package agentforcetest
 
 import (
@@ -57,7 +62,11 @@ type Fixture struct {
 // with the API version each arrived in.
 type object struct {
 	tooling bool
-	fields  map[string]int
+	// both serves the object through the REST API and the Tooling API alike; restOnly
+	// are the fields only the REST API has, which the Tooling API refuses.
+	both     bool
+	restOnly map[string]bool
+	fields   map[string]int
 }
 
 // objects are the documented fields of the objects the connector reads (Salesforce's
@@ -73,7 +82,7 @@ var objects = map[string]object{
 		"Id": 0, "BotDefinitionId": 0, "DeveloperName": 0, "VersionNumber": 0, "Status": 0,
 		"CopilotPrimaryLanguage": 60, "ToneType": 60,
 	}},
-	"GenAiPlannerDefinition": {tooling: true, fields: map[string]int{
+	"GenAiPlannerDefinition": {both: true, restOnly: map[string]bool{"LinkedBotVersionId": true}, fields: map[string]int{
 		"Id": 0, "DeveloperName": 0, "MasterLabel": 0, "Description": 0, "PlannerType": 0, "LinkedBotVersionId": 0,
 	}},
 	"GenAiFunctionDefinition": {tooling: true, fields: map[string]int{
@@ -272,7 +281,7 @@ func (s *Server) query(w http.ResponseWriter, soql string, tooling bool, version
 		sfError(w, http.StatusBadRequest, code, "sObject type '"+name+"' is not supported.")
 		return
 	}
-	if !known || (obj.tooling && !s.fixture.OnREST[name]) != tooling {
+	if !known || (!obj.both && (obj.tooling && !s.fixture.OnREST[name]) != tooling) {
 		sfError(w, http.StatusBadRequest, "INVALID_TYPE", "sObject type '"+name+"' is not supported.")
 		return
 	}
@@ -280,7 +289,7 @@ func (s *Server) query(w http.ResponseWriter, soql string, tooling bool, version
 	for _, f := range strings.Split(m[1], ",") {
 		f = strings.TrimSpace(f)
 		since, ok := obj.fields[f]
-		if !ok || since > version {
+		if !ok || since > version || (tooling && obj.restOnly[f]) {
 			sfError(w, http.StatusBadRequest, "INVALID_FIELD", "No such column '"+f+"' on entity '"+name+"'.")
 			return
 		}

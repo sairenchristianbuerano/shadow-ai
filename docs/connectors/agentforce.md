@@ -8,15 +8,15 @@ It lists the Agentforce agents in one Salesforce org. For each agent it adds the
 
 ## What it reads
 
-All calls are reads. The first two use SOQL through the REST API. The rest use the Tooling API.
+All calls are reads. The first three use SOQL through the REST API. The rest use the Tooling API.
 
 - `POST /services/oauth2/token` (client credentials form only): asks for an access token. It keeps the token, the instance address and the org id. The token lives for the run only.
 - `GET /services/data/{version}/query`:
   - `BotDefinition` (every agent type except `Bot`, that is ExternalCopilot or InternalCopilot): id, developer name, label.
   - `BotVersion`: id, agent id, version number, status. Only the active version of each agent counts, or the newest if none is active.
+  - `GenAiPlannerDefinition`: id and the version it is linked to. Only the REST API has that column; the Tooling API refuses it.
   - `Organization` (access token form only): the org id.
 - `GET /services/data/{version}/tooling/query`:
-  - `GenAiPlannerDefinition`: id and the version it is linked to.
   - `GenAiFunctionDefinition` (an action): developer name, label, invocation target and its type, planner id, topic id.
   - `GenAiPluginDefinition` (a topic): id and planner id. If the Tooling API cannot query it (`INVALID_TYPE`, `INVALID_FIELD` or `INSUFFICIENT_ACCESS`), the connector tries the REST API.
   - `ExternalServiceRegistration`: developer name and named credential.
@@ -51,8 +51,8 @@ The code does not name the Salesforce permission sets that make these objects re
 | Call | How many per run | Notes |
 |---|---|---|
 | `POST /services/oauth2/token` | 1 (0 with `access_token`) | One more after a 401 on a signed-in session, at most once for each page asked for. |
-| `GET /services/data/{version}/query` | 2, or 3 with `access_token` | `BotDefinition`, `BotVersion`, and `Organization` (token form). Plus 1 if the plugin listing falls back to REST. |
-| `GET /services/data/{version}/tooling/query` | 4 | Planner, function, plugin, registration. |
+| `GET /services/data/{version}/query` | 3, or 4 with `access_token` | `BotDefinition`, `BotVersion`, `GenAiPlannerDefinition`, and `Organization` (token form). Plus 1 if the plugin listing falls back to REST. |
+| `GET /services/data/{version}/tooling/query` | 3 | Function, plugin, registration. |
 | `GET .../query/{locator}` and `GET .../tooling/query/{locator}` | pages of each listing minus 1 | Salesforce sets the rows per page, not the connector (the size is not verified). |
 
 Total: 1 + the sum of pages over 6 or 7 listings, each listing at most 500 pages. The minimum is 7 requests. The request budget for the `salesforce` API is the default 10,000 (the connector sets none). The 500 page cap per listing stops a large org first. A pass also stops after 10 minutes.
