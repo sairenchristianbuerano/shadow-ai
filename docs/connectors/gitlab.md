@@ -2,7 +2,7 @@
 
 Source id `gitlab`. Fills: found, identity, access, risk. Mode: snapshot.
 
-**Untested, use at your own risk.** This connector has never run against a real GitLab account. Its tests run against a fake server built from the vendor's documented API. If you run it, please [send feedback](#feedback).
+**Live-tested on 2026-12-17 against a free GitLab group on gitlab.com.** The live check scanned a group with one subgroup, with a personal access token of the group's owner. The group held six projects: two with agents, a project in the subgroup with only a Claude Code subagent, one with no agents, an archived one with an agent, and an empty one. It found two agents, built with the OpenAI Agents SDK and the Claude Agent SDK, with their owner from CODEOWNERS, their tools and their risks, and read the two subagents as parts. It cloned the private projects with the token, skipped the project with no agents on its manifests and paths, and skipped the archived and the empty ones. Its requests matched the Footprint table below. A second run with `max_repos` set to 1 cloned one project, named the `repos-over-limit` gap and read the pass as partial. It covered the personal token on gitlab.com Free only: a self-managed server, a group or project access token (Free cannot create one), an account below the owner (the Reporter role was not tried) and projects over 1 GiB were not run. The GitLab CI recipe was not run either. Its tests also run against a fake server built from the vendor's documented API. If you run it on another plan or host, please [send feedback](#feedback).
 
 It lists the projects of a GitLab group and its subgroups, decides from file paths and manifests which ones may hold an agent, clones those, and runs the code scan on each clone. It finds agents in code and adds an owner, the things each agent touches and its risks. Setup, permissions and gaps for all four repo hosts are in [Scanning an organization's repos](../org-scan.md). This page adds the GitLab details.
 
@@ -31,8 +31,8 @@ There is one credential form, a token. Detect looks for `GITLAB_TOKEN`, then the
 
 ## Least permissions
 
-- A personal, group or project access token with `read_api` and `read_repository`.
-- The account behind it needs at least the Reporter role in the group.
+- A personal, group or project access token with `read_api` and `read_repository`. On gitlab.com Free only a personal access token can be created, because GitLab asks for Premium to create a group or a project one.
+- The account behind it needs at least the Reporter role in the group. The live check used the group's owner, so this floor is not verified.
 - A token that can also write would add nothing the connector uses. The code does not refuse or warn about one.
 
 ## Footprint
@@ -49,7 +49,7 @@ API requests per run: the `GET /api/v4/user` check (0 or 1) + list pages + T + M
 
 ## Audit events
 
-It signs in with a token on every call, lists projects, reads trees and manifests, and clones over HTTPS with the same token. It sends no write call. Whether GitLab records these reads or clones in its own audit log is not verified. Check your GitLab audit log after a first run.
+It signs in with a token on every call, lists projects, reads trees and manifests, and clones over HTTPS with the same token. It sends no write call. On a free group there is no audit log to check: GitLab asks for Premium to turn on audit events, and the account's authentication log stayed empty. The only trace of the run was the token's last-used date, which GitLab shows on the token page. Whether a paid plan records these reads or clones in its audit log is not verified. Check your GitLab audit log after a first run.
 
 ## What it cannot see
 
