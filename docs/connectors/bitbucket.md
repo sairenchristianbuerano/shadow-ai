@@ -10,8 +10,8 @@ It lists the repos of a Bitbucket Cloud workspace, decides from file paths and m
 
 ## What it reads
 
-- `GET /2.0/repositories/{workspace}` (100 per page): `full_name`, `mainbranch.name`, `size`. A repo with no main branch is skipped.
-- `GET /2.0/repositories/{workspace}/{repo}/src/{ref}/` (recursive to depth 10, 100 per page): the `path` of each entry. At most 10 pages for a repo.
+- `GET /2.0/repositories/{workspace}` (100 per page): `full_name`, `mainbranch.name`, `size`. A repo with no main branch is skipped. A repo with no commits still names a main branch and reports a size of 0, so it is caught by the next call.
+- `GET /2.0/repositories/{workspace}/{repo}/src/{ref}/` (recursive to depth 10, 100 per page): the `path` of each entry. At most 10 pages for a repo. Bitbucket answers 404 for the main branch of a repo with no commits. When that happens for a repo that reports a size of 0, the repo counts as empty and is not cloned. A 404 for any other repo is not read as empty, and the repo is cloned.
 - `GET /2.0/repositories/{workspace}/{repo}/src/{ref}/{path}`: up to 10 manifest files per repo, such as `package.json` or `requirements.txt`. Each is read only to look for package names of known agent frameworks. A manifest is not kept.
 - `git clone --depth 1` of each candidate repo from `https://bitbucket.org/{workspace}/{repo}.git`, then the code scan reads the clone. See [Code scan](../code-scan.md).
 

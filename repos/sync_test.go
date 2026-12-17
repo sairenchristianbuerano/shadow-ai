@@ -646,6 +646,44 @@ func TestSync_GitHubEmptyRepoIsNotCloned(t *testing.T) {
 	r.requireWorkEmpty()
 }
 
+func TestSync_BitbucketEmptyRepoIsNotCloned(t *testing.T) {
+	r := syncNewRig(t, BitbucketID)
+	r.add("acme", fakeRepo{Name: "blank", Empty: true})
+	rec := &syncRecorder{}
+	out, err := r.sync(rec.scan(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.names()) != 0 || len(r.git.requests()) != 0 {
+		t.Fatalf("scanned %v, git requests %d", rec.names(), len(r.git.requests()))
+	}
+	for _, name := range []string{GapReposNotScanned, GapReposNotListed} {
+		if reason, ok := syncGap(out, name); ok {
+			t.Errorf("gap %s: %s", name, reason)
+		}
+	}
+	r.requireWorkEmpty()
+}
+
+// A size of 0 alone does not drop a repo: its tree is not a 404, so it is read
+// and scanned.
+func TestSync_BitbucketSizeZeroRepoIsScanned(t *testing.T) {
+	r := syncNewRig(t, BitbucketID)
+	r.add("acme", fakeRepo{Name: "fresh", SizeZero: true, Files: syncAgentFiles})
+	rec := &syncRecorder{}
+	out, err := r.sync(rec.scan(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := rec.names(); !slices.Equal(got, []string{"bitbucket.org/acme/fresh"}) {
+		t.Fatalf("scanned %v", got)
+	}
+	if reason, ok := syncGap(out, GapReposNotScanned); ok {
+		t.Errorf("gap %s: %s", GapReposNotScanned, reason)
+	}
+	r.requireWorkEmpty()
+}
+
 func TestSync_RefusedCredentialFailsThePass(t *testing.T) {
 	r := syncNewRig(t, GitHubID)
 	r.k.cred = map[string]string{"token": "gh" + "p_" + strings.Repeat("Q7w8", 9)}
