@@ -4,7 +4,7 @@ Source id `cluster-kubernetes`. Fills: found. Mode: snapshot.
 
 **Untested, use at your own risk.** This connector has never run against a real Kubernetes cluster. Its tests run against a fake server built from the vendor's documented API. If you run it, please [send feedback](#feedback).
 
-It lists the pods of one cluster through the cluster's API and reports each agent among their containers, named by the container image's digest. It runs in phase 2, after the repo sources, because one sign of an agent is an image built from a repo where agents were found. Replicas of one workload are one sighting.
+It lists the pods of one cluster through the cluster's API and reports each agent among their containers. An agent is named by its container in its workload, as `resource:kubernetes:<cluster>/<namespace>/<workload>/<container>`, so a new image for that container is still the same agent. The image's digest links the agent to the code it was built from. It runs in phase 2, after the repo sources, because one sign of an agent is an image built from a repo where agents were found. Replicas of one workload are one sighting.
 
 A container is reported as an agent when any of these is true:
 

@@ -369,7 +369,8 @@ func (p *pass) task(ctx context.Context, r *awsread.Client, account, cluster str
 		p.sightings = append(p.sightings, workloads.Sighting{
 			Source:  "aws-ecs:" + account + "/" + r.Region,
 			Cluster: cluster, Workload: workload, Name: short,
-			Image: ref, SourceRepo: source,
+			Resource: workloads.Resource("aws-ecs", account, r.Region, cluster, workload, ct.Name),
+			Image:    ref, SourceRepo: source,
 			AgentType:  workloads.AgentType(def.DockerLabels[workloads.AgentTypeMark]),
 			Confidence: confidence,
 		})

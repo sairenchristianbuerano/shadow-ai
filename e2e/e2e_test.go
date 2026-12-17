@@ -54,8 +54,11 @@ func TestRun_FixtureOrg(t *testing.T) {
 	}
 	checkSources(t, out.report, fake, fixturePartly)
 	checkAgents(t, out.report)
+	if strings.Contains(out.summary, "no id") {
+		t.Errorf("the summary lists agents with no id:\n%s", out.summary)
+	}
 	checkScoreFacts(t, out.report)
-	if !strings.Contains(out.summary, "Owner is blank for 25 of 40 agents. Fix: agent-365 (partly read).") {
+	if !strings.Contains(out.summary, "Owner is blank for 24 of 39 agents. Fix: agent-365 (partly read).") {
 		t.Errorf("the summary hint does not name the one source that can fill the owner:\n%s", out.summary)
 	}
 	checkJSON(t, out)
@@ -120,9 +123,23 @@ func checkAgents(t *testing.T, r *schema.Report) {
 		}
 	}
 	t.Logf("%d agents by type: %v", len(r.Agents), types)
-	for _, want := range []string{"coding_agent", "code_agent", "mcp_server"} {
+	for _, want := range []string{"coding_agent", "code_agent", "mcp_server", "workload"} {
 		if types[want] == 0 {
 			t.Errorf("no agent of type %s", want)
+		}
+	}
+	// A cluster or ECS agent is named by its own resource, the container in
+	// its workload, and its image only links it to its code: each is in an
+	// agent entry, never left as low confidence with no id.
+	named := map[string]bool{}
+	for _, a := range r.Agents {
+		for _, id := range a.Observations {
+			named[id] = true
+		}
+	}
+	for _, o := range r.Observations {
+		if (o.Connector == "cluster-kubernetes" || o.Connector == "cloud-ecs") && !named[o.ContentSHA256()] {
+			t.Errorf("%s agent %q has no agent entry", o.Connector, o.Name)
 		}
 	}
 	for _, o := range r.Observations {

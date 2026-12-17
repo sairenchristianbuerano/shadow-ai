@@ -122,7 +122,7 @@ func TestSync_ReportsTheRunningAgents(t *testing.T) {
 		agent.Source != "aws-ecs:"+ecstest.SampleAccount+"/us-east-1" || agent.Role != schema.RoleFound || agent.Layer != 2 {
 		t.Errorf("agent = %+v", agent)
 	}
-	if !slices.Equal(agent.Keys, []string{"image:" + ecstest.SampleAgentDigest}) {
+	if !slices.Equal(agent.Keys, []string{"image:" + ecstest.SampleAgentDigest, "resource:aws-ecs:" + ecstest.SampleAccount + "/us-east-1/agents/service/support-agent/agent"}) {
 		t.Errorf("keys = %v", agent.Keys)
 	}
 	want := schema.Evidence{"kind": "workload", "workload": "service/support-agent", "cluster": "agents",
@@ -280,7 +280,7 @@ func TestSync_ReadsReposFromPhaseOne(t *testing.T) {
 	if web.Confidence != 90 || web.Fingerprint != "image:"+reg.digest || web.Evidence["source"] != "github.com/acme/web" {
 		t.Errorf("web = %+v", web)
 	}
-	if !slices.Equal(web.Keys, []string{"image:" + reg.digest, "repo:github.com/acme/web"}) {
+	if !slices.Equal(web.Keys, []string{"image:" + reg.digest, "repo:github.com/acme/web", "resource:aws-ecs:" + ecstest.SampleAccount + "/us-east-1/agents/service/shop/shop"}) {
 		t.Errorf("keys = %v", web.Keys)
 	}
 
