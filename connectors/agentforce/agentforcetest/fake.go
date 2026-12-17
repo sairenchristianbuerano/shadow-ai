@@ -14,7 +14,9 @@
 //
 // GenAiPlannerDefinition is served by both APIs, as the Developer Edition org served
 // it, and only the REST API has its LinkedBotVersionId: the Tooling API answers that
-// column with INVALID_FIELD.
+// column with INVALID_FIELD. An action's Metadata is answered for one row of a query
+// only, and an action made in the Agentforce Builder has a record id for its
+// InvocationTarget, as the org had, with the name in its Metadata.
 package agentforcetest
 
 import (
@@ -24,6 +26,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -42,6 +45,9 @@ type Fixture struct {
 	// lacks the object (INVALID_TYPE) or whose run-as user may not read it
 	// (INSUFFICIENT_ACCESS) does, through both APIs.
 	Refuse map[string]string
+	// RefuseMetadata answers a query that selects an object's Metadata with this error
+	// code, as a run-as user who may not read it gets (INSUFFICIENT_ACCESS).
+	RefuseMetadata string
 	// OnREST serves an object through the REST API instead of the Tooling API, for
 	// an object Salesforce documents in neither (GenAiPluginDefinition).
 	OnREST map[string]bool
@@ -95,6 +101,7 @@ var objects = map[string]object{
 	"GenAiFunctionDefinition": {tooling: true, fields: map[string]int{
 		"Id": 0, "DeveloperName": 0, "MasterLabel": 0, "Description": 0, "InvocationTarget": 0,
 		"InvocationTargetType": 0, "IsConfirmationRequired": 0, "ParentId": 62, "PlannerId": 65, "PluginId": 65,
+		"Metadata": 0,
 	}},
 	"GenAiPluginDefinition": {tooling: true, fields: map[string]int{
 		"Id": 0, "DeveloperName": 0, "MasterLabel": 0, "Description": 0, "PlannerId": 0,
@@ -308,6 +315,10 @@ func (s *Server) query(w http.ResponseWriter, soql string, tooling bool, version
 			continue
 		}
 		since, ok := obj.fields[f]
+		if ok && f == "Metadata" && s.fixture.RefuseMetadata != "" {
+			sfError(w, http.StatusBadRequest, s.fixture.RefuseMetadata, "insufficient access rights on object id")
+			return
+		}
 		if !ok || since > version || (tooling && obj.restOnly[f]) {
 			sfError(w, http.StatusBadRequest, "INVALID_FIELD", "No such column '"+f+"' on entity '"+name+"'.")
 			return
@@ -359,6 +370,12 @@ func (s *Server) query(w http.ResponseWriter, soql string, tooling bool, version
 			related[field] = target[field]
 		}
 		rows = append(rows, out)
+	}
+	// The Tooling API answers Metadata for one row of a query only.
+	if slices.Contains(fields, "Metadata") && len(rows) > 1 {
+		sfError(w, http.StatusBadRequest, "MALFORMED_QUERY", fmt.Sprintf(
+			"When retrieving results with Metadata or FullName fields, the query qualifications must specify no more than one row for retrieval. Result size: %d", len(rows)))
+		return
 	}
 	s.page(w, rows, tooling, version)
 }

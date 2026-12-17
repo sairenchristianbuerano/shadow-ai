@@ -8,7 +8,10 @@
 // whose LinkedBotVersionId only the REST API has) through SOQL;
 // GenAiFunctionDefinition (an action, which names its planner or its topic and
 // what it invokes) through the Tooling API; and ExternalServiceRegistration for
-// the named credential an external service action calls through. A topic's
+// the named credential an external service action calls through. An action
+// made in the Agentforce Builder gives its external service target as a record
+// id, so its Metadata, which the Tooling API answers for one row at a time,
+// names the registration and the operation. A topic's
 // planner is on GenAiPluginDefinition, which Salesforce does not document;
 // where the org does not let it be queried, a topic's actions cannot be tied to
 // their agent, and the pass says so.
@@ -45,7 +48,8 @@ const (
 	GapIndirectCallouts = "flow-and-apex-callouts"
 	// GapConnectedSystems: the org does not let its external service
 	// registrations be read, so an external service action's named credential
-	// is not known.
+	// is not known; or an action's own target could not be named (its Metadata
+	// was refused or holds no name, or more than maxTargetLookups were asked).
 	GapConnectedSystems = "connected-systems"
 	// GapQueriesIncomplete: a listing ended without its last page (the org gave
 	// no next link, or there were more pages than a read takes), so what the
@@ -64,6 +68,9 @@ const (
 	// minAPIVersion is the first API version in which an action names its
 	// agent and its topic (GenAiFunctionDefinition.PlannerId and PluginId).
 	minAPIVersion = 65
+	// maxTargetLookups bounds how many external service actions have their target
+	// named through their Metadata, one request each.
+	maxTargetLookups = 50
 )
 
 var (
@@ -146,6 +153,7 @@ type plugin struct {
 }
 
 type function struct {
+	ID                   string `json:"Id"`
 	DeveloperName        string `json:"DeveloperName"`
 	MasterLabel          string `json:"MasterLabel"`
 	InvocationTarget     string `json:"InvocationTarget"`
@@ -175,6 +183,14 @@ func (r registration) namedCredential() string {
 		return r.NamedCredentialReference.DeveloperName
 	}
 	return ""
+}
+
+// functionMetadata is an action's Metadata, which the Tooling API answers for one
+// row at a time.
+type functionMetadata struct {
+	Metadata struct {
+		InvocationTarget string `json:"invocationTarget"`
+	} `json:"Metadata"`
 }
 
 // agent is one agent as the objects put it together.
@@ -249,7 +265,7 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 		return nil, err
 	}
 	functions, err := query[function](ctx, s, true,
-		"SELECT DeveloperName, MasterLabel, InvocationTarget, InvocationTargetType, PlannerId, PluginId FROM GenAiFunctionDefinition")
+		"SELECT Id, DeveloperName, MasterLabel, InvocationTarget, InvocationTargetType, PlannerId, PluginId FROM GenAiFunctionDefinition")
 	if err != nil {
 		if connector.CodeOf(err) == "INVALID_FIELD" {
 			return nil, connector.Problemf(connector.CodeProviderError,
@@ -299,6 +315,7 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 		plannerOfPlugin[p.ID] = p.PlannerID
 	}
 	untied := false
+	lookups, unnamed := 0, ""
 	for _, f := range functions {
 		plannerID := f.PlannerID
 		if plannerID == "" && f.PluginID != "" {
@@ -314,6 +331,28 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 			continue
 		}
 		a.tools = append(a.tools, actionName(f))
+		// An action made in the Agentforce Builder gives its external service
+		// target as a record id, which names no system: the name is in the
+		// action's Metadata. An id is never kept, whatever the lookup finds.
+		if f.InvocationTargetType == "externalService" && salesforceID.MatchString(f.InvocationTarget) {
+			f.InvocationTarget = ""
+			if lookups >= maxTargetLookups {
+				unnamed = firstNonEmpty(unnamed, connector.CodeLimitReached)
+			} else {
+				lookups++
+				name, err := targetName(ctx, s, f.ID)
+				switch {
+				case err != nil && ctx.Err() != nil:
+					return nil, err
+				case err != nil:
+					unnamed = firstNonEmpty(unnamed, gapReasonFor(err))
+				case name == "":
+					unnamed = firstNonEmpty(unnamed, connector.CodeNotVisible)
+				default:
+					f.InvocationTarget = name
+				}
+			}
+		}
 		kind, value := reach(f, registrations)
 		switch kind {
 		case "connector":
@@ -324,6 +363,9 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 	}
 	if untied {
 		out.AddGap(GapTopicActions, connector.CodeNotVisible)
+	}
+	if unnamed != "" {
+		out.AddGap(GapConnectedSystems, unnamed)
 	}
 
 	ids := make([]string, 0, len(agents))
@@ -364,6 +406,22 @@ func currentVersions(versions []botVersion) map[string]string {
 		out[v.ID] = bot
 	}
 	return out
+}
+
+// targetName reads the name an external service action gives its target, the
+// registration's name and the operation's, from the action's Metadata, or "" when
+// the org gives none. The listing gives an action made in the Agentforce Builder
+// a record id there instead; the Tooling API answers Metadata for one row of a
+// query only, so each action is asked for alone.
+func targetName(ctx context.Context, s *session, id string) (string, error) {
+	if !salesforceID.MatchString(id) {
+		return "", nil
+	}
+	rows, err := query[functionMetadata](ctx, s, true, "SELECT Id, Metadata FROM GenAiFunctionDefinition WHERE Id = '"+id+"'")
+	if err != nil || len(rows) != 1 {
+		return "", err
+	}
+	return strings.TrimSpace(rows[0].Metadata.InvocationTarget), nil
 }
 
 // reach says what an action reaches outside the agent: a connector, a
