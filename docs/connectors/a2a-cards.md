@@ -2,7 +2,7 @@
 
 Source id `a2a-cards`. Fills: found. Mode: snapshot.
 
-**Untested, use at your own risk.** This connector has never run against a real A2A agent host. Its tests run against a fake server built from the vendor's documented API. If you run it, please [send feedback](#feedback).
+**Live-tested on 2026-12-17 against self-hosted agents.** The live check read two agents built on A2A's reference Python SDK (a2a-sdk 1.4.1), each serving A2A 1.0 JSON-RPC over https on a private address, with a bearer token required on its endpoint. It read each card's name, provider, version, skills, endpoint and security scheme. It verified the card the SDK signed with ES256 against the key set on the agent's own origin, and read the card it signed with PS256 as `unverifiable`. Its tests also run against a fake server built from the A2A specification and against cards recorded from a2a-sdk 1.3.0. If you run it against another A2A server, please [send feedback](#feedback).
 
 It fetches the Agent Card at `/.well-known/agent-card.json` from hosts the run already knows, and records what each card says the agent is, offers and asks of a caller. A2A has no way to list the agents on a network, so this connector describes hosts. It never finds them, and it scans no host range.
 
@@ -51,7 +51,7 @@ Past 500 hosts, the hosts you listed come first. The hosts other sources saw tak
 
 ## Audit events
 
-The connector only sends GET requests to well-known paths on each host. The server you point it at will see them in its own logs, if it keeps any. This is the host's own server, not a vendor service, so there is no vendor audit log to check; whether a given host logs them is not verified. Check the logs of a host you own after a first run.
+The connector only sends GET requests to well-known paths on each host. The server you point it at will see them in its own logs, if it keeps any. This is the host's own server, not a vendor service, so there is no vendor audit log to check. In the live check, the agents' server (uvicorn, under A2A's reference Python SDK) logged each request with the caller's address: the card, and the key set when the card carried a signature it checks. Whether another host logs them depends on its server, so check the logs of a host you own after a first run.
 
 ## What it cannot see
 

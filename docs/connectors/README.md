@@ -18,7 +18,7 @@ Each page says:
 
 ## Test status
 
-Fleet, Kubernetes and n8n have had their live check, against self-hosted servers, and show `live`, the date and `self-hosted`. Every other source has not run against a real account yet and is marked **Untested, use at your own risk.** The tests run against fake servers built from each vendor's documented API, or against fixture repos and folder trees. Once a source has had its live check, it shows `live`, the date and the kind of account it ran on (for example a developer org), never a company name.
+Fleet, Kubernetes, n8n and A2A agent cards have had their live check, against self-hosted servers, and show `live`, the date and `self-hosted`. Every other source has not run against a real account yet and is marked **Untested, use at your own risk.** The tests run against fake servers built from each vendor's documented API, or against fixture repos and folder trees. Once a source has had its live check, it shows `live`, the date and the kind of account it ran on (for example a developer org), never a company name.
 
 A fact about a vendor that the code cannot show, such as what the vendor writes to its own audit log, is marked not verified.
 
@@ -32,7 +32,7 @@ Fills says which parts of an agent's record a source can fill: `found` (the agen
 
 | Source | Name | Fills | Tested |
 |---|---|---|---|
-| [a2a-cards](a2a-cards.md) | A2A agent cards | found | untested |
+| [a2a-cards](a2a-cards.md) | A2A agent cards | found | live 2026-12-17, self-hosted |
 | [agent-365](agent-365.md) | Microsoft Agent 365 | found, identity, access | untested |
 | [agentforce](agentforce.md) | Salesforce Agentforce | found, access | untested |
 | [azure-devops](azure-devops.md) | Azure DevOps organization repos | found, identity, access, risk | untested |

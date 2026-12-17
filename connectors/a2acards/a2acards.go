@@ -155,6 +155,7 @@ func (c *Connector) Info() connector.Info {
 		Roles:    []connector.Role{connector.RoleFound},
 		Category: connector.CategorySaaS,
 		Mode:     connector.ModeSnapshot,
+		Tested:   connector.Tested{Date: "2026-12-17", Tenant: connector.TenantSelfHosted},
 		Spec: connector.Spec{
 			Settings: []connector.Field{{Name: "hosts", List: true, Check: checkHost}},
 		},
