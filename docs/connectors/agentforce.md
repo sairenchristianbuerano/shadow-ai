@@ -17,7 +17,8 @@ All calls are reads. The first three use SOQL through the REST API. The rest use
   - `GenAiPlannerDefinition`: id and the version it is linked to. Only the REST API has that column; the Tooling API refuses it.
   - `Organization` (access token form only): the org id.
 - `GET /services/data/{version}/tooling/query`:
-  - `GenAiFunctionDefinition` (an action): developer name, label, invocation target and its type, planner id, topic id.
+  - `GenAiFunctionDefinition` (an action): id, developer name, label, invocation target and its type, planner id, topic id.
+  - `GenAiFunctionDefinition` again, one call for each external service action of an agent that runs whose invocation target is a record id: its `Metadata`, which holds the `<registration>.<operation>` name. An action made in the Agentforce Builder has a record id as its target, which names no system, and the Tooling API answers `Metadata` for one row at a time. At most 50 calls. A record id is never kept as a connector.
   - `GenAiPluginDefinition` (a topic): id and planner id. If the Tooling API cannot query it (`INVALID_TYPE`, `INVALID_FIELD` or `INSUFFICIENT_ACCESS`), the connector tries the REST API.
   - `ExternalServiceRegistration`: developer name and named credential. The named credential is the old `NamedCredential` text when the registration has it, or else the developer name of the named credential it is tied to by lookup (`NamedCredentialReference`), which is how an org with new-style named credentials fills it. The lookup comes in the same call.
 - `GET /services/data/{version}/query/{locator}` and `GET /services/data/{version}/tooling/query/{locator}`: the next page of a listing. A next link must be a path on the same instance for the same API version, or it is refused.
@@ -52,10 +53,10 @@ The code does not name the Salesforce permission sets that make these objects re
 |---|---|---|
 | `POST /services/oauth2/token` | 1 (0 with `access_token`) | One more after a 401 on a signed-in session, at most once for each page asked for. |
 | `GET /services/data/{version}/query` | 3, or 4 with `access_token` | `BotDefinition`, `BotVersion`, `GenAiPlannerDefinition`, and `Organization` (token form). Plus 1 if the plugin listing falls back to REST. |
-| `GET /services/data/{version}/tooling/query` | 3 | Function, plugin, registration. |
+| `GET /services/data/{version}/tooling/query` | 3, plus 1 for each external service action whose target is a record id (at most 50) | Function, plugin, registration, then each such action's `Metadata`. |
 | `GET .../query/{locator}` and `GET .../tooling/query/{locator}` | pages of each listing minus 1 | Salesforce sets the rows per page, not the connector (the size is not verified). |
 
-Total: 1 + the sum of pages over 6 or 7 listings, each listing at most 500 pages. The minimum is 7 requests. The request budget for the `salesforce` API is the default 10,000 (the connector sets none). The 500 page cap per listing stops a large org first. A pass also stops after 10 minutes.
+Total: 1 + the sum of pages over 6 or 7 listings, plus up to 50 `Metadata` calls, each listing at most 500 pages. The minimum is 7 requests. The request budget for the `salesforce` API is the default 10,000 (the connector sets none). The 500 page cap per listing stops a large org first. A pass also stops after 10 minutes.
 
 ## Audit events
 
@@ -65,7 +66,7 @@ The connector signs in with a token request (client credentials form), then list
 
 - `flow-and-apex-callouts`: what a flow or an Apex action calls is in the flow or the code, which the agent objects do not show. Always named.
 - `topic-actions`: an action in a topic could not be tied to an agent, because the org does not let topics be queried or a topic names no planner.
-- `connected-systems`: the org does not let external service registrations be read, so an external service action's named credential is not known.
+- `connected-systems`: the org does not let external service registrations be read, so an external service action's named credential is not known. It is also named when an external service action's own name could not be read: the org refused its `Metadata`, it holds no name, or more than 50 actions asked for one. That action is left out of the connectors, and a record id is never shown as one.
 - `queries-incomplete`: a listing ended without its last page, so agents or actions may be missing.
 - `values-left-out`: a name or value did not fit the report format and was left out.
 
