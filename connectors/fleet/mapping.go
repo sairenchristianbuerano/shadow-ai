@@ -109,7 +109,7 @@ func mapHost(h host, b *signatures.Bundle, now time.Time) mapped {
 	seenAt := observedAt(now, h.SoftwareUpdatedAt, h.SeenTime)
 	var agents []schema.Observation
 	for _, s := range h.Software {
-		row, ok := rowOf(s)
+		row, ok := rowOf(s, osOf(h.Platform))
 		if !ok {
 			continue
 		}
@@ -329,8 +329,16 @@ func observedAt(now time.Time, raws ...string) string {
 	return now.UTC().Format(layout)
 }
 
-// rowOf is the signatures row for a software row, by Fleet's source.
-func rowOf(s software) (signatures.Row, bool) {
+// linuxPython is the prefix Fleet puts on every Python package of a Linux
+// host, after lowercasing the name: aider-chat is stored as
+// python3-aider-chat, and a package named python3-openid as
+// python3-python3-openid. macOS and Windows hosts keep the package's own name.
+// Seen on Fleet 5.0.0.
+const linuxPython = "python3-"
+
+// rowOf is the signatures row for a software row, by Fleet's source. hostOS is
+// the host's operating system, as osOf names it.
+func rowOf(s software, hostOS string) (signatures.Row, bool) {
 	row := signatures.Row{Name: s.Name, Version: s.Version}
 	switch s.Source {
 	case "apps":
@@ -347,6 +355,9 @@ func rowOf(s software) (signatures.Row, bool) {
 		row.Kind = signatures.RowNPM
 	case "python_packages":
 		row.Kind = signatures.RowPython
+		if hostOS == "linux" {
+			row.Name = strings.TrimPrefix(s.Name, linuxPython)
+		}
 	case "vscode_extensions":
 		row.Kind = signatures.RowExtension
 	case "jetbrains_plugins":

@@ -12,7 +12,7 @@ It reads a Fleet server's hosts and the software installed on them. Each host be
 
 A host is named by its hostname, else its computer name, cleaned until the report takes it. A host with no usable name is skipped and counted as unattributed. The serial and the hardware UUID are kept only as hashes, never raw. An empty serial, a known placeholder or an all-F UUID is left out, so two machines never meet through a value they share. Fleet's own host id is kept as a key. Home folders in installed paths are written as `~`. A value the report does not take is left out.
 
-It reads these software sources: apps, programs, deb and rpm packages, Homebrew, npm, Python, VS Code extensions, JetBrains plugins, Chrome and Firefox extensions, and Go binaries. Other sources are ignored. It never runs a live query.
+It reads these software sources: apps, programs, deb and rpm packages, Homebrew, npm, Python, VS Code extensions, JetBrains plugins, Chrome and Firefox extensions, and Go binaries. Other sources are ignored. It never runs a live query. Fleet stores each Python package of a Linux host as `python3-` and the package's name, lowercased, so the connector drops that prefix before it matches the name; macOS and Windows hosts keep the package's own name.
 
 ## Set it up
 
