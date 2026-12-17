@@ -4,7 +4,7 @@ Files to copy for running Trustabl Discover in CI and through an MDM. Each one i
 
 | Recipe | File | What it does | Run for real |
 |---|---|---|---|
-| [GitHub pull request check](github.md#pull-request-check) | [trustabl-discover.yml](github/trustabl-discover.yml) | Scans the repo on each pull request and each push to main. Fails a pull request that adds or changes an agent that scores High. | Not yet run |
+| [GitHub pull request check](github.md#pull-request-check) | [trustabl-discover.yml](github/trustabl-discover.yml) | Scans the repo on each pull request and each push to main. Fails a pull request that adds or changes an agent that scores High. | Run 2026-12-17, free org |
 | [GitHub nightly org scan](github.md#nightly-org-scan) | [trustabl-discover-nightly.yml](github/trustabl-discover-nightly.yml) | Scans every repo of an organization each night and sends the report to your Console. | Not yet run |
 | [GitLab CI/CD](gitlab.md) | [.gitlab-ci.yml](gitlab/.gitlab-ci.yml) | The pull request check, on merge requests. | Not yet run |
 | [Azure Pipelines](azure-pipelines.md) | [azure-pipelines.yml](azure-pipelines/azure-pipelines.yml) | The pull request check. | Not yet run |
@@ -12,7 +12,7 @@ Files to copy for running Trustabl Discover in CI and through an MDM. Each one i
 | [Jenkins](jenkins.md) | [Jenkinsfile](jenkins/Jenkinsfile) | The pull request check, in a Multibranch Pipeline. | Not yet run |
 | [Fleet](fleet.md) | [trustabl-discover.sh](fleet/trustabl-discover.sh) | Scans each Mac once a day as root and sends the report to your Console. | Not yet run |
 
-Not yet run means the recipe has not run on that CI system or MDM. Each one is marked run once it has.
+Not yet run means the recipe has not run on that CI system or MDM. Each one is marked run once it has, and its page says what the run covered.
 
 ## Before the first release
 

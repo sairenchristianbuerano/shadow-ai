@@ -60,6 +60,7 @@ func (c *Connector) Info() connector.Info {
 		Category: connector.CategoryCode,
 		Free:     true,
 		Mode:     connector.ModeSnapshot,
+		Tested:   c.p.tested,
 		Spec:     c.p.spec,
 		Probes:   c.p.probes,
 		// Every pass runs the code scan on its clones, so every pass has its

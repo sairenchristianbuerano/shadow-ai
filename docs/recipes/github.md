@@ -1,6 +1,13 @@
 # GitHub Actions
 
-**Not yet run.** These workflows have not run on GitHub yet. [How they are tested](README.md#how-they-are-tested) says what has been checked.
+**Pull request check run on 2026-12-17. Nightly org scan not yet run.** The pull request check ran on GitHub Actions in a public repository of a free organization. The repository holds two agents, built with the OpenAI Agents SDK and LangGraph, and a `.mcp.json`. Trustabl Discover has no release yet, so the install step was swapped for a build from source at a pinned commit. Every other step ran as written. The run covered:
+
+- Three pushes to `main`. Each uploaded its report to code scanning under the category `trustabl-discover`. The alerts kept their numbers across the runs, and an alert followed its agent when lines were added above it.
+- A pull request that adds an agent the check scores High. The scan step exited 4 and failed the job, both uploads still ran, and code scanning added an alert on the pull request.
+- A readme-only pull request, and one that only moved a High agent down a line. Both passed.
+- A pull request that adds a second shell tool to a High agent. It failed the job.
+
+It did not cover the release download and its attestation check, a private repository, a pull request from a fork, a required status check, or the nightly org scan, which needs a GitHub App and a Console token. [How they are tested](README.md#how-they-are-tested) says what else has been checked.
 
 ## Pull request check
 
@@ -12,6 +19,8 @@ It runs on every pull request and on every push to `main`. If your default branc
 2. Downloads the Analyzer, checks it against the SHA-256 beside its version, and pulls its production rules.
 3. On a pull request, fetches the base commit and passes it as `--base` with `--fail-on high`. On a push to `main`, it scans without a gate, so code scanning stays current.
 4. Uploads the SARIF report to code scanning under the category `trustabl-discover`, and keeps the report folder as an artifact. Both uploads run when the scan fails.
+
+The check's score leaves out the time an agent has gone without governance, so a new agent the report puts in the High band can still pass `--fail-on high`. In the run above, a new agent with one shell tool scored 70 in the report and passed the check. [The pull request check](../run.md#the-pull-request-check) explains the score.
 
 It needs no secrets. `security-events: write` lets it upload to code scanning, which needs `actions: read` in private repositories. Code scanning in a private or internal repository needs GitHub Code Security. Without it, or with a token that cannot write security events, as a pull request from a fork may get, the upload fails and the job's result stays the scan's.
 

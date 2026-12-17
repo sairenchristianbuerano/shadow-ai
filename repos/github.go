@@ -67,6 +67,7 @@ func githubProvider() provider {
 			{Kind: connector.ProbeEnv, Name: "GITHUB_TOKEN"},
 		},
 		gaps:   []string{GapDefaultBranchOnly, GapReposPrefiltered, GapCommittersNotRead, GapArchivedRepos},
+		tested: connector.Tested{Date: "2026-12-17", Tenant: connector.TenantFree},
 		open:   githubOpen,
 		detect: githubDetect,
 	}

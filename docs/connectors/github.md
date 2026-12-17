@@ -2,7 +2,7 @@
 
 Source id `github`. Fills: found, identity, access, risk. Mode: snapshot.
 
-**Untested, use at your own risk.** This connector has never run against a real GitHub account. Its tests run against a fake server built from the vendor's documented API. If you run it, please [send feedback](#feedback).
+**Live-tested on 2026-12-17 against a free GitHub organization.** The live check scanned an organization with six repos, with a token from an organization owner. It found four agents in three repos, built with the OpenAI Agents SDK and LangGraph. It cloned a private repo with the token, skipped a repo with no agents on its manifests and paths, skipped an archived repo, and read an empty repo as empty. Its requests matched the Footprint table below. It covered the token form only: the GitHub App form, GitHub Enterprise Server, a fine-grained token's permissions and repos over 1 GiB were not run. Its tests also run against a fake server built from the vendor's documented API. If you run it on another plan or host, please [send feedback](#feedback).
 
 It lists the repos of a GitHub organization, decides from file paths and manifests which ones may hold an agent, clones those, and runs the code scan on each clone. It finds agents in code and adds an owner, the things each agent touches and its risks. Setup, permissions and gaps for all four repo hosts are in [Scanning an organization's repos](../org-scan.md). This page adds the GitHub details.
 
@@ -56,7 +56,7 @@ API requests per run: the rate limit check (0 or 1) + 2 x orgs (App only, more w
 
 ## Audit events
 
-It signs in with a token, or with an App key that mints an installation token (the `POST` above creates a short-lived token and nothing else). It then lists repos, reads trees and manifests, and clones over HTTPS with the same credential. It sends no write call. Whether GitHub records these reads or clones in its own audit log is not verified. Check your GitHub audit log after a first run.
+It signs in with a token, or with an App key that mints an installation token (the `POST` above creates a short-lived token and nothing else). It then lists repos, reads trees and manifests, and clones over HTTPS with the same credential. It sends no write call. On a free organization, the audit log showed no event for the listing, the tree and manifest reads or the clones. It showed only changes, such as a new repo or pull request. Whether a paid plan records them is not verified. Check your GitHub audit log after a first run.
 
 ## What it cannot see
 
