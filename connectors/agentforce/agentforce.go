@@ -104,6 +104,7 @@ func (c *Connector) Info() connector.Info {
 		Roles:    []connector.Role{connector.RoleFound, connector.RoleAccess},
 		Category: connector.CategoryBuilder,
 		Mode:     connector.ModeSnapshot,
+		Tested:   connector.Tested{Date: "2026-12-17", Tenant: connector.TenantDeveloper},
 		Spec: connector.Spec{
 			Settings: []connector.Field{
 				{Name: "my_domain_url", Required: true},

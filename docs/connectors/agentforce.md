@@ -2,7 +2,7 @@
 
 Source id `agentforce`. Fills: found, access. Mode: snapshot.
 
-**Untested, use at your own risk.** This connector has never run against a real Salesforce Agentforce account. Its tests run against a fake server built from the vendor's documented API. If you run it, please [send feedback](#feedback).
+**Live-tested on 2026-12-17 against a free Salesforce Developer Edition org.** The org held one active Agentforce agent with five subagents, an Apex action, and an action that reaches an outside system through an External Service and a Named Credential. The connector signed in with the client credentials flow of an External Client App, run as a user with the Salesforce license, the Read Only profile and one permission set holding only View Setup and Configuration, and that user could read every object the connector asks for. It listed the one agent with its two actions and the named credential as its connector, and named the one gap it always names. It sent 8 requests, all answered 200, which matches the Footprint table below. With the older of the agent's two versions active, it read that version's one action and nothing from the newer one. With no version active, it read the newest. It covered the client credentials form on one org only: the access token form, the Salesforce CLI session, a sandbox or a production org, an org with more than one agent, an action that reaches an MCP server and a data library were not run. The live check also found three bugs, fixed before this banner: the planner's version link was asked of the wrong API, so every org got an error; a named credential made the new way was never found; and an action built in Agentforce Builder was shown by a record id instead of its system. Its tests also run against a fake server built from the vendor's documented API. If you run it on another org, please [send feedback](#feedback).
 
 It lists the Agentforce agents in one Salesforce org. For each agent it adds the actions the agent can take, the outside systems those actions reach (a named credential, an external service or an MCP server), and whether an action reads a data library. Salesforce has no endpoint that lists agents, so the connector reads the objects that describe them.
 
@@ -45,7 +45,7 @@ Detect looks for the Salesforce CLI (`sf`). It runs `sf org display --json` (20 
 
 The connector needs the External Client App with the client credentials flow turned on, and a run-as user that can only read. It does not need a user that can change anything, and it sends no write call.
 
-The code does not name the Salesforce permission sets that make these objects readable, so that is not verified. If the user cannot read an object, the connector reports a gap instead of failing (see below). A CLI session token has the access of the user signed in to the CLI, which may be more than read-only.
+The live check ran as a user with the Salesforce license and the Read Only profile, plus one permission set holding only View Setup and Configuration, and that user could read every object the connector asks for. The Salesforce Integration license could not be given that permission, so it was not used. Whether a user without that permission, or with a smaller set, can read these objects was not tried. If the user cannot read an object, the connector reports a gap instead of failing (see below). A CLI session token has the access of the user signed in to the CLI, which may be more than read-only.
 
 ## Footprint
 

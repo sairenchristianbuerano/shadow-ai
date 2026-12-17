@@ -49,7 +49,7 @@ Connectors for services such as GitHub, Okta and Microsoft Entra ID are built in
 
 Each source's page in [connectors](connectors/README.md) lists the least permissions it needs. Give Discover a read-only credential. In CI and scripts, set variables named `TRUSTABL_<ID>_<FIELD>` instead, such as `TRUSTABL_OKTA_DOMAIN` and `TRUSTABL_OKTA_API_TOKEN`. [credentials.md](credentials.md) says where a credential can come from and how it is kept.
 
-Fleet, Kubernetes, n8n and A2A agent cards have run against self-hosted servers, and GitHub and GitLab against free accounts. These are marked live, with the date. Every other connector has not run against a real account yet, so each is marked "Untested, use at your own risk". `trustabl-discover feedback ID` writes a source's call log to a local file, with a link to tell us how it went.
+Fleet, Kubernetes, n8n and A2A agent cards have run against self-hosted servers, GitHub and GitLab against free accounts, and Salesforce Agentforce against a developer org. These are marked live, with the date. Every other connector has not run against a real account yet, so each is marked "Untested, use at your own risk". `trustabl-discover feedback ID` writes a source's call log to a local file, with a link to tell us how it went.
 
 ## Send reports to a Trustabl Console (optional)
 
