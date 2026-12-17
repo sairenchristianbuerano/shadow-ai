@@ -689,6 +689,54 @@ func TestSync_ScanGapsPassThrough(t *testing.T) {
 	}
 }
 
+// A pass lists setup_parts_not_read on every run, since the code scan always
+// reads only Claude Code's setup parts, and a scan that names it does not make
+// the pass partial. A gap that says a read failed still does.
+func TestSync_SetupPartsGapIsAStandingLimit(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		gaps   []string
+		status string
+	}{
+		{"no scan gap", nil, connector.StatusUsed},
+		{"the limit alone", []string{GapSetupPartsNotRead}, connector.StatusUsed},
+		{"a failed read alone", []string{"analyzer_not_installed"}, connector.StatusPartial},
+		{"a failed read beside it", []string{GapSetupPartsNotRead, "analyzer_not_installed"}, connector.StatusPartial},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := syncNewRig(t, GitHubID)
+			r.add("acme", fakeRepo{Name: "bot", Files: syncAgentFiles})
+			b, err := signatures.Embedded()
+			if err != nil {
+				t.Fatal(err)
+			}
+			opts := connectortest.Options()
+			opts.Transport = routedTransport(t, r.k.handler)
+			rn := &connector.Runner{Client: opts, Signatures: b, Endpoints: r.endpoints(), Timeout: time.Minute}
+			res, err := rn.Run(context.Background(), []connector.Job{{
+				Connector: r.connector(func(_ context.Context, tg Target) (*Found, error) {
+					return &Found{Observations: []schema.Observation{syncObs(tg)}, Gaps: tt.gaps}, nil
+				}),
+				Settings:   map[string]string{"orgs": "acme"},
+				Credential: map[string]string{"token": githubToken()},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res[0].Status != tt.status || res[0].Problem != nil {
+				t.Errorf("status = %s, problem = %v, gaps = %+v, want %s", res[0].Status, res[0].Problem, res[0].Gaps, tt.status)
+			}
+			listed := false
+			for _, g := range res[0].Gaps {
+				listed = listed || g.Name == GapSetupPartsNotRead
+			}
+			if !listed {
+				t.Errorf("%s is not listed: %+v", GapSetupPartsNotRead, res[0].Gaps)
+			}
+		})
+	}
+}
+
 // syncBuffer is a log sink that is safe to write from many goroutines.
 type syncBuffer struct {
 	mu  sync.Mutex

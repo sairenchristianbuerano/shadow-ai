@@ -55,11 +55,12 @@ It signs in with an API token or an access token on every call, lists repos, rea
 
 ## What it cannot see
 
-The first three are always listed. The rest appear when a pass meets them.
+The first four are always listed. The rest appear when a pass meets them.
 
 - `default-branch-only`: only the main branch was read.
 - `repos-prefiltered`: some repos were skipped on manifests and paths alone.
 - `committers-not-read`: clones are shallow, so who committed is not known.
+- `setup_parts_not_read`: the code scan reads the parts of a Claude Code setup only, so the parts of any other client's setup, such as a `.mcp.json` that GitHub Copilot also uses, are not read. It is a standing limit, not a failed read, so it does not make the pass partial.
 - `repos-not-listed`: the repo list was cut short, for example by an error on a later page.
 - `repos-not-scanned`: a clone or scan failed, a repo had no usable name, or time ran out. The reason is one of `missing_permission`, `unreachable`, `timeout`, `provider_error`, `credential_refused`, `rate_limited`, `budget_spent` or `limit_reached`, and `partial` for a repo with no usable name.
 - `repos-over-limit`: more candidates than `max_repos`.
@@ -67,7 +68,7 @@ The first three are always listed. The rest appear when a pass meets them.
 
 This connector does not list `archived-repos`: the code does not look for archived repos on Bitbucket.
 
-Gaps from the code scan on a repo are added with the reason `partial`.
+Gaps from the code scan on a repo are added with the reason `partial`. Each one makes the pass partial, except `setup_parts_not_read`.
 
 ## Feedback
 

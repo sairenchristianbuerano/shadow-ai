@@ -40,6 +40,37 @@ const (
 	GapValuesLeftOut = "values_left_out"
 )
 
+// standingLimits are gaps that say what the scan never reads, not that a read
+// failed. They are listed in the report like any gap, but a source that has
+// only these was still read in full. setup_parts_not_read is one: the scan
+// reads the parts of a Claude Code setup only, so any other client's setup
+// (a .mcp.json is GitHub Copilot's too) lists none. No agent's risks or touches
+// come from setup parts, so the limit leaves every agent's columns checkable.
+var standingLimits = map[string]bool{GapSetupPartsNotRead: true}
+
+// StandingLimits lists the standing limits, sorted. The repo connectors keep a
+// list of the same names, since repos does not import code, and a test in run
+// holds the two together.
+func StandingLimits() []string {
+	names := make([]string, 0, len(standingLimits))
+	for n := range standingLimits {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// degrades reports whether the gap names make a source partial: any name that
+// is not a standing limit does.
+func degrades(names []string) bool {
+	for _, n := range names {
+		if !standingLimits[n] {
+			return true
+		}
+	}
+	return false
+}
+
 // gaps is a set of gap names collected during a scan.
 type gaps map[string]bool
 

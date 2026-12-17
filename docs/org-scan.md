@@ -87,7 +87,7 @@ Nothing from git, the host or your credential is written to the report or the lo
 
 ## Gaps in the report
 
-A gap says what the run could not see. The first three are listed on every run, because they are always true. `archived-repos` is listed on every run for GitHub, GitLab and Azure DevOps. The rest appear only when they happen.
+A gap says what the run could not see. The first three are listed on every run, because they are always true. `archived-repos` is listed on every run for GitHub, GitLab and Azure DevOps, and `setup_parts_not_read` on every run for all four. The rest appear only when they happen.
 
 | Gap | What it means |
 |---|---|
@@ -95,12 +95,13 @@ A gap says what the run could not see. The first three are listed on every run, 
 | `repos-prefiltered` | Some repos were skipped on their manifests and paths alone, without reading their imports. |
 | `committers-not-read` | Clones are shallow, so the people who committed are not known. |
 | `archived-repos` | Archived or disabled repos were skipped. |
+| `setup_parts_not_read` | The code scan reads the parts of a Claude Code setup only, so the parts of any other client's setup, such as a `.mcp.json` that GitHub Copilot also uses, are not read. It is a standing limit, not a failed read, so it does not make the source partial. |
 | `repos-not-listed` | The list of repos was cut short, for example by an error on a later page. The reason says why. |
 | `repos-not-scanned` | Some repos that should have been scanned were not. A clone failed, the scan failed, a repo had no usable name, or time ran out. The reason says which: `missing_permission` (the credential cannot read it), `unreachable`, `timeout`, `provider_error`, `credential_refused`, `rate_limited`, `budget_spent` or `limit_reached`, and `partial` for a repo with no usable name. |
 | `repos-over-limit` | There were more candidate repos than `max_repos`. |
 | `repos-too-large` | Some repos were over 1 GiB and were not cloned. |
 
-A gap the code scan reports about a repo is added as it is, with the reason `partial`.
+A gap the code scan reports about a repo is added as it is, with the reason `partial`. Each one makes the source partial, except `setup_parts_not_read`.
 
 An organization with no repos, or only archived and empty ones, is a good run. It reads as used and clones nothing.
 

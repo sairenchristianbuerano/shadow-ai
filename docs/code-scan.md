@@ -182,7 +182,10 @@ Parts come only for Claude Code (`claude`), because the Analyzer's JSON
 covers that client alone. They are each settings file, skill and subagent.
 Plugin manifests in a repo are published plugins, not loaded ones, so they
 are not parts. There are no hook parts, because the JSON has no single hooks.
-Every other client's setup has no parts and adds `setup_parts_not_read`.
+Every other client's setup has no parts and adds `setup_parts_not_read`. That
+gap is listed in the report, but it does not make the source partial: it is a
+limit of the scan, not a failed read, and no agent's risks or touches come from
+setup parts.
 
 Flags read from repo settings:
 
@@ -220,7 +223,8 @@ takes either claim. When no address is known, `person` is left out.
 
 A gap says what the scan could not see. Gaps are listed on the `code` source
 entry and in `not_covered`. The source has status `used` with no gaps, else
-`partial`.
+`partial`. The one exception is `setup_parts_not_read`: it is a limit of the
+scan, not a failed read, so a source with only that gap is still `used`.
 
 | Gap | Meaning |
 | --- | --- |
@@ -239,7 +243,7 @@ entry and in `not_covered`. The source has status `used` with no gaps, else
 | `repo_no_remote` | No usable remote origin, or not a git work tree. |
 | `git_not_installed` | git was not found. |
 | `git_failed` | A git command failed. |
-| `setup_parts_not_read` | A coding-agent setup was found but its parts were not read. |
+| `setup_parts_not_read` | A coding-agent setup was found but its parts were not read. Only Claude Code's parts are read. This gap alone does not make the source `partial`. |
 | `values_left_out` | The schema refused some values, and they were left out. |
 | `skipped_cap` | A limit was hit, such as the finder's depth, entry or file size limit, the link keys, or 1000 observations. |
 | `scan_deadline` | The finder ran out of time. |

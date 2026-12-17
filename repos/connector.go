@@ -3,6 +3,7 @@ package repos
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -61,8 +62,10 @@ func (c *Connector) Info() connector.Info {
 		Mode:     connector.ModeSnapshot,
 		Spec:     c.p.spec,
 		Probes:   c.p.probes,
-		Gaps:     c.p.gaps,
-		Budgets:  []connector.Budget{{API: c.p.id, Requests: syncBudget}},
+		// Every pass runs the code scan on its clones, so every pass has its
+		// standing limit too.
+		Gaps:    append(slices.Clone(c.p.gaps), GapSetupPartsNotRead),
+		Budgets: []connector.Budget{{API: c.p.id, Requests: syncBudget}},
 	}
 }
 
