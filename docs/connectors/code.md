@@ -49,7 +49,7 @@ It calls no vendor, so no vendor audit log records it. It runs local programs (g
 
 ## What it cannot see
 
-The code scan names these in the report: `analyzer_not_installed`, `analyzer_skipped`, `analyzer_too_old`, `analyzer_version_unknown`, `analyzer_failed`, `analyzer_timeout`, `analyzer_rules_not_cached`, `analyzer_wrong_binary`, `analyzer_bad_output`, `analyzer_files_skipped`, `analyzer_rules_stale`, `analyzer_rules_skipped`, `repo_no_remote`, `git_not_installed`, `git_failed`, `setup_parts_not_read`, `values_left_out`, `skipped_cap`, `scan_deadline`, `skipped_special_file`, `read_denied.repo` and `signatures_stale`. Each one's meaning is in the gap table of [Code scan](../code-scan.md). Folders such as `node_modules`, `.venv` and `vendor` are not entered.
+The code scan names these in the report: `analyzer_not_installed`, `analyzer_skipped`, `analyzer_too_old`, `analyzer_version_unknown`, `analyzer_failed`, `analyzer_timeout`, `analyzer_rules_not_cached`, `analyzer_wrong_binary`, `analyzer_bad_output`, `analyzer_files_skipped`, `analyzer_rules_stale`, `analyzer_rules_skipped`, `repo_no_remote`, `git_not_installed`, `git_failed`, `setup_parts_not_read`, `values_left_out`, `skipped_cap`, `scan_deadline`, `skipped_special_file`, `read_denied.repo` and `signatures_stale`. Each one's meaning is in the gap table of [Code scan](../code-scan.md). `setup_parts_not_read` is a limit of the scan, not a failed read, so on its own it does not make the source partial. Folders such as `node_modules`, `.venv` and `vendor` are not entered.
 
 ## Feedback
 

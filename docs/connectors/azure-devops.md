@@ -54,18 +54,19 @@ It signs in with a personal access token or an Entra token on every call, lists 
 
 ## What it cannot see
 
-The first four are always listed. The rest appear when a pass meets them.
+The first five are always listed. The rest appear when a pass meets them.
 
 - `default-branch-only`: only the default branch was read.
 - `repos-prefiltered`: some repos were skipped on manifests and paths alone.
 - `committers-not-read`: clones are shallow, so who committed is not known.
 - `archived-repos`: disabled repos were skipped. The code reads only the `isDisabled` flag, so it does not look for archived repos.
+- `setup_parts_not_read`: the code scan reads the parts of a Claude Code setup only, so the parts of any other client's setup, such as a `.mcp.json` that GitHub Copilot also uses, are not read. It is a standing limit, not a failed read, so it does not make the pass partial.
 - `repos-not-listed`: the repo list was cut short by an error.
 - `repos-not-scanned`: a clone or scan failed, a repo had no usable name, or time ran out. The reason is one of `missing_permission`, `unreachable`, `timeout`, `provider_error`, `credential_refused`, `rate_limited`, `budget_spent` or `limit_reached`, and `partial` for a repo with no usable name.
 - `repos-over-limit`: more candidates than `max_repos`.
 - `repos-too-large`: repos over 1 GiB were not cloned.
 
-Gaps from the code scan on a repo are added with the reason `partial`.
+Gaps from the code scan on a repo are added with the reason `partial`. Each one makes the pass partial, except `setup_parts_not_read`.
 
 ## Feedback
 

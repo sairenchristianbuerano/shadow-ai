@@ -71,6 +71,11 @@ const (
 	GapReposOverLimit = "repos-over-limit"
 	// GapReposTooLarge says repos over the size limit were skipped.
 	GapReposTooLarge = "repos-too-large"
+	// GapSetupPartsNotRead is the code scan's own gap of the same name: it
+	// reads the parts of a Claude Code setup only. It is a standing limit of
+	// every pass, so each connector lists it, and a pass that names it is not
+	// partial for that.
+	GapSetupPartsNotRead = "setup_parts_not_read"
 )
 
 // maxListPages is how many listing pages one organization may take. It is a

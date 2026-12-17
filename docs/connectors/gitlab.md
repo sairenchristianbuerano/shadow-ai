@@ -53,18 +53,19 @@ It signs in with a token on every call, lists projects, reads trees and manifest
 
 ## What it cannot see
 
-The first four are always listed. The rest appear when a pass meets them.
+The first five are always listed. The rest appear when a pass meets them.
 
 - `default-branch-only`: only the default branch was read.
 - `repos-prefiltered`: some projects were skipped on manifests and paths alone.
 - `committers-not-read`: clones are shallow, so who committed is not known.
 - `archived-repos`: archived projects were skipped.
+- `setup_parts_not_read`: the code scan reads the parts of a Claude Code setup only, so the parts of any other client's setup, such as a `.mcp.json` that GitHub Copilot also uses, are not read. It is a standing limit, not a failed read, so it does not make the pass partial.
 - `repos-not-listed`: the project list was cut short, for example by an error on a later page.
 - `repos-not-scanned`: a clone or scan failed, a project had no usable path, or time ran out. The reason is one of `missing_permission`, `unreachable`, `timeout`, `provider_error`, `credential_refused`, `rate_limited`, `budget_spent` or `limit_reached`, and `partial` for a project with no usable name.
 - `repos-over-limit`: more candidates than `max_repos`.
 - `repos-too-large`: projects over 1 GiB were not cloned.
 
-Gaps from the code scan on a repo are added with the reason `partial`.
+Gaps from the code scan on a repo are added with the reason `partial`. Each one makes the pass partial, except `setup_parts_not_read`.
 
 ## Feedback
 

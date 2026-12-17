@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -84,10 +83,12 @@ func TestPrivacy_WholeRun(t *testing.T) {
 	}
 	// The guard broke nothing: every source with a fake was read. The repo's
 	// .mcp.json is GitHub Copilot's too, and the code scan reads only Claude
-	// Code's parts, so it reads the repo in part and says so.
-	partly := maps.Clone(fixturePartly)
-	partly[code.ConnectorID] = code.GapSetupPartsNotRead
-	checkSources(t, out.report, fake, partly)
+	// Code's parts, so it says so. That is a standing limit: the code source
+	// lists it and is still read in full.
+	checkSources(t, out.report, fake, fixturePartly)
+	if s := sourceOf(out.report, code.ConnectorID); s.Status != connector.StatusUsed || !slices.Contains(s.Gaps, code.GapSetupPartsNotRead) {
+		t.Errorf("code: status %q, gaps %v, want used and listing %s", s.Status, s.Gaps, code.GapSetupPartsNotRead)
+	}
 
 	t.Run("the scans read the planted files", func(t *testing.T) {
 		checkReadMarks(t, out.report)

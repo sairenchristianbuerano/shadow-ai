@@ -191,7 +191,10 @@ func assemble(res *Result, meta ReportMeta, at string, entries []*entry, setups 
 		Setups:        setups,
 	}
 	if len(gapList) > 0 {
-		src.Status = "partial"
+		// Every gap is listed, but a standing limit alone leaves the source read in full.
+		if degrades(gapList) {
+			src.Status = "partial"
+		}
 		src.Gaps = gapList
 		nc := append([]string(nil), gapList...)
 		r.NotCovered = &nc
