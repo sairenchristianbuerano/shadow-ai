@@ -66,8 +66,15 @@ type object struct {
 	// are the fields only the REST API has, which the Tooling API refuses.
 	both     bool
 	restOnly map[string]bool
-	fields   map[string]int
+	// relations are the lookups a query may follow with a dotted field, such as
+	// NamedCredentialReference.DeveloperName, by the relationship's name.
+	relations map[string]relation
+	fields    map[string]int
 }
+
+// relation is a lookup: the field holding the related record's id, and the related
+// object.
+type relation struct{ via, object string }
 
 // objects are the documented fields of the objects the connector reads (Salesforce's
 // Object Reference and Tooling API reference), and the version each arrived in where
@@ -95,6 +102,8 @@ var objects = map[string]object{
 	"ExternalServiceRegistration": {tooling: true, fields: map[string]int{
 		"Id": 0, "DeveloperName": 0, "MasterLabel": 0, "Description": 0, "ServiceName": 63, "Status": 0,
 		"RegistrationProviderType": 0, "NamedCredential": 0, "NamedCredentialReferenceId": 0,
+	}, relations: map[string]relation{
+		"NamedCredentialReference": {via: "NamedCredentialReferenceId", object: "NamedCredential"},
 	}},
 	"NamedCredential": {tooling: true, fields: map[string]int{
 		"Id": 0, "DeveloperName": 0, "MasterLabel": 0, "NamedCredentialType": 0, "CalloutStatus": 58, "PrincipalType": 0,
@@ -285,9 +294,19 @@ func (s *Server) query(w http.ResponseWriter, soql string, tooling bool, version
 		sfError(w, http.StatusBadRequest, "INVALID_TYPE", "sObject type '"+name+"' is not supported.")
 		return
 	}
-	var fields []string
+	var fields, dotted []string
 	for _, f := range strings.Split(m[1], ",") {
 		f = strings.TrimSpace(f)
+		if name, field, isDotted := strings.Cut(f, "."); isDotted {
+			rel, known := obj.relations[name]
+			since, has := objects[rel.object].fields[field]
+			if !known || !has || since > version {
+				sfError(w, http.StatusBadRequest, "INVALID_FIELD", "No such column '"+f+"' on entity '"+name+"'.")
+				return
+			}
+			dotted = append(dotted, f)
+			continue
+		}
 		since, ok := obj.fields[f]
 		if !ok || since > version || (tooling && obj.restOnly[f]) {
 			sfError(w, http.StatusBadRequest, "INVALID_FIELD", "No such column '"+f+"' on entity '"+name+"'.")
@@ -321,9 +340,41 @@ func (s *Server) query(w http.ResponseWriter, soql string, tooling bool, version
 		for _, f := range fields {
 			out[f] = row[f]
 		}
+		for _, f := range dotted {
+			name, field, _ := strings.Cut(f, ".")
+			rel := obj.relations[name]
+			target := s.relatedRow(rel, row)
+			if target == nil {
+				out[name] = nil
+				continue
+			}
+			related, ok := out[name].(map[string]any)
+			if !ok {
+				related = map[string]any{"attributes": map[string]string{
+					"type": rel.object,
+					"url":  fmt.Sprintf("/services/data/v%d.0/%ssobjects/%s/%v", version, toolingPath(tooling), rel.object, target["Id"]),
+				}}
+				out[name] = related
+			}
+			related[field] = target[field]
+		}
 		rows = append(rows, out)
 	}
 	s.page(w, rows, tooling, version)
+}
+
+// relatedRow is the record a lookup of row points to, or nil when it points to none.
+func (s *Server) relatedRow(rel relation, row map[string]any) map[string]any {
+	id, _ := row[rel.via].(string)
+	if id == "" {
+		return nil
+	}
+	for _, r := range s.fixture.Objects[rel.object] {
+		if r["Id"] == id {
+			return r
+		}
+	}
+	return nil
 }
 
 // matches applies conditions of field, operator, quoted value, null.

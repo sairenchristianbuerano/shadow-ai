@@ -19,7 +19,7 @@ All calls are reads. The first three use SOQL through the REST API. The rest use
 - `GET /services/data/{version}/tooling/query`:
   - `GenAiFunctionDefinition` (an action): developer name, label, invocation target and its type, planner id, topic id.
   - `GenAiPluginDefinition` (a topic): id and planner id. If the Tooling API cannot query it (`INVALID_TYPE`, `INVALID_FIELD` or `INSUFFICIENT_ACCESS`), the connector tries the REST API.
-  - `ExternalServiceRegistration`: developer name and named credential.
+  - `ExternalServiceRegistration`: developer name and named credential. The named credential is the old `NamedCredential` text when the registration has it, or else the developer name of the named credential it is tied to by lookup (`NamedCredentialReference`), which is how an org with new-style named credentials fills it. The lookup comes in the same call.
 - `GET /services/data/{version}/query/{locator}` and `GET /services/data/{version}/tooling/query/{locator}`: the next page of a listing. A next link must be a path on the same instance for the same API version, or it is refused.
 
 What it keeps per agent: the agent's name, its action names, and its connectors (`named-credential:<name>`, `external-service:<name>`, `mcp:<target>`) and `data-library`. The name of a data library is never kept. It does not read topic text, instructions, prompts, flows or Apex code.
