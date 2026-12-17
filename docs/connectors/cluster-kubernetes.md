@@ -15,7 +15,7 @@ A container is reported as an agent when any of these is true:
 ## What it reads
 
 - `GET /apis/batch/v1/jobs`: 500 per page. Keeps only the job name, its namespace and whether a CronJob owns it, so a cron job's pods get the cron job's name.
-- `GET /api/v1/pods`: 500 per page, all namespaces. Keeps pods that are Running or Pending: name, namespace, owner kinds and names, the `pod-template-hash` label, the two `trustabl.ai` annotations, each container's name and the names of its environment variables, and each container's image id (the digest).
+- `GET /api/v1/pods`: 500 per page, all namespaces. Keeps pods that are Running or Pending: name, namespace, owner kinds and names, the `pod-template-hash` label, the two `trustabl.ai` annotations, each container's name, image and the names of its environment variables, and each running container's image and image id (the digest). An image loaded onto the node rather than pulled from a registry (kind, minikube, an air-gapped import) has a bare digest for its id, the image's id on that node: the connector names the agent by it, takes the image's name from the runtime or else the pod, and reads no labels for it, since no registry serves that digest.
 - Image labels, only from registries you list: the registry's anonymous pull API reads an image's manifest and config for the label `org.opencontainers.image.source` (or `org.label-schema.vcs-url`).
 
 The cluster returns whole pods. The connector decodes only the fields above, so environment values and other labels and annotations are dropped.
@@ -62,7 +62,7 @@ The connector only lists jobs and pods with the token or certificate you gave it
 - `cron-jobs-unnamed`: the jobs listing failed or was cut short (for example the account may not list jobs), so a cron job's pods are named by their job, which changes on every run.
 - `pods`: the pod listing stopped before its end (an error after some pods were read, a repeated continue token, or the page cap). An error before any pod was read fails the run instead.
 - `image-labels-unread`: you listed registries, and an image's registry is not one of them, or its labels could not be read, or the label time ran out.
-- `images-without-digest`: a container runs an image with no digest to name it.
+- `images-without-digest`: a container runs an image with no digest to name it, or a pod that shows a sign of an agent has not started yet (for example one not scheduled), so it has no image id.
 - `values-left-out`: a name or value did not fit the report format and was left out.
 
 ## Feedback
