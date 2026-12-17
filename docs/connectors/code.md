@@ -9,6 +9,7 @@ It looks through repos already on your machine for AI agents and prints one repo
 ## What it reads
 
 - Files in each repo you name: manifests, source files (the first 256 KiB of each, for import lines), MCP client configs, coding-agent setup files, A2A agent cards and deploy files. It keeps names and settings, never file contents.
+- Never a report Discover wrote. It skips the default report folder, `trustabl-discover-report`, and any JSON report of this tool kept in the repo under another name, so a report kept beside the code does not change the next run.
 - `git config --local --get remote.origin.url`, to name the repo. The raw address is not stored or printed.
 - CODEOWNERS and the git history of a path (the last 90 days, at most 200 lookups per repo), to name an owner.
 - The output of the Analyzer (`trustabl`, the free open-source scanner), when it is installed.
