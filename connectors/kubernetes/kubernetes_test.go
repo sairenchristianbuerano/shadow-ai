@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -135,7 +136,9 @@ func TestSync_ReportsTheClustersAgents(t *testing.T) {
 			t.Errorf("evidence[%s] = %v, want %s", k, agent.Evidence[k], want)
 		}
 	}
-	if len(agent.Keys) != 1 || agent.Keys[0] != agent.Fingerprint {
+	// Its own resource names the agent: the container in its workload, in
+	// this cluster. The image only links it to its code.
+	if !slices.Equal(agent.Keys, []string{agent.Fingerprint, "resource:kubernetes:lab/agents/deployment/support-agent/agent"}) {
 		t.Errorf("keys = %v", agent.Keys)
 	}
 

@@ -304,7 +304,8 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 			sightings = append(sightings, workloads.Sighting{
 				Source:  "cluster:" + name,
 				Cluster: name, Namespace: p.Metadata.Namespace, Workload: workload, Name: nameOf(workload),
-				Image: ref, SourceRepo: source,
+				Resource: workloads.Resource("kubernetes", name, p.Metadata.Namespace, workload, cs.Name),
+				Image:    ref, SourceRepo: source,
 				AgentType:  workloads.AgentType(p.Metadata.Annotations[workloads.AgentTypeMark]),
 				Confidence: confidence,
 			})
