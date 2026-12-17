@@ -47,6 +47,7 @@ func bitbucketProvider() provider {
 		},
 		probes: []connector.Probe{{Kind: connector.ProbeEnv, Name: "BITBUCKET_WORKSPACE"}},
 		gaps:   []string{GapDefaultBranchOnly, GapReposPrefiltered, GapCommittersNotRead},
+		tested: connector.Tested{Date: "2026-12-17", Tenant: connector.TenantFree},
 		open:   bitbucketOpen,
 		detect: bitbucketDetect,
 	}

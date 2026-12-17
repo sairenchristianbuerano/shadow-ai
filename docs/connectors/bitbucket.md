@@ -2,7 +2,7 @@
 
 Source id `bitbucket`. Fills: found, identity, access, risk. Mode: snapshot.
 
-**Untested, use at your own risk.** This connector has never run against a real Bitbucket account. Its tests run against a fake server built from the vendor's documented API. If you run it, please [send feedback](#feedback).
+**Live-tested on 2026-12-17 against a free Bitbucket Cloud workspace.** The live check scanned a workspace with two projects and six private repos, with an API token that held only `read:repository:bitbucket`. Three repos held agents (built with the OpenAI Agents SDK and the Claude Agent SDK, one of them on a main branch named `team/main`), one held only a Claude Code subagent, one held no agent and one was empty. It found the three agents, with their owner from CODEOWNERS and a risk score, and read the two subagents as parts. It cloned the private repos with the token, skipped the repo with no agent on its manifests and paths and, after a fix, skipped the empty one. It sent 8 requests, all answered 200 except the 404 for the empty repo's tree, which matches the Footprint table below. A short while after the three runs, the audit log of the free workspace held the repo creations and nothing for the connector's reads or clones. A second run used a repository access token with the Repositories Read scope on one repo instead. That token lists only its own repo, so the run read that one repo (3 requests, one clone) and found its agent. Workspace access tokens are marked Premium, so that form was not run, and neither was the project form, a workspace of more than 100 repos, repos over 1 GiB or `max_repos`. The live check found one bug, fixed before this banner: an empty repo was cloned instead of skipped. Its tests also run against a fake server built from the vendor's documented API. If you run it on another plan, please [send feedback](#feedback).
 
 It lists the repos of a Bitbucket Cloud workspace, decides from file paths and manifests which ones may hold an agent, clones those, and runs the code scan on each clone. It finds agents in code and adds an owner, the things each agent touches and its risks. Setup, permissions and gaps for all four repo hosts are in [Scanning an organization's repos](../org-scan.md). This page adds the Bitbucket details. Bitbucket Data Center is not supported.
 
@@ -35,7 +35,9 @@ Detect borrows no credential. It only notices a remote on `bitbucket.org` in `.g
 
 ## Least permissions
 
-- An API token with `read:repository:bitbucket`, or a workspace, project or repository access token that reads repositories.
+- An API token with `read:repository:bitbucket`. The live check used a token with only this scope, and it was enough to list the repos, read trees and manifests and clone.
+- Or a repository access token with the Repositories Read scope. It ran live, but it can see only its own repo, so the run lists and scans that one repo.
+- Or a workspace or project access token that reads repositories. That form was not run.
 - A broader token would add nothing the connector uses. The code does not refuse or warn about one.
 
 ## Footprint
@@ -51,7 +53,7 @@ API requests per run: list pages + T + M, where T is 1 to 10 for each listed rep
 
 ## Audit events
 
-It signs in with an API token or an access token on every call, lists repos, reads trees and manifests, and clones over HTTPS with the same credential. It sends no write call. Whether Bitbucket records these reads or clones in its own audit log is not verified. Check your Bitbucket audit log after a first run.
+It signs in with an API token or an access token on every call, lists repos, reads trees and manifests, and clones over HTTPS with the same credential. It sends no write call. On a free workspace, the audit log held the repo creations and nothing for the reads or clones of three runs, checked a short while after the last one. Whether a paid plan records them is not verified. Check your Bitbucket audit log after a first run.
 
 ## What it cannot see
 
