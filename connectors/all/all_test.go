@@ -53,6 +53,7 @@ func TestConnectors_EveryV1Source(t *testing.T) {
 // connector joins this list only with its live check.
 var liveChecks = map[string]connector.Tested{
 	"a2a-cards":          {Date: "2026-12-17", Tenant: connector.TenantSelfHosted},
+	"agentforce":         {Date: "2026-12-17", Tenant: connector.TenantDeveloper},
 	"cluster-kubernetes": {Date: "2026-12-17", Tenant: connector.TenantSelfHosted},
 	"fleet":              {Date: "2026-12-17", Tenant: connector.TenantSelfHosted},
 	"github":             {Date: "2026-12-17", Tenant: connector.TenantFree},
