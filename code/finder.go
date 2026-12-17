@@ -1,7 +1,9 @@
 package code
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"path"
 	"sort"
 	"strings"
@@ -128,6 +130,22 @@ func isDeployFile(rel string) bool {
 	return false
 }
 
+// isDiscoverReport reports whether a JSON file is a report this tool wrote,
+// kept in the repo under any folder name. It names the images and ARNs other
+// sources saw at run time; read as a deploy file, it would link every agent
+// in the repo to them on the next run.
+func isDiscoverReport(rel string, data []byte) bool {
+	if path.Ext(strings.ToLower(rel)) != ".json" || !bytes.Contains(data, []byte(`"`+ToolName+`"`)) {
+		return false
+	}
+	var head struct {
+		Tool struct {
+			Name string `json:"name"`
+		} `json:"tool"`
+	}
+	return json.Unmarshal(data, &head) == nil && head.Tool.Name == ToolName
+}
+
 // find walks one repo and reports what it may hold, within lim.
 func find(ctx context.Context, root string, b *signatures.Bundle, lim Limits) (*Finding, error) {
 	g := gaps{}
@@ -217,7 +235,7 @@ func find(ctx context.Context, root string, b *signatures.Bundle, lim Limits) (*
 			}
 			f.MCPConfigs = append(f.MCPConfigs, mc)
 		}
-		if ok && isDeployFile(rel) {
+		if ok && isDeployFile(rel) && !isDiscoverReport(rel, data) {
 			// A digest in a Dockerfile names a base or build image, never the
 			// image the repo deploys, so only deploy files give image keys.
 			for _, k := range linkKeys(data, !isDockerfile(rel)) {
