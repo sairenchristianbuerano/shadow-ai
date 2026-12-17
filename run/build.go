@@ -72,6 +72,13 @@ func Build(g Gathered, lap func(step string)) (*Built, error) {
 	if lap == nil {
 		lap = func(string) {}
 	}
+	// An observation's keys are a set, and a reader of the report gets them
+	// back in byte order. The report holds them that way, so the ids that
+	// name an agent's observations match however the report is read.
+	g.Observations = slices.Clone(g.Observations)
+	for i := range g.Observations {
+		g.Observations[i].Keys = sortedSet(g.Observations[i].Keys)
+	}
 	inputs := make([]correlate.Input, len(g.Observations))
 	for i, obs := range g.Observations {
 		inputs[i] = correlate.Input{Observation: obs, Owner: g.From[i].Claim, OwnerLooked: g.From[i].Looked}

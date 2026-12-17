@@ -142,6 +142,11 @@ func checkAgents(t *testing.T, r *schema.Report) {
 			t.Errorf("%s agent %q has no agent entry", o.Connector, o.Name)
 		}
 	}
+	// The report is read back from disk, and every agent still names its
+	// observations, whatever order its connector gave the keys in.
+	if n := len(report.Unlisted(r)); n != 0 {
+		t.Errorf("%d observations read back with no agent entry", n)
+	}
 	for _, o := range r.Observations {
 		if strings.HasPrefix(o.Source, "device:") && o.Source != strings.ToLower(o.Source) {
 			t.Errorf("observation %q keeps the device name in capitals: %s", o.Name, o.Source)

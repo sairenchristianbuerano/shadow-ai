@@ -1,8 +1,10 @@
 package run
 
 import (
+	"encoding/json"
 	"slices"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -120,5 +122,66 @@ func TestBuild_RisksAndNotChecked(t *testing.T) {
 				t.Fatalf("not checked = %v", a.NotChecked)
 			}
 		})
+	}
+}
+
+// A connector may list an observation's keys in any order, and a reader of the
+// report gets them back sorted. The report holds them sorted, so every id an
+// agent entry gives for its observations is one the report, read back from
+// disk, still holds, and the run's input is left as it was.
+func TestBuild_AgentsNameTheirObservationsWhenReadBack(t *testing.T) {
+	b := embeddedBundle(t)
+	at := bundleDay(t, b).AddDate(0, 0, 3)
+	cluster := connector.Info{ID: "cluster-kubernetes", Name: "Kubernetes", Roles: []connector.Role{connector.RoleFound},
+		Category: connector.CategoryCloud, Mode: connector.ModeSnapshot}
+	digest := "sha256:" + strings.Repeat("ab", 32)
+	keys := []string{"resource:kubernetes:lab/agents/pod/bot/bot", "image:" + digest}
+	obs := schema.Observation{
+		SchemaVersion: schema.Version2, Collector: "night", ObservedAt: at.Format(time.RFC3339),
+		Kind: schema.KindAgent, Source: "cluster:lab", Layer: 2, AgentType: "workload",
+		Name: "bot", Fingerprint: "image:" + digest, Confidence: 100, Connector: cluster.ID,
+		Evidence: schema.Evidence{"kind": "workload", "workload": "pod/bot", "cluster": "lab", "namespace": "agents",
+			"image": "ghcr.io/acme/bot@" + digest},
+		Role: schema.RoleFound, Keys: keys,
+	}
+	g := Gathered{
+		At: at, RunID: strings.Repeat("0a", 16), Collector: "night", ToolVersion: "9.9.9",
+		Bundle: b, State: state.New(), Catalog: catalogOf(cluster),
+		Observations: []schema.Observation{obs},
+		From:         []Source{{ID: cluster.ID}},
+		Sources: []schema.SourceEntry{report.SourceEntry(cluster,
+			connector.Result{ID: cluster.ID, Status: connector.StatusUsed}, "")},
+	}
+	built, err := Build(g, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(g.Observations[0].Keys, keys) {
+		t.Errorf("the input's keys changed: %v", g.Observations[0].Keys)
+	}
+	if len(built.Report.Agents) != 1 {
+		t.Fatalf("agents = %d, want 1", len(built.Report.Agents))
+	}
+	raw, err := json.Marshal(built.Report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, refused := schema.ParseReport(raw, at)
+	if len(refused) > 0 || parsed == nil {
+		t.Fatalf("the report does not read back: %+v", refused)
+	}
+	held := map[string]bool{}
+	for _, o := range parsed.Observations {
+		held[o.ContentSHA256()] = true
+	}
+	for _, a := range parsed.Agents {
+		for _, id := range a.Observations {
+			if !held[id] {
+				t.Errorf("agent %s names observation %s, which the report read back does not hold", a.ID, id)
+			}
+		}
+	}
+	if n := len(report.Unlisted(parsed)); n != 0 {
+		t.Errorf("%d observations read back with no agent", n)
 	}
 }
