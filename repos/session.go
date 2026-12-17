@@ -65,6 +65,7 @@ type provider struct {
 	spec     connector.Spec
 	probes   []connector.Probe
 	gaps     []string
+	tested   connector.Tested // its live check; the zero value is untested
 	open     func(in connector.Input, s *session) (host, error)
 	detect   func(ctx context.Context, env connector.Env) (connector.Availability, error)
 }
