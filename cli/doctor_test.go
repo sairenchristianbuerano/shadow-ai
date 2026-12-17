@@ -110,8 +110,8 @@ func TestDoctor_BuiltInConnectors(t *testing.T) {
 				t.Errorf("%s is %q with no credential set", id, row[1])
 			}
 		}
-		if row[len(row)-1] != "untested" {
-			t.Errorf("%s is not marked untested: %q", id, row)
+		if want := info.Tested.Describe(); row[len(row)-1] != want {
+			t.Errorf("%s is not marked %q: %q", id, want, row)
 		}
 	}
 	if strings.Count(out, untestedFootnote) != 1 {

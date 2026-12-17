@@ -2,7 +2,7 @@
 
 Source id `fleet`. Fills: found. Mode: snapshot.
 
-**Untested, use at your own risk.** This connector has never run against a real Fleet account. Its tests run against a fake server built from the vendor's documented API. If you run it, please [send feedback](#feedback).
+**Live-tested on 2026-12-17 against a self-hosted Fleet.** The live check ran against Fleet 5.0.0, free, with an API-only user that has the Observer role. Fleet held 27 test hosts (Linux, macOS and Windows) enrolled through its osquery API by a test client, so the listing ran over two pages. Its tests also run against a fake server built from the vendor's documented API. If you run it on another version, please [send feedback](#feedback).
 
 It reads a Fleet server's hosts and the software installed on them. Each host becomes a device. Each installed product the signatures bundle knows as an agent becomes an agent found on that device. Fleet's inventory holds installed software only, so this connector finds agents that are installed. It cannot see their parts or what is running.
 

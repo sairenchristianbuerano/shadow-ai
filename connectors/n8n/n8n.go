@@ -79,6 +79,7 @@ func (*Connector) Info() connector.Info {
 		Roles:    []connector.Role{connector.RoleFound, connector.RoleAccess},
 		Category: connector.CategoryBuilder,
 		Mode:     connector.ModeSnapshot,
+		Tested:   connector.Tested{Date: "2026-12-17", Tenant: connector.TenantSelfHosted},
 		Spec: connector.Spec{
 			Settings:        []connector.Field{{Name: "url", Required: true}},
 			Credentials:     []connector.CredentialForm{{Name: "api_key", Fields: []connector.Field{{Name: "api_key", Required: true}}}},

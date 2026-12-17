@@ -25,8 +25,8 @@ func TestInfo(t *testing.T) {
 	if info.Mode != connector.ModeSnapshot {
 		t.Errorf("Mode = %q", info.Mode)
 	}
-	if info.Tested.Status() != "untested" {
-		t.Errorf("Tested = %q", info.Tested.Status())
+	if info.Tested != (connector.Tested{Date: "2026-12-17", Tenant: connector.TenantSelfHosted}) {
+		t.Errorf("Tested = %+v", info.Tested)
 	}
 	if !slices.Equal(info.Gaps, []string{"agent-parts", "mcp-configs", "processes"}) {
 		t.Errorf("Gaps = %v", info.Gaps)
