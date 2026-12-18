@@ -80,6 +80,8 @@ const OV_GAPS = {
   'expression-urls': 'A tool whose address is an expression is known only when the workflow runs.',
   'published-version-unread': 'Some published workflows were read as drafts, which may differ.',
   'workflows': 'The workflow listing stopped before its end.',
+  'agents': 'Standalone agents could not be read in full, so some may be missing.',
+  'expression-agents': 'An agent that a node names or defines by an expression is known only when the workflow runs.',
   // Okta
   'okta-apps': 'Okta apps could not be read in full.',
   'okta-system-log': 'The Okta system log could not be read.',
