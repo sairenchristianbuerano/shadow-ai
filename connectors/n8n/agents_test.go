@@ -366,3 +366,54 @@ func TestSync_AFailedFirstWorkflowPageReadsNoAgents(t *testing.T) {
 		t.Errorf("%d agent requests", agents.Load())
 	}
 }
+
+// A version that is not found (the agent was deleted after the listing, say) skips
+// only that agent: the others are still read, and the gap names what was missed.
+func TestSync_AMissingVersionSkipsOnlyThatAgent(t *testing.T) {
+	f := n8ntest.AgentSample()
+	mcp := agentOf(f, n8ntest.SampleMCPAgent)
+	for id := range mcp.Versions {
+		delete(mcp.Versions, id)
+	}
+	got, _ := sync(t, f)
+	agents := byName(got)
+	if _, ok := agents["Lab MCP agent"]; ok {
+		t.Error("an agent whose version was not found was reported")
+	}
+	for _, name := range []string{"Lab orders agent", "Lab helpdesk agent"} {
+		if _, ok := agents[name]; !ok {
+			t.Errorf("%s was not read after the missing version", name)
+		}
+	}
+	if r := gapReason(got, n8n.GapAgents); r != connector.CodeProviderError {
+		t.Errorf("gap reason %q, gaps %v", r, gapNames(got))
+	}
+}
+
+// Only the first page's 404 means an instance with no Agents API. A later page that
+// is not found cuts the listing short, and the gap says so.
+func TestSync_ALaterAgentsPageNotFoundIsAGap(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/v1/workflows":
+			_, _ = w.Write([]byte(`{"data":[],"nextCursor":null}`))
+		case r.URL.Path == "/api/v1/agents" && r.URL.Query().Get("cursor") == "":
+			_, _ = w.Write([]byte(`{"data":[{"id":"a1","name":"First agent","versionId":"v1"}],"nextCursor":"c2"}`))
+		case r.URL.Path == "/api/v1/agents/a1/versions/v1":
+			_, _ = w.Write([]byte(`{"config":{"model":"openai/gpt-4.1-mini"},"tools":{}}`))
+		default:
+			http.Error(w, `{"message":"not found"}`, http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	got, err := syncURL(t, srv.URL)
+	if err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+	if _, ok := byName(got)["First agent"]; !ok {
+		t.Error("the first page's agent was not reported")
+	}
+	if r := gapReason(got, n8n.GapAgents); r != connector.CodeProviderError {
+		t.Errorf("gap reason %q, gaps %v", r, gapNames(got))
+	}
+}

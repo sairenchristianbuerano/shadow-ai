@@ -139,10 +139,12 @@ func TestSync_ReadsAnInlineAgent(t *testing.T) {
 	if !names["Agent desk / ask_inline_helper"] {
 		t.Error("an inline agent given as a JSON string is not read")
 	}
-	// An expression is a gap, and nothing is reported.
-	names, gaps := inline(func(p map[string]any) { p["inlineAgent"] = "={{ $json.agent }}" })
-	if names["Agent desk / ask_inline_helper"] || !hasGap(gaps, n8n.GapExpressionAgents) {
-		t.Errorf("expression: names = %v, gaps = %v", names, gaps)
+	// An expression is a gap, and nothing is reported, with or without its = sign.
+	for _, expr := range []string{"={{ $json.agent }}", "{{ $json.agent }}"} {
+		names, gaps := inline(func(p map[string]any) { p["inlineAgent"] = expr })
+		if names["Agent desk / ask_inline_helper"] || !hasGap(gaps, n8n.GapExpressionAgents) {
+			t.Errorf("expression %q: names = %v, gaps = %v", expr, names, gaps)
+		}
 	}
 	// Broken JSON is skipped.
 	names, _ = inline(func(p map[string]any) { p["inlineAgent"] = "{broken" })

@@ -199,11 +199,14 @@ type agentPage struct {
 
 // standalone hands each of the instance's standalone agents to each, a page at a
 // time, with the version it runs: the published one when there is one, else the
-// draft. The version is nil for an archived agent or one with no version. It reports
-// whether the listing was read to its end. A 404 on the first page is an instance
-// with no Agents API.
+// draft. The version is nil for an archived agent, one with no version, or one whose
+// version was not found (deleted after the listing, say): that agent is skipped and
+// the not found error is returned at the end. Any other error stops the reads at
+// once, since it would repeat. It reports whether the listing was read to its end. A
+// 404 on the first page is an instance with no Agents API.
 func standalone(ctx context.Context, client *connector.Client, base *url.URL, key string, each func(listedAgent, *agentVersion)) (bool, error) {
 	header := http.Header{"X-N8N-API-KEY": {key}}
+	var notFound error
 	cursor := ""
 	used := map[string]bool{}
 	for range maxPages {
@@ -238,27 +241,34 @@ func standalone(ctx context.Context, client *connector.Client, base *url.URL, ke
 				vu.Path = base.Path + "/api/v1/agents/" + la.ID + "/versions/" + versionID
 				vu.RawPath = base.EscapedPath() + "/api/v1/agents/" + url.PathEscape(la.ID) + "/versions/" + url.PathEscape(versionID)
 				var got agentVersion
-				if _, err := client.GetJSON(ctx, connector.Request{
+				_, err := client.GetJSON(ctx, connector.Request{
 					URL:      vu.String(),
 					Template: "/api/v1/agents/{agentId}/versions/{versionId}",
 					API:      api,
 					Header:   header,
-				}, &got); err != nil {
+				}, &got)
+				switch {
+				case err == nil:
+					v = &got
+				case connector.IsStatus(err, http.StatusNotFound):
+					if notFound == nil {
+						notFound = err
+					}
+				default:
 					return false, err
 				}
-				v = &got
 			}
 			each(la, v)
 		}
 		if p.NextCursor == "" {
-			return true, nil
+			return true, notFound
 		}
 		// A cursor already used would page forever: the listing is cut short.
 		if used[p.NextCursor] {
-			return false, nil
+			return false, notFound
 		}
 		used[p.NextCursor] = true
 		cursor = p.NextCursor
 	}
-	return false, nil
+	return false, notFound
 }

@@ -385,7 +385,7 @@ func inlineAgent(n node, gaps map[string]bool) (agent, bool) {
 	raw := n.Parameters["inlineAgent"]
 	var text string
 	if json.Unmarshal(raw, &text) == nil {
-		if strings.HasPrefix(text, "=") {
+		if strings.HasPrefix(text, "=") || strings.Contains(text, "{{") {
 			gaps[GapExpressionAgents] = true
 			return agent{}, false
 		}

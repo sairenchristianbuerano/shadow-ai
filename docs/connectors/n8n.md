@@ -45,9 +45,9 @@ An API key with `workflow:list`, `workflow:read`, `agent:list` and `agent:read`.
 |---|---|---|
 | `GET /api/v1/workflows` | ceil(W / 25), at least 1 | W is the number of workflows, archived ones included. |
 | `GET /api/v1/agents` | ceil(A / 100), at least 1 | A is the number of standalone agents n8n lists (it leaves archived ones out). |
-| `GET /api/v1/agents/{agentId}/versions/{versionId}` | A | One per listed agent. |
+| `GET /api/v1/agents/{agentId}/versions/{versionId}` | at most A | At most one per listed agent, none for an archived one. |
 
-Total: ceil(W / 25) + ceil(A / 100) + A requests. The request budget for the `n8n` API is the default 10,000 (the connector sets none). The workflows are read first. Each listing stops at 4,000 pages, and a cursor that repeats also ends it. An instance with thousands of standalone agents can spend the budget before every version is read, and the run then names the `agents` gap. A pass stops after 10 minutes.
+Total: at most ceil(W / 25) + ceil(A / 100) + A requests. The request budget for the `n8n` API is the default 10,000 (the connector sets none). The workflows are read first. Each listing stops at 4,000 pages, and a cursor that repeats also ends it. An instance with thousands of standalone agents can spend the budget before every version is read, and the run then names the `agents` gap. A pass stops after 10 minutes.
 
 ## Audit events
 
@@ -60,7 +60,7 @@ The connector sends an API key on each request. It lists workflows and agents an
 - `expression-agents`: a message-an-agent node names the agent it calls, or holds its inline agent, as an expression, so it is known only when the workflow runs.
 - `published-version-unread`: a workflow is published but the listing did not carry its published version, so its draft was read, which may differ.
 - `workflows`: the listing stopped before its end (an error after some pages, a repeated cursor, or the page cap). An error on the first page fails the run instead.
-- `agents`: the standalone agents could not all be read: the key lacks `agent:list` or `agent:read`, an error came on a page or a version, a cursor repeated, the page cap was reached or the budget ran out. Version reads stop at the first error. An n8n without the Agents API answers 404, and no gap is named.
+- `agents`: the standalone agents could not all be read: the key lacks `agent:list` or `agent:read`, an error came on a page or a version, a cursor repeated, the page cap was reached or the budget ran out. A version that is not found skips only that agent; any other error stops the version reads. An n8n without the Agents API answers 404 on the first page, and no gap is named.
 - `values-left-out`: a name or value did not fit the report format and was left out.
 
 ## Feedback
