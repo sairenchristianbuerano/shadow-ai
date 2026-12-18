@@ -40,9 +40,9 @@ Signing for a platform turns on when its settings are present: the five macOS se
 ## After a release
 
 - Check that the `verify` job is green. It runs after the release is published, so a failure means a bad release is already public. Fix the cause, release a new patch version, and then delete the bad release. Never move a published tag.
-- Run `brew install trustabl/tap/trustabl-discover`.
-- Run `scoop bucket add trustabl https://github.com/trustabl/scoop-bucket`, then `scoop install trustabl-discover`.
-- After the first release, add the install commands to the README.
+- For a full release, run `brew install trustabl/tap/trustabl-discover`.
+- For a full release, run `scoop bucket add trustabl https://github.com/trustabl/scoop-bucket`, then `scoop install trustabl-discover`.
+- After the first full release, add the Homebrew and Scoop commands to the README.
 - Pin the recipes in `docs/recipes` to the release, and open a pull request with the result. On Linux, download `checksums.txt` and the two archives the recipes install, check them, then run the pin script:
 
   ```sh
