@@ -1,13 +1,19 @@
 # GitHub Actions
 
-**Pull request check run on 2026-12-17. Nightly org scan not yet run.** The pull request check ran on GitHub Actions in a public repository of a free organization. The repository holds two agents, built with the OpenAI Agents SDK and LangGraph, and a `.mcp.json`. Trustabl Discover has no release yet, so the install step was swapped for a build from source at a pinned commit. Every other step ran as written. The run covered:
+**Pull request check run on 2026-12-18 with release 1.0.0-alpha.1. Nightly org scan not yet run.** The pull request check ran as written, on GitHub Actions in a public and a private repository of a free organization. The public repository holds two agents, built with the OpenAI Agents SDK and LangGraph, and a `.mcp.json`. The runs on 2026-12-18 covered:
 
-- Three pushes to `main`. Each uploaded its report to code scanning under the category `trustabl-discover`. The alerts kept their numbers across the runs, and an alert followed its agent when lines were added above it.
+- The install step, in every run. It downloaded the 1.0.0-alpha.1 archive with the job's own token and checked its build attestation with `--signer-workflow` before it installed anything.
+- A pull request that changes only the workflow, which passed, and the push to `main` that merged it, which scanned without a gate. Code scanning kept the alert numbers of the earlier runs.
 - A pull request that adds an agent the check scores High. The scan step exited 4 and failed the job, both uploads still ran, and code scanning added an alert on the pull request.
+- A pull request in the private repository, which has no GitHub Code Security. The upload to code scanning failed, and the job still passed with the scan's result.
+
+The first runs, on 2026-12-17, built Trustabl Discover from source at a pinned commit, since there was no release yet. Every other step ran as written. They covered:
+
+- Three pushes to `main`. The alerts kept their numbers across the runs, and an alert followed its agent when lines were added above it.
 - A readme-only pull request, and one that only moved a High agent down a line. Both passed.
 - A pull request that adds a second shell tool to a High agent. It failed the job.
 
-It did not cover the release download and its attestation check, a private repository, a pull request from a fork, a required status check, or the nightly org scan, which needs a GitHub App and a Console token. [How they are tested](README.md#how-they-are-tested) says what else has been checked.
+No run covered a pull request from a fork, a required status check, or the nightly org scan, which needs a GitHub App and a Console token. [How they are tested](README.md#how-they-are-tested) says what else has been checked.
 
 ## Pull request check
 
