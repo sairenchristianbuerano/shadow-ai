@@ -154,6 +154,34 @@ type logEntity struct {
 	Type        string `json:"type"`
 	AlternateID string `json:"alternateId"`
 	DisplayName string `json:"displayName"`
+	// DetailEntry is kept as it came: Okta puts a different object here for each
+	// kind of target, and one that is not an object must not fail a page.
+	DetailEntry json.RawMessage `json:"detailEntry"`
+}
+
+// grantTarget is the type of the target of a consent event: the grant itself,
+// named for its scope. Its detail entry names the app, as publicclientapp.
+const grantTarget = "ConsentGrant"
+
+// detail is the text under key in the entity's detail entry, whatever the case
+// of the key, or "" when there is none.
+func (t logEntity) detail(key string) string {
+	var entry map[string]any
+	if json.Unmarshal(t.DetailEntry, &entry) != nil {
+		return ""
+	}
+	for k, v := range entry {
+		if s, ok := v.(string); ok && strings.EqualFold(k, key) {
+			return s
+		}
+	}
+	return ""
+}
+
+// isScope reports whether a target of a consent names a scope: a scope itself,
+// or the grant, which Okta names for its scope.
+func isScope(t logEntity) bool {
+	return strings.Contains(strings.ToLower(t.Type), "scope") || strings.EqualFold(t.Type, grantTarget)
 }
 
 // Sync does one pass.
@@ -539,7 +567,7 @@ func observe(bundle *signatures.Bundle, domain string, apps []app, events []logE
 		}
 		if consent {
 			for _, t := range e.Target {
-				if strings.Contains(strings.ToLower(t.Type), "scope") {
+				if isScope(t) {
 					scope := t.AlternateID
 					if scope == "" {
 						scope = t.DisplayName
@@ -589,10 +617,11 @@ func observe(bundle *signatures.Bundle, domain string, apps []app, events []logE
 
 // clientOf finds the client or app an event is about, and the name an admin
 // sees for it. A sign-in names its app as the AppInstance target. A consent
-// names its client in client.id, and the app in an AppInstance target where
-// Okta adds one. The fingerprint uses the OAuth client id where the app has
-// one, so a consent and a sign-in of the same app are one agent, and the app's
-// id where it has none (SAML).
+// names its app in the detail entry of its grant target, which is how Okta logs
+// one (client.id is then null, the client being the person's browser), or in
+// client.id, or in an AppInstance target where Okta adds one. The fingerprint
+// uses the OAuth client id where the app has one, so a consent and a sign-in of
+// the same app are one agent, and the app's id where it has none (SAML).
 func clientOf(e logEvent, consent bool, byID, byClient map[string]app) (string, string) {
 	for _, t := range e.Target {
 		if t.Type != "AppInstance" || t.ID == "" {
@@ -608,14 +637,36 @@ func clientOf(e logEvent, consent bool, byID, byClient map[string]app) (string, 
 		}
 		return t.ID, name
 	}
-	if consent && e.Client.ID != "" {
-		a := byClient[e.Client.ID]
-		if a.ID == "" {
-			a = byID[e.Client.ID]
-		}
-		return e.Client.ID, a.Label
+	if !consent {
+		return "", ""
 	}
-	return "", ""
+	client := grantedClient(e)
+	if client == "" {
+		client = e.Client.ID
+	}
+	if client == "" {
+		return "", ""
+	}
+	a := byClient[client]
+	if a.ID == "" {
+		a = byID[client]
+	}
+	if cid := a.Credentials.OAuthClient.ClientID; cid != "" {
+		client = cid
+	}
+	return client, a.Label
+}
+
+// grantedClient is the app the grant target of a consent names, or "".
+func grantedClient(e logEvent) string {
+	for _, t := range e.Target {
+		if strings.EqualFold(t.Type, grantTarget) {
+			if id := t.detail("publicclientapp"); id != "" {
+				return id
+			}
+		}
+	}
+	return ""
 }
 
 func mustJSON(v any) string {

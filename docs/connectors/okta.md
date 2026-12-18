@@ -9,7 +9,7 @@ It reads your Okta org for personal agents. It finds the OAuth consents people g
 ## What it reads
 
 - `GET /api/v1/apps` (200 per page): the app id, label and OAuth client id, to name each client. Nothing else from an app is kept.
-- `GET /api/v1/logs`: the System Log, only for the events `app.oauth2.as.consent.grant`, `app.oauth2.consent.grant` and `user.authentication.sso`. From each event it uses the time, the outcome, the actor (a person's address), the client id and the targets (app, scopes).
+- `GET /api/v1/logs`: the System Log, only for the events `app.oauth2.as.consent.grant`, `app.oauth2.consent.grant` and `user.authentication.sso`. From each event it uses the time, the outcome, the actor (a person's address) and the targets. A sign-in names its app as a target. A consent has one target, the grant, which is named for its scope and holds the app's client id in its detail entry.
 - `POST /oauth2/v1/token`: only with a private key. It asks Okta for an access token.
 
 It skips events that did not succeed. It drops any event for a client or app the bundle does not name as an agent, and any event whose actor is not a person with an address (counted as unattributed). It never reads users, groups or policies.
