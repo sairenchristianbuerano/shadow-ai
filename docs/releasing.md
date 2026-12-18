@@ -80,11 +80,9 @@ bash scripts/verify-release.sh dist "$(jq -r .version dist/metadata.json)"
 
 ## Not yet run for real
 
-These parts run for the first time with the first release. Until then they are untested:
+The first release, `v1.0.0-alpha.1`, ran the attestation step and the `verify` job. These parts have not run for real yet:
 
-- Publishing to the tap and the bucket.
-- The attestation step.
-- The `verify` job.
+- Publishing to the tap and the bucket. Prereleases skip both, so the first full release is the first to publish there.
 - macOS signing and notarization.
 - Windows signing.
 - The CI and MDM recipes in `docs/recipes`. Each page says whether its recipe has run for real.

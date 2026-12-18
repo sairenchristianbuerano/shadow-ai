@@ -183,3 +183,38 @@ jobs:
         run: |
           test -f dist/homebrew/Casks/trustabl-discover.rb
           test -f dist/scoop/trustabl-discover.json
+      # The release checks its files on Linux, macOS and Windows. Hand the
+      # snapshot to macOS and Windows too, so a failure there shows up here
+      # and not after a tag.
+      - name: Keep the snapshot for the macOS and Windows checks
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-snapshot
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*.sbom.spdx.json
+            dist/checksums.txt
+            dist/metadata.json
+          if-no-files-found: error
+          retention-days: 1
+
+  release-dry-run-verify:
+    needs: release-dry-run
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-snapshot
+          path: dist
+      # Same call as the release's verify job, extract folder included.
+      - name: Verify the snapshot
+        run: bash scripts/verify-release.sh dist "$(jq -r .version dist/metadata.json)" "$RUNNER_TEMP/extract"
