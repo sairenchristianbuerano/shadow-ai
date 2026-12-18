@@ -386,6 +386,70 @@ func TestSync_NamesABacklog(t *testing.T) {
 	}
 }
 
+// stamp is the time a System Log event carries, d before the pass.
+func stamp(d time.Duration) string {
+	return connectortest.Now.Add(-d).UTC().Format("2006-01-02T15:04:05.000Z")
+}
+
+// Okta logs a consent as one ConsentGrant target, named for its scope, that
+// holds the app in its detail entry, and leaves client.id null (the client is
+// the person's browser). The pass ties the consent to the app by that entry,
+// whatever the case of its key, and takes the scope from the grant.
+func TestSync_ConsentNamesItsAppInTheGrant(t *testing.T) {
+	for _, key := range []string{"publicclientapp", "publicClientApp", "PublicClientApp"} {
+		t.Run(key, func(t *testing.T) {
+			s := newSetup(t, func(f *oktatest.Fake) {
+				e := oktatest.Consent("e-500", stamp(time.Hour), "pat@corp.test", oktatest.DemoClaudeApp, "tickets.write")
+				detail := e["target"].([]any)[0].(map[string]any)["detailEntry"].(map[string]any)
+				delete(detail, "publicclientapp")
+				detail[key] = oktatest.DemoClaudeApp
+				f.Events = append(f.Events, e)
+			})
+			out := sync(t, s.in)
+			a, ok := agents(out.Observations)["oauth:"+oktatest.DemoClaudeApp+":pat@corp.test"]
+			if !ok || a.Name != "Claude" || a.Person != "pat@corp.test" || a.Layer != 4 || a.Evidence["kind"] != "oauth_grant" ||
+				a.Evidence["client_id"] != oktatest.DemoClaudeApp || !slices.Equal(a.Evidence["scopes"].([]string), []string{"tickets.write"}) {
+				t.Fatalf("agent %+v (found %v)", a, agents(out.Observations))
+			}
+			if len(out.Gaps) != 0 || out.Unattributed != 1 {
+				t.Errorf("gaps %v, unattributed %d", out.Gaps, out.Unattributed)
+			}
+		})
+	}
+}
+
+// A consent that does not name its app is left out. A detail entry that is not
+// an object, or an app that is not text, is no reason to fail the page.
+func TestSync_ConsentWithoutAnAppIsLeftOut(t *testing.T) {
+	s := newSetup(t, func(f *oktatest.Fake) {
+		for i, detail := range []any{nil, "unexpected", []any{"unexpected"}, map[string]any{"user": "00upat"}, map[string]any{"publicclientapp": 7}} {
+			e := oktatest.Consent(fmt.Sprintf("e-60%d", i), stamp(time.Hour), fmt.Sprintf("p%d@corp.test", i), oktatest.DemoClaudeApp, "mcp.read")
+			e["target"].([]any)[0].(map[string]any)["detailEntry"] = detail
+			f.Events = append(f.Events, e)
+		}
+	})
+	out := sync(t, s.in)
+	if got := agents(out.Observations); len(got) != 2 || len(out.Gaps) != 0 {
+		t.Fatalf("agents %v, gaps %v", got, out.Gaps)
+	}
+}
+
+// A consent that names its client in client.id, and its scope in a target of
+// its own, still reads.
+func TestSync_ConsentWithItsClientInClientID(t *testing.T) {
+	s := newSetup(t, func(f *oktatest.Fake) {
+		f.Events = append(f.Events, map[string]any{"uuid": "e-700", "published": stamp(time.Hour),
+			"eventType": "app.oauth2.as.consent.grant", "outcome": map[string]any{"result": "SUCCESS"},
+			"actor": map[string]any{"type": "User", "alternateId": "lee@corp.test"}, "client": map[string]any{"id": oktatest.DemoClaudeApp},
+			"target": []any{map[string]any{"type": "OAuth2Scope", "alternateId": "mcp.read"}}})
+	})
+	out := sync(t, s.in)
+	a, ok := agents(out.Observations)["oauth:"+oktatest.DemoClaudeApp+":lee@corp.test"]
+	if !ok || a.Name != "Claude" || !slices.Equal(a.Evidence["scopes"].([]string), []string{"mcp.read"}) {
+		t.Fatalf("agent %+v", a)
+	}
+}
+
 // A scope the schema would refuse is left out, and the pass says so.
 func TestSync_NamesValuesLeftOut(t *testing.T) {
 	s := newSetup(t, func(f *oktatest.Fake) {

@@ -68,7 +68,7 @@
               "type": "User"
             },
             "client": {
-              "id": "0oa2claudeoidc"
+              "id": null
             },
             "eventType": "app.oauth2.as.consent.grant",
             "outcome": {
@@ -77,10 +77,15 @@
             "published": "2026-01-12T09:30:00.000Z",
             "target": [
               {
-                "alternateId": "mcp.read",
+                "alternateId": null,
+                "detailEntry": {
+                  "authorizationserver": "aus1corp",
+                  "publicclientapp": "0oa2claudeoidc",
+                  "user": "00udan"
+                },
                 "displayName": "mcp.read",
-                "id": "scp1",
-                "type": "OAuth2Scope"
+                "id": "oage-001",
+                "type": "ConsentGrant"
               }
             ],
             "uuid": "e-001"
@@ -93,7 +98,7 @@
               "type": "User"
             },
             "client": {
-              "id": "0oa2claudeoidc"
+              "id": null
             },
             "eventType": "app.oauth2.as.consent.grant",
             "outcome": {
@@ -102,10 +107,15 @@
             "published": "2026-01-12T10:30:00.000Z",
             "target": [
               {
-                "alternateId": "tickets.read",
+                "alternateId": null,
+                "detailEntry": {
+                  "authorizationserver": "aus1corp",
+                  "publicclientapp": "0oa2claudeoidc",
+                  "user": "00udan"
+                },
                 "displayName": "tickets.read",
-                "id": "scp2",
-                "type": "OAuth2Scope"
+                "id": "oage-002",
+                "type": "ConsentGrant"
               }
             ],
             "uuid": "e-002"
