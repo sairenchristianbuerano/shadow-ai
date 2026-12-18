@@ -284,6 +284,12 @@ func authorize(ctx context.Context, in connector.Input, base string, out *connec
 		return nil, connector.Problemf(connector.CodeNotConnected, "the private key could not be read")
 	}
 	tok, err := fetchToken(ctx, in, base, clientID, key, "okta.logs.read okta.apps.read")
+	if connector.CodeOf(err) == "consent_required" {
+		// Okta leaves out a scope the app was not granted, and refuses the request
+		// only when it was granted neither.
+		return nil, connector.Problemf(connector.CodeMissingPermission,
+			"the Okta app is not granted okta.logs.read or okta.apps.read, so nothing can be read. Grant both on the app's Okta API Scopes tab")
+	}
 	if connector.CodeOf(err) == "invalid_scope" {
 		// The app was not granted okta.apps.read. Read the log, and say what is missing.
 		tok, err = fetchToken(ctx, in, base, clientID, key, "okta.logs.read")
@@ -411,7 +417,7 @@ func fetchToken(ctx context.Context, in connector.Input, base, clientID string, 
 				nonce = resp.Header.Get("DPoP-Nonce")
 			}
 		default:
-			if connector.IsStatus(err, http.StatusBadRequest, http.StatusUnauthorized) && code != "invalid_scope" {
+			if connector.IsStatus(err, http.StatusBadRequest, http.StatusUnauthorized) && code != "invalid_scope" && code != "consent_required" {
 				return nil, connector.Problemf(connector.CodeCredentialRefused, "Okta refused the app's credentials (%s)", orUnknown(code))
 			}
 			return nil, err

@@ -31,8 +31,10 @@ type Fake struct {
 	// RequireDPoP makes the token endpoint ask for a DPoP proof and a nonce, as
 	// a new service app does, and the API check the proof on every request.
 	RequireDPoP bool
-	// GrantedScopes are the scopes granted to the service app. A token request
-	// asking for another is refused with invalid_scope, as Okta does.
+	// GrantedScopes are the scopes granted to the service app. As on a live org,
+	// a token holds the requested scopes that were granted and leaves out the
+	// rest, and a request for none that was granted is refused with
+	// consent_required.
 	GrantedScopes []string
 	Apps          []map[string]any
 	Events        []map[string]any
@@ -126,13 +128,6 @@ func (f *Fake) token(w http.ResponseWriter, r *http.Request) {
 		oauthError(w, 401, "invalid_client", "The client_assertion signature or claims are invalid.")
 		return
 	}
-	scopes := strings.Fields(r.Form.Get("scope"))
-	for _, s := range scopes {
-		if !slices.Contains(f.GrantedScopes, s) {
-			oauthError(w, 400, "invalid_scope", "A requested scope is not allowed.")
-			return
-		}
-	}
 	jkt := ""
 	if f.RequireDPoP {
 		proof := r.Header.Get("DPoP")
@@ -151,6 +146,16 @@ func (f *Fake) token(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		jkt = thumb
+	}
+	var scopes []string
+	for _, s := range strings.Fields(r.Form.Get("scope")) {
+		if slices.Contains(f.GrantedScopes, s) {
+			scopes = append(scopes, s)
+		}
+	}
+	if len(scopes) == 0 {
+		oauthError(w, 400, "consent_required", "The client application has not been granted any of the requested scopes.")
+		return
 	}
 	f.mu.Lock()
 	f.issued++

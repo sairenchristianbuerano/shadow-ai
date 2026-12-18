@@ -1,6 +1,7 @@
 package okta_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -9,6 +10,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -200,8 +202,9 @@ func TestSync_WithAnAPIToken(t *testing.T) {
 	}
 }
 
-// An app not granted okta.apps.read still reads sign-ins, which name their app,
-// and says that consents cannot be tied to an agent.
+// An app not granted okta.apps.read gets a token without it, as on a live org,
+// and is refused the apps read (403). It still reads sign-ins, which name their
+// app, and says that consents cannot be tied to an agent.
 func TestSync_WithoutAppsScope(t *testing.T) {
 	s := newSetup(t, func(f *oktatest.Fake) { f.GrantedScopes = []string{"okta.logs.read"} })
 	out := sync(t, s.in)
@@ -214,13 +217,58 @@ func TestSync_WithoutAppsScope(t *testing.T) {
 	}
 }
 
-// An app granted only okta.apps.read reads nothing worth a report, and says why.
+// An app granted only okta.apps.read gets a token without the log scope, as on a
+// live org. It reads the apps, is refused the System Log (403) and says so.
 func TestSync_WithoutLogsScope(t *testing.T) {
 	s := newSetup(t, func(f *oktatest.Fake) { f.GrantedScopes = []string{"okta.apps.read"} })
+	out := sync(t, s.in)
+	if g := gapCodes(out); len(g) != 1 || g[okta.GapSystemLog] != connector.CodeMissingPermission {
+		t.Fatalf("gaps %v", out.Gaps)
+	}
+	if len(out.Observations) != 0 {
+		t.Fatalf("observations %v", out.Observations)
+	}
+}
+
+// An app granted neither scope is refused the token with consent_required, once
+// the DPoP steps are done. The run says the scopes are missing, not that the
+// credentials were refused.
+func TestSync_WithNoScopeGranted(t *testing.T) {
+	s := newSetup(t, func(f *oktatest.Fake) { f.GrantedScopes = []string{}; f.RequireDPoP = true })
 	_, err := okta.New().Sync(context.Background(), s.in)
 	p := connector.ProblemOf(err)
-	if p.Code != connector.CodeMissingPermission || !strings.Contains(p.Message, "okta.logs.read") {
+	if p.Code != connector.CodeMissingPermission || !strings.Contains(p.Message, "okta.logs.read") || !strings.Contains(p.Message, "okta.apps.read") {
 		t.Fatalf("problem %+v", p)
+	}
+}
+
+// An authorization server that answers invalid_scope to the two scopes asked
+// together is asked again for the log scope alone, and the pass says the apps
+// cannot be read.
+func TestSync_InvalidScopeAsksForTheLogScopeAlone(t *testing.T) {
+	s := newSetup(t, nil)
+	h := s.fake.Handler()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/oauth2/v1/token" {
+			body, _ := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			if strings.Contains(string(body), "okta.apps.read") {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"error":"invalid_scope","error_description":"A requested scope is not allowed."}`))
+				return
+			}
+		}
+		h.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	s.in.Endpoints["okta"] = srv.URL
+	out := sync(t, s.in)
+	if g := gapCodes(out); len(g) != 1 || g[okta.GapApps] != connector.CodeMissingPermission {
+		t.Fatalf("gaps %v", out.Gaps)
+	}
+	if _, ok := agents(out.Observations)["oauth:"+oktatest.DemoChatGPTApp+":sam@corp.test"]; !ok {
+		t.Fatalf("observations %v", out.Observations)
 	}
 }
 
