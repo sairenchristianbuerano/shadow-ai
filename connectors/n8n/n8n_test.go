@@ -125,20 +125,20 @@ func TestSync_ReadsTheRecordedInstance(t *testing.T) {
 	if want := []string{"Get weather", "Issue refund", "Look up order", "Post to Slack", "Ticket tools"}; !slices.Equal(list(support.Evidence["tools"]), want) {
 		t.Errorf("tools = %v", support.Evidence["tools"])
 	}
-	if want := []string{"credential:openAiApi", "credential:slackApi", "http:api.weather.gov", "mcp:mcp.tickets.example.com"}; !slices.Equal(list(support.Evidence["connectors"]), want) {
+	if want := []string{"credential:openAiApi", "credential:slackApi", "http:api.weather.gov", "mcp:mcp.tickets.example.com", "model:openai"}; !slices.Equal(list(support.Evidence["connectors"]), want) {
 		t.Errorf("connectors = %v", support.Evidence["connectors"])
 	}
 
 	supervisor := agents["Expense triage / Supervisor"]
 	if !slices.Equal(list(supervisor.Evidence["tools"]), []string{"Policy checker"}) ||
-		!slices.Equal(list(supervisor.Evidence["connectors"]), []string{"credential:anthropicApi"}) {
+		!slices.Equal(list(supervisor.Evidence["connectors"]), []string{"credential:anthropicApi", "model:anthropic"}) {
 		t.Errorf("supervisor evidence = %v", supervisor.Evidence)
 	}
 	checker := agents["Expense triage / Policy checker"]
 	if !slices.Equal(list(checker.Evidence["tools"]), []string{"Currency rates"}) {
 		t.Errorf("the published version's tool = %v", checker.Evidence["tools"])
 	}
-	if !slices.Equal(list(checker.Evidence["connectors"]), []string{"credential:openAiApi", "http:api.frankfurter.app"}) {
+	if !slices.Equal(list(checker.Evidence["connectors"]), []string{"credential:openAiApi", "http:api.frankfurter.app", "model:openai"}) {
 		t.Errorf("checker connectors = %v", checker.Evidence["connectors"])
 	}
 

@@ -45,6 +45,10 @@ const (
 	// GapAgents: the Agents API listing, or an agent's version, could not be read in
 	// full.
 	GapAgents = "agents"
+	// GapExpressionAgents: a message-an-agent node names its agent, or holds its
+	// inline agent, as an expression, so which agent it is is known only when the
+	// workflow runs.
+	GapExpressionAgents = "expression-agents"
 )
 
 const (
@@ -62,14 +66,21 @@ const (
 	maxWalk = 3
 
 	langchain = "@n8n/n8n-nodes-langchain."
+
+	// messageAgent and messageAgentTool are the nodes that message an n8n agent, one
+	// that is referenced or one defined inline.
+	messageAgent     = "n8n-nodes-base.messageAnAgent"
+	messageAgentTool = "n8n-nodes-base.messageAnAgentTool"
 )
 
-// agentNodes are the node types that are an agent. An agent and an agent used as a
-// tool take a chat model through ai_languageModel; an OpenAI Assistant brings its own.
+// agentNodes are the node types that are an agent. An agent, an agent used as a
+// tool and a Databricks AI Agent take a chat model through ai_languageModel; an
+// OpenAI Assistant brings its own.
 var agentNodes = map[string]bool{
-	langchain + "agent":           true,
-	langchain + "agentTool":       true,
-	langchain + "openAiAssistant": true,
+	langchain + "agent":             true,
+	langchain + "agentTool":         true,
+	langchain + "openAiAssistant":   true,
+	langchain + "databricksAiAgent": true,
 }
 
 // Connector is the n8n connector.
@@ -229,7 +240,7 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 	default:
 		out.Read++
 	}
-	for _, g := range []string{GapSubWorkflows, GapExpressionURLs, GapPublishedVersionUnread} {
+	for _, g := range []string{GapSubWorkflows, GapExpressionURLs, GapExpressionAgents, GapPublishedVersionUnread} {
 		if gaps[g] {
 			out.AddGap(g, connector.CodeNotVisible)
 		}
@@ -312,7 +323,16 @@ func agentsOf(def definition, gaps map[string]bool) []agent {
 	}
 	var out []agent
 	for _, n := range def.Nodes {
-		if !agentNodes[n.Type] || n.Disabled || n.ID == "" {
+		if n.Disabled || n.ID == "" {
+			continue
+		}
+		if n.Type == messageAgent || n.Type == messageAgentTool {
+			if a, ok := inlineAgent(n, gaps); ok {
+				out = append(out, a)
+			}
+			continue
+		}
+		if !agentNodes[n.Type] {
 			continue
 		}
 		in := attached[n.Name]
@@ -322,12 +342,20 @@ func agentsOf(def definition, gaps map[string]bool) []agent {
 		}
 		a := agent{node: n}
 		a.connectors = append(a.connectors, credentialsOf(n)...)
+		if n.Type == langchain+"openAiAssistant" {
+			a.connectors = append(a.connectors, "model:openai")
+		}
 		for kind, nodes := range in {
 			if !strings.HasPrefix(kind, "ai_") {
 				continue
 			}
 			for _, sub := range nodes {
 				a.connectors = append(a.connectors, credentialsOf(sub)...)
+				if kind == "ai_languageModel" {
+					if p := chatModelProvider(sub.Type); p != "" {
+						a.connectors = append(a.connectors, "model:"+p)
+					}
+				}
 				if kind == "ai_tool" {
 					a.tools = append(a.tools, sub.Name)
 					a.reach(sub, gaps)
@@ -343,6 +371,37 @@ func agentsOf(def definition, gaps map[string]bool) []agent {
 		out = append(out, a)
 	}
 	return out
+}
+
+// inlineAgent is the agent a Message an Agent node defines in itself, read as a
+// config. It is not one when the node references an agent, when the definition is
+// broken, or when its config has no model. An expression names no agent, and the
+// gap says so.
+func inlineAgent(n node, gaps map[string]bool) (agent, bool) {
+	var source string
+	if json.Unmarshal(n.Parameters["agentSource"], &source) != nil || source != "inline" {
+		return agent{}, false
+	}
+	raw := n.Parameters["inlineAgent"]
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		if strings.HasPrefix(text, "=") {
+			gaps[GapExpressionAgents] = true
+			return agent{}, false
+		}
+		raw = json.RawMessage(text)
+	}
+	var def struct {
+		Config agentConfig `json:"config"`
+	}
+	if json.Unmarshal(raw, &def) != nil {
+		return agent{}, false
+	}
+	a := agent{node: n}
+	if !a.fromConfig(def.Config, nil, gaps) {
+		return agent{}, false
+	}
+	return a, true
 }
 
 // behind adds what is attached to n through ai_ connections, and to those, up to depth
@@ -383,10 +442,42 @@ func (a *agent) reach(tool node, gaps map[string]bool) {
 		a.address("http", tool, gaps, "url")
 	case t == langchain+"mcpClientTool":
 		a.address("mcp", tool, gaps, "endpointUrl", "sseEndpoint")
+	case t == messageAgentTool:
+		a.linkAgent(tool, gaps)
 	case t == langchain+"toolWorkflow" || t == "n8n-nodes-base.executeWorkflowTool":
 		gaps[GapSubWorkflows] = true
 	case t == langchain+"toolVectorStore" || strings.HasPrefix(t, langchain+"vectorStore"):
 		a.knowledge = append(a.knowledge, "vector-store")
+	}
+}
+
+// linkAgent adds the standalone agent a message-an-agent tool calls, by its id. An
+// inline agent is an agent of its own and adds nothing here.
+func (a *agent) linkAgent(tool node, gaps map[string]bool) {
+	var source string
+	if raw, ok := tool.Parameters["agentSource"]; ok && json.Unmarshal(raw, &source) != nil {
+		return
+	}
+	if source != "" && source != "referenced" {
+		return
+	}
+	raw := tool.Parameters["agentId"]
+	var id string
+	var locator struct {
+		Value string `json:"value"`
+	}
+	if json.Unmarshal(raw, &id) != nil {
+		if json.Unmarshal(raw, &locator) != nil {
+			return
+		}
+		id = locator.Value
+	}
+	switch {
+	case id == "":
+	case strings.HasPrefix(id, "=") || strings.Contains(id, "{{"):
+		gaps[GapExpressionAgents] = true
+	default:
+		a.connectors = append(a.connectors, "n8n-agent:"+id)
 	}
 }
 
