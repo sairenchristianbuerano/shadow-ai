@@ -29,7 +29,7 @@ The run reads the services below with their connectors. Fleet, Kubernetes, n8n a
 - **Repositories across an organization:** GitHub, GitLab and Bitbucket Cloud (live 2026-12-17, free); Azure DevOps (Untested)
 - **Device management:** Fleet (live 2026-12-17, self-hosted)
 - **Identity and SaaS:** Okta (live 2026-12-18, free); Microsoft Entra ID, Microsoft 365, Google Workspace and Slack (Untested)
-- **Agent platforms and cloud:** Microsoft Agent 365, Microsoft Copilot Studio, OpenAI Frontier, Amazon Bedrock AgentCore and Amazon ECS (Untested), Salesforce Agentforce (live 2026-12-17, developer), and Kubernetes, n8n and A2A agent cards (live 2026-12-17, self-hosted)
+- **Agent platforms and cloud:** Microsoft Agent 365, Microsoft Copilot Studio, OpenAI Frontier, Amazon Bedrock AgentCore and Amazon ECS (Untested), Salesforce Agentforce (live 2026-12-17, developer), Kubernetes and A2A agent cards (live 2026-12-17, self-hosted), and n8n (live 2026-12-18, self-hosted)
 
 ## Quick start
 
