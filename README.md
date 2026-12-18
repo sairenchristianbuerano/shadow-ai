@@ -22,11 +22,11 @@ The run reads all of the sources below. The machine and the local repos also hav
 | This machine | `endpoint` | Apps, packages and editor extensions, whether config files exist, process names and paths, MCP server lists, Claude Code and Codex settings, and the git email of each account |
 | Local repositories | `code` | Manifests, imports, MCP client configs, coding-agent setup files, A2A agent cards, deploy files for image digests and ARNs, CODEOWNERS, and the address with the most commits in the last 90 days to each file where it found something |
 
-The run reads the services below with their connectors. Fleet, Kubernetes, n8n and A2A agent cards have had a live check against self-hosted servers, GitHub, GitLab and Bitbucket against free accounts, and Salesforce Agentforce against a developer org. The others have not run against a real account yet, so each one is marked Untested. `sources` lists every source with what it fills, its test status and its setup page in [docs/connectors](docs/connectors/README.md).
+The run reads the services below with their connectors. Fleet, Kubernetes, n8n and A2A agent cards have had a live check against self-hosted servers, GitHub, GitLab, Bitbucket and Okta against free accounts, and Salesforce Agentforce against a developer org. The others have not run against a real account yet, so each one is marked Untested. `sources` lists every source with what it fills, its test status and its setup page in [docs/connectors](docs/connectors/README.md).
 
 - **Repositories across an organization:** GitHub, GitLab and Bitbucket Cloud (live 2026-12-17, free); Azure DevOps (Untested)
 - **Device management:** Fleet (live 2026-12-17, self-hosted)
-- **Identity and SaaS:** Okta, Microsoft Entra ID, Microsoft 365, Google Workspace and Slack (Untested)
+- **Identity and SaaS:** Okta (live 2026-12-18, free); Microsoft Entra ID, Microsoft 365, Google Workspace and Slack (Untested)
 - **Agent platforms and cloud:** Microsoft Agent 365, Microsoft Copilot Studio, OpenAI Frontier, Amazon Bedrock AgentCore and Amazon ECS (Untested), Salesforce Agentforce (live 2026-12-17, developer), and Kubernetes, n8n and A2A agent cards (live 2026-12-17, self-hosted)
 
 ## Quick start
@@ -104,7 +104,7 @@ Early development, with no release yet. Build from source as above.
 - The run is built: `trustabl-discover` with no subcommand reads every source it can reach, scans this machine and your repos, groups what it found into agents, scores each agent from 0 to 100, writes the report as JSON, SARIF and an HTML page, and can send the report to a Trustabl Console. The pull request check (`--fail-on`, `--base`) is built too.
 - The `endpoint` and `code` commands can also be run on their own, and `push` sends a report file to a Trustabl Console.
 - `doctor` shows the age of the detection data, whether the OS keychain can be used, and, for each source, which credential it would use and whether it was tested. `connect` stores a source's credential in the OS keychain and `disconnect` removes it. `sources` lists every source, and `feedback` writes a source's call log to a local file, with a link to tell us how it went. The run keeps what each connector sent, and `feedback` writes it out.
-- Fleet, Kubernetes, n8n and A2A agent cards have had a live check against self-hosted servers, GitHub, GitLab and Bitbucket against free accounts, and Salesforce Agentforce against a developer org. Every other connector is marked Untested until it has had one.
+- Fleet, Kubernetes, n8n and A2A agent cards have had a live check against self-hosted servers, GitHub, GitLab, Bitbucket and Okta against free accounts, and Salesforce Agentforce against a developer org. Every other connector is marked Untested until it has had one.
 
 ## Contributing
 
