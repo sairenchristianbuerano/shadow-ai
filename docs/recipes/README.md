@@ -5,7 +5,7 @@ Files to copy for running Trustabl Discover in CI and through an MDM. Each one i
 | Recipe | File | What it does | Run for real |
 |---|---|---|---|
 | [GitHub pull request check](github.md#pull-request-check) | [trustabl-discover.yml](github/trustabl-discover.yml) | Scans the repo on each pull request and each push to main. Fails a pull request that adds or changes an agent that scores High. | Run 2026-12-18 on 1.0.0-alpha.1, free org |
-| [GitHub nightly org scan](github.md#nightly-org-scan) | [trustabl-discover-nightly.yml](github/trustabl-discover-nightly.yml) | Scans every repo of an organization each night and sends the report to your Console. | Not yet run |
+| [GitHub nightly org scan](github.md#nightly-org-scan) | [trustabl-discover-nightly.yml](github/trustabl-discover-nightly.yml) | Scans every repo of an organization each night and sends the report to your Console. | Run 2026-12-18 on 1.0.0-alpha.1 by hand, free org, stand-in Console |
 | [GitLab CI/CD](gitlab.md) | [.gitlab-ci.yml](gitlab/.gitlab-ci.yml) | The pull request check, on merge requests. | Not yet run |
 | [Azure Pipelines](azure-pipelines.md) | [azure-pipelines.yml](azure-pipelines/azure-pipelines.yml) | The pull request check. | Not yet run |
 | [Bitbucket Pipelines](bitbucket.md) | [bitbucket-pipelines.yml](bitbucket/bitbucket-pipelines.yml) | The pull request check. | Not yet run |
