@@ -1,17 +1,21 @@
 // Package n8n is the connector for n8n: it reads an n8n instance's workflows
 // through its public API and reports each AI agent in them, with the tools it
-// can call and the systems those reach.
+// can call and the systems those reach. It reads n8n 3's standalone agents too.
 //
 // An n8n agent is a node in a workflow: an AI Agent (or an agent used as another
 // agent's tool, or an OpenAI Assistant) with a chat model attached. Its tools are the
 // nodes attached to it as ai_tool, by the names the model sees. A published workflow
 // runs its published version, so that is the one read; a workflow never published is
 // read as its draft. An agent is platform:n8n:<instance>/<workflow id>/<node id>.
+//
+// A standalone agent comes from the Agents API, in the version it runs (published,
+// else the draft), and is platform:n8n:<instance>/agents/<agent id>.
 package n8n
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -38,6 +42,9 @@ const (
 	GapPublishedVersionUnread = "published-version-unread"
 	// GapWorkflows: the listing stopped before its end.
 	GapWorkflows = "workflows"
+	// GapAgents: the Agents API listing, or an agent's version, could not be read in
+	// full.
+	GapAgents = "agents"
 )
 
 const (
@@ -85,7 +92,7 @@ func (*Connector) Info() connector.Info {
 			Credentials:     []connector.CredentialForm{{Name: "api_key", Fields: []connector.Field{{Name: "api_key", Required: true}}}},
 			AddressSettings: []string{"url"},
 			Requirements:    []string{"An n8n instance with its public API enabled"},
-			Permissions:     []string{"An API key with workflow:list and workflow:read, an owner's or an admin's so every project's workflows are read"},
+			Permissions:     []string{"An API key with workflow:list, workflow:read, agent:list and agent:read, an owner's or an admin's so every project's workflows and agents are read"},
 		},
 		Probes: []connector.Probe{
 			{Kind: connector.ProbeProcess, Name: "n8n"},
@@ -170,7 +177,11 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 		}
 		agents := agentsOf(def, gaps)
 		for _, a := range agents {
-			o, dropped := observation(instance, wf, a, len(agents), in)
+			name := schema.NameOr(a.node.ID, wf.Name, a.node.Name)
+			if len(agents) > 1 {
+				name = schema.NameOr(a.node.ID, wf.Name+" / "+a.node.Name, a.node.Name)
+			}
+			o, dropped := observe(instance, wf.ID+"/"+a.node.ID, name, a, in)
 			out.Observations = append(out.Observations, o)
 			leftOut += dropped
 		}
@@ -185,6 +196,37 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 	} else if !complete {
 		out.AddGap(GapWorkflows, connector.CodeLimitReached)
 	} else {
+		out.Read++
+	}
+
+	eachAgent := func(la listedAgent, v *agentVersion) {
+		out.Read++
+		if v == nil || la.ID == "" {
+			return
+		}
+		customNames := make(map[string]string, len(v.Tools))
+		for id, t := range v.Tools {
+			customNames[id] = t.Descriptor.Name
+		}
+		var a agent
+		if !a.fromConfig(v.Config, customNames, gaps) {
+			return
+		}
+		if la.AvailableInMCP {
+			a.channels = append(a.channels, "mcp")
+		}
+		o, dropped := observe(instance, "agents/"+la.ID, schema.NameOr(la.ID, la.Name), a, in)
+		out.Observations = append(out.Observations, o)
+		leftOut += dropped
+	}
+	complete, err = standalone(ctx, in.Client, base, key, eachAgent)
+	switch {
+	case errors.Is(err, errNoAgentsAPI):
+	case err != nil:
+		out.AddGap(GapAgents, platform.GapReason(err))
+	case !complete:
+		out.AddGap(GapAgents, connector.CodeLimitReached)
+	default:
 		out.Read++
 	}
 	for _, g := range []string{GapSubWorkflows, GapExpressionURLs, GapPublishedVersionUnread} {
@@ -240,8 +282,8 @@ func workflows(ctx context.Context, client *connector.Client, base *url.URL, key
 
 // agent is one agent node with what is attached to it.
 type agent struct {
-	node                         node
-	tools, connectors, knowledge []string
+	node                                   node
+	tools, connectors, knowledge, channels []string
 }
 
 // agentsOf finds a workflow's agents, marking the gaps it meets.
@@ -348,35 +390,39 @@ func (a *agent) reach(tool node, gaps map[string]bool) {
 	}
 }
 
-// address adds the host of the first of a tool's URL parameters that is set: a host
-// only, never a path or a query. An expression, a placeholder or an address with no
-// host is known only when the workflow runs, and the gap says so.
+// address adds the host of the first of a tool's URL parameters that is set.
 func (a *agent) address(kind string, tool node, gaps map[string]bool, params ...string) {
 	for _, p := range params {
 		var raw string
 		if json.Unmarshal(tool.Parameters[p], &raw) != nil || raw == "" {
 			continue
 		}
-		u, err := url.Parse(raw)
-		if strings.HasPrefix(raw, "=") || strings.ContainsAny(raw, "{}") || err != nil || u.Hostname() == "" {
-			gaps[GapExpressionURLs] = true
-			return
-		}
-		a.connectors = append(a.connectors, kind+":"+strings.ToLower(u.Hostname()))
+		a.addHost(kind, raw, gaps)
 		return
 	}
 }
 
-// observation is the agent as the schema's object, and how many values it left out.
-func observation(instance string, wf workflow, a agent, agentsInWorkflow int, in connector.Input) (schema.Observation, int) {
-	name := schema.NameOr(a.node.ID, wf.Name, a.node.Name)
-	if agentsInWorkflow > 1 {
-		name = schema.NameOr(a.node.ID, wf.Name+" / "+a.node.Name, a.node.Name)
+// addHost adds the host of an address: a host only, never a path or a query. An
+// expression, a placeholder or an address with no host is known only when the
+// agent runs, and the gap says so. An empty address adds nothing.
+func (a *agent) addHost(kind, raw string, gaps map[string]bool) {
+	if raw == "" {
+		return
 	}
-	id := wf.ID + "/" + a.node.ID
+	u, err := url.Parse(raw)
+	if strings.HasPrefix(raw, "=") || strings.ContainsAny(raw, "{}") || err != nil || u.Hostname() == "" {
+		gaps[GapExpressionURLs] = true
+		return
+	}
+	a.connectors = append(a.connectors, kind+":"+strings.ToLower(u.Hostname()))
+}
+
+// observe is the agent of an id as the schema's object, and how many values it left
+// out.
+func observe(instance, id, name string, a agent, in connector.Input) (schema.Observation, int) {
 	evidence := schema.Evidence{"kind": "platform_record", "platform": ID, "agent_id": id, "environment": instance}
 	dropped := 0
-	for field, values := range map[string][]string{"tools": a.tools, "connectors": a.connectors, "knowledge": a.knowledge} {
+	for field, values := range map[string][]string{"tools": a.tools, "connectors": a.connectors, "knowledge": a.knowledge, "channels": a.channels} {
 		kept, left := schema.KeepEvidenceValues("platform_record", field, values)
 		dropped += left
 		if len(kept) > 0 {

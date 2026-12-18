@@ -150,8 +150,8 @@ func TestSync_ReadsTheRecordedInstance(t *testing.T) {
 			t.Errorf("gap %+v", g)
 		}
 	}
-	if got.Read != 4 {
-		t.Errorf("read = %d, want 3 workflows and the listing", got.Read)
+	if got.Read != 5 {
+		t.Errorf("read = %d, want 3 workflows, the listing, the empty agents listing", got.Read)
 	}
 }
 
@@ -378,7 +378,12 @@ func TestRunner_ReadsTheInstance(t *testing.T) {
 	}
 	connectortest.Check(t, n8n.New().Info(), res.Output)
 	eps := res.Interactions.Endpoints()
-	if len(eps) != 1 || eps[0].Template != "/api/v1/workflows" {
+	var templates []string
+	for _, e := range eps {
+		templates = append(templates, e.Template)
+	}
+	slices.Sort(templates)
+	if !slices.Equal(templates, []string{"/api/v1/agents", "/api/v1/workflows"}) {
 		t.Errorf("endpoints = %+v", eps)
 	}
 }
@@ -465,6 +470,10 @@ func TestSync_ArchivedWorkflowsCountAsRead(t *testing.T) {
 func TestSync_ARepeatedCursorStopsTheListing(t *testing.T) {
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/workflows" {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
 		calls++
 		if calls > 20 {
 			http.Error(w, "too many", http.StatusInternalServerError)
