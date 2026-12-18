@@ -114,7 +114,7 @@ func TestInfo(t *testing.T) {
 	if err := connector.CheckInfo(info); err != nil {
 		t.Fatal(err)
 	}
-	if info.ID != "okta" || info.Category != connector.CategoryIdentity || info.Mode != connector.ModeIncremental || !info.Free || info.Tested.Live() {
+	if info.ID != "okta" || info.Category != connector.CategoryIdentity || info.Mode != connector.ModeIncremental || !info.Free || info.Tested != (connector.Tested{Date: "2026-12-18", Tenant: connector.TenantFree}) {
 		t.Errorf("info %+v", info)
 	}
 	want := []connector.Role{connector.RoleFound, connector.RoleIdentity, connector.RoleAccess}

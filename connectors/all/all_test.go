@@ -60,6 +60,7 @@ var liveChecks = map[string]connector.Tested{
 	"github":             {Date: "2026-12-17", Tenant: connector.TenantFree},
 	"gitlab":             {Date: "2026-12-17", Tenant: connector.TenantFree},
 	"n8n":                {Date: "2026-12-17", Tenant: connector.TenantSelfHosted},
+	"okta":               {Date: "2026-12-18", Tenant: connector.TenantFree},
 }
 
 func TestConnectors_LiveOnlyAfterALiveCheck(t *testing.T) {

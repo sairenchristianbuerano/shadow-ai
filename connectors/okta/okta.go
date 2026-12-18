@@ -75,6 +75,7 @@ func (*Connector) Info() connector.Info {
 		Category: connector.CategoryIdentity,
 		Free:     true,
 		Mode:     connector.ModeIncremental,
+		Tested:   connector.Tested{Date: "2026-12-18", Tenant: connector.TenantFree},
 		Spec: connector.Spec{
 			Settings: []connector.Field{
 				{Name: "domain", Required: true, Check: func(v string) string {
