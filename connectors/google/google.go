@@ -417,7 +417,7 @@ sweep:
 		}
 	}
 	if budgetSpent {
-		idkit.Gap(p.out, p.in.Log, GapTokensPartial, connector.CodeBudgetSpent, "The pass's request budget ran out before everyone's tokens were read. The next pass goes on from where it stopped.")
+		idkit.Gap(p.out, p.in.Log, GapTokensPartial, connector.CodeBudgetSpent, "The pass's request budget ran out before everyone's tokens were read, so the rest are not seen.")
 		p.out.Read++
 		p.next.UsersPage = startToken
 		return out, nil
@@ -434,7 +434,7 @@ sweep:
 	p.out.Read++
 	p.next.UsersPage = pageToken
 	if pageToken != "" {
-		idkit.Gap(p.out, p.in.Log, GapTokenSweep, connector.CodeLimitReached, "People's grants are read a thousand people a pass. This pass did not reach everyone, and the next goes on from where it stopped.")
+		idkit.Gap(p.out, p.in.Log, GapTokenSweep, connector.CodeLimitReached, "People's grants are read a thousand people a pass, and this pass did not reach everyone.")
 	}
 	return out, nil
 }
@@ -552,7 +552,7 @@ func (p *pass) observeReports(ctx context.Context) ([]found, error) {
 			}
 		}
 		if !complete {
-			idkit.Gap(p.out, p.in.Log, GapBacklog, connector.CodeLimitReached, "The token audit log holds more grants than one pass reads. The next pass goes on from the week where this one stopped.")
+			idkit.Gap(p.out, p.in.Log, GapBacklog, connector.CodeLimitReached, "The token audit log holds more grants than one pass reads, so the newest weeks are not seen.")
 			p.next.ReportsSince = since.Format(time.RFC3339)
 			p.out.Read++
 			return out, nil

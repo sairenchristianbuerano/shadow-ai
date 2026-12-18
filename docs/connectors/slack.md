@@ -39,7 +39,7 @@ The connector needs nothing else. It does not refuse or warn on a token with mor
 
 There is no token request and no whoami check. Total: `ceil(approved apps / 1000) + ceil(entries / 1000)`, at most 100. A busy answer that is tried again counts as a request. The request budget is 100 for the API `slack-api` and 100 for `slack-audit` per pass. The page cap of 50 per source stops a large organization.
 
-First run: the audit log is read from 180 days back. After a run that reads to the end, the next run starts 1 hour before that run's time, to cover entries that arrive late. If a run stops at the page cap, the stored start stays the same, so the next run reads the same entries again from that start. Reading an entry twice stores it once.
+Each run reads the last 180 days of the audit log, newest first, up to the page cap. The program keeps no cursor between runs (see [state.md](../state.md)), so every run reads the same 180 days again.
 
 ## Audit events
 
@@ -49,7 +49,7 @@ The connector lists approved apps and reads the audit log with the Owner's token
 
 - `slack-approved-apps`: the approved apps could not be read. It needs the Enterprise plan and an org admin's token with `admin.apps:read`, installed on the whole organization. It is also named when the organization approved more than 50,000 apps (50 pages).
 - `slack-audit-logs`: the audit log could not be read. It needs the Enterprise plan and an org Owner's token with `auditlogs:read`, installed on the whole organization.
-- `slack-audit-logs-backlog`: the audit log holds more app installs than one pass reads. The next pass reads them again from the same start.
+- `slack-audit-logs-backlog`: the audit log holds more app installs than one run reads, so the rest are not seen, and the next run stops the same way.
 - `values-left-out`: some scopes were left out because the report cannot hold them.
 
 A refusal of the token itself (such as `invalid_auth` or `token_revoked`) fails the pass instead of becoming a gap. The gap's reason code is `not_licensed`, `missing_permission`, `limit_reached`, `budget_spent` (the request budget ran out) or `provider_error`.

@@ -47,12 +47,12 @@ Without `okta.apps.read` the connector still reads the log, but cannot tie a con
 |---|---|---|
 | `POST /oauth2/v1/token` | 0 with an API token. 1 to 6 with a private key | A bound, not a usual count. Up to 3 tries when Okta asks for a DPoP proof or nonce. The live check sent 3. If Okta answers `invalid_scope`, a second request (up to 3 tries) asks for the log scope alone. Okta did not answer that for a scope the app was not granted, see Least permissions. |
 | `GET /api/v1/apps` | 1 to 100 | One per 200 apps, so `ceil(apps / 200)`, at most 100 pages (20,000 apps). |
-| `GET /api/v1/logs` | 1 to 100 | One per 1,000 matching events, plus one last page that comes back empty, at most 100 pages (100,000 events). One more if a stored cursor is refused and the read starts over. |
+| `GET /api/v1/logs` | 1 to 100 | One per 1,000 matching events, plus one last page that comes back empty, at most 100 pages (100,000 events). |
 | `GET /api/v1/users/me` | 0 | Sent only by Detect, once, to check a found API token. |
 
 Total: `token (0 to 6) + ceil(apps / 200) + ceil(events / 1000) + 1`, with at most 100 pages of apps and 100 of logs. The token and DPoP counts are upper bounds, not what a normal run sends. A server that asks for a DPoP nonce can add one request to an API call. Each retry of a busy answer counts as a request. The request budget for the API `okta` is 500 per pass. The page caps stop a large org: a pass reads at most 100,000 log events and 20,000 apps.
 
-A pass with no cursor reads from 90 days back, which is all the System Log keeps, 100 pages at a time at most. It hands back Okta's next link as a cursor. A pass given that cursor goes on from that link, so it reads only new events: in the live check, a second pass with the cursor sent 1 log request instead of 2 and read no event again. The program does not keep the cursor between runs yet, so each run starts without one and reads the last 90 days again. An event read twice is stored once. If Okta refuses a cursor (the first page answers HTTP 400), the pass starts over from 90 days back. If a pass stops at the page cap, a pass given its cursor goes on from where it stopped.
+Each run reads the System Log from 90 days back, which is all it keeps, oldest first, 100 pages (100,000 events) at most. The program keeps no cursor between runs (see [state.md](../state.md)), so every run reads the last 90 days again and reports every agent it finds there, not only those new since the last run. The connector itself can go on from a cursor, which is why its mode is incremental: in the live check, a second pass given the first pass's cursor sent 1 log request instead of 2 and read no event again. This release gives it none.
 
 ## Audit events
 
@@ -61,8 +61,8 @@ The connector requests an access token (with a private key), lists apps and read
 ## What it cannot see
 
 - `okta-apps`: Okta apps could not be read in full, so a consent to a client may not be tied to an agent. It is named when the credential lacks `okta.apps.read`, when the org has more than 20,000 apps, or when the read failed. App sign-ins are still read.
-- `okta-system-log`: the System Log could not be read, so consents and sign-ins are not seen. Grant `okta.logs.read`. What was read before the failure is kept, and the next run resumes at the page that failed.
-- `okta-system-log-backlog`: the System Log holds more events than one pass reads, so the rest are not seen yet. A pass reads the oldest events first, and the program does not keep the cursor between runs yet, so the next run starts over from 90 days back and reads the same events.
+- `okta-system-log`: the System Log could not be read, so consents and sign-ins are not seen. Grant `okta.logs.read`. What was read before the failure is kept, and the next run reads the 90 days again.
+- `okta-system-log-backlog`: the last 90 days hold more matching events than one run reads. A run reads the oldest first and keeps no cursor, so the newest events are not seen, and the next run stops the same way.
 - `values-left-out`: some scopes were left out because the report does not take them.
 - Sign-ins by OAuth authorization code. The connector reads `user.authentication.sso`, which the live org logged for sign-ins to Okta's own apps. Signing in to an OIDC app through its authorization endpoint was logged as an authorization code request (`app.oauth2.authorize.code`, shown as "OIDC authorization code request") and not as `user.authentication.sso`, so that sign-in is not seen. The person is still seen through the consent they gave.
 
