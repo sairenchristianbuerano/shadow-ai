@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -506,9 +507,11 @@ type activity struct {
 	} `json:"events"`
 }
 
-// observeReports reads the authorize events since the last pass, a week at a
-// time, oldest week first: one observation per grant event, at its own time, so
-// reading an event again stores nothing new.
+// observeReports reads the authorize events a week at a time: one observation
+// per grant event, at its own time, so reading an event again stores nothing
+// new. Given a cursor, it reads on from it, oldest week first. Without one, it
+// reads the last 180 days newest week first, so a pass that stops at its budget
+// leaves out the oldest weeks, never the newest.
 func (p *pass) observeReports(ctx context.Context) ([]found, error) {
 	const reason = "The service account cannot read the token audit log: grant it domain-wide delegation of admin.reports.audit.readonly, and act as an admin who may read reports."
 	token, ok, err := p.token(ctx, scopeReports)
@@ -521,24 +524,21 @@ func (p *pass) observeReports(ctx context.Context) ([]found, error) {
 	}
 	now := p.in.Now.UTC().Truncate(time.Second)
 	since := now.Add(-reportLookback)
+	resumed := false
 	if t, err := time.Parse(time.RFC3339, p.st.ReportsSince); err == nil && t.After(since) {
-		since = t
+		since, resumed = t, true
 	}
-	start := since
 	var out []found
 	seen := map[string]bool{}
 	pages := 0
-	for since.Before(now) {
-		end := since.Add(reportWindow)
-		if end.After(now) {
-			end = now
-		}
-		obs, complete, err := p.readWindow(ctx, token, since, end, &pages, seen)
+	for _, w := range weeks(since, now, !resumed) {
+		obs, complete, err := p.readWindow(ctx, token, w.start, w.end, &pages, seen)
 		out = append(out, obs...)
 		if err != nil {
-			// The weeks read stay, and the next pass goes on from this one.
-			if since.After(start) {
-				p.next.ReportsSince = since.Format(time.RFC3339)
+			// The weeks read stay. Read on from a cursor, the next pass goes
+			// on from this week. Read newest first, it reads the 180 days again.
+			if resumed && w.start.After(since) {
+				p.next.ReportsSince = w.start.Format(time.RFC3339)
 			}
 			switch why := refusal(err, "the token audit log"); why {
 			case "":
@@ -552,17 +552,42 @@ func (p *pass) observeReports(ctx context.Context) ([]found, error) {
 			}
 		}
 		if !complete {
-			idkit.Gap(p.out, p.in.Log, GapBacklog, connector.CodeLimitReached, "The token audit log holds more grants than one pass reads, so the newest weeks are not seen.")
-			p.next.ReportsSince = since.Format(time.RFC3339)
+			// Read newest first, the next pass reads on from now, as after a
+			// read to the end. Read on from a cursor, it goes on from this week.
+			left, next := "the oldest weeks are not seen", now.Add(-reportLatency)
+			if resumed {
+				left, next = "the rest are not seen", w.start
+			}
+			idkit.Gap(p.out, p.in.Log, GapBacklog, connector.CodeLimitReached, "The token audit log holds more grants than one pass reads, so "+left+".")
+			p.next.ReportsSince = next.Format(time.RFC3339)
 			p.out.Read++
 			return out, nil
 		}
-		since = end
 	}
 	// Read to now: the next pass reads back as far as an event can arrive late.
 	p.next.ReportsSince = now.Add(-reportLatency).Format(time.RFC3339)
 	p.out.Read++
 	return out, nil
+}
+
+// week is one window of the audit log a pass reads, from start to end.
+type week struct{ start, end time.Time }
+
+// weeks splits since to now into the windows a pass reads, a week at a time,
+// oldest first, or newest first.
+func weeks(since, now time.Time, newestFirst bool) []week {
+	var out []week
+	for start := since; start.Before(now); start = start.Add(reportWindow) {
+		end := start.Add(reportWindow)
+		if end.After(now) {
+			end = now
+		}
+		out = append(out, week{start, end})
+	}
+	if newestFirst {
+		slices.Reverse(out)
+	}
+	return out
 }
 
 // readWindow reads every authorize event from start to end, within the pass's
