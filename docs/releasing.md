@@ -15,21 +15,32 @@ These need a repository admin.
 
 ## Cut a release
 
-1. Make sure the commit you want is on `main` and CI is green.
-2. Tag it `vX.Y.Z` and push the tag.
+1. Write the release notes in `docs/release-notes/vX.Y.Z.md` and merge them into `main` with a pull request. See [Release notes](#release-notes).
+2. Make sure the commit you want is on `main`, holds those notes, and CI is green.
+3. Tag it `vX.Y.Z` and push the tag.
 
 A tag with a dash in it, such as `v0.1.0-rc.1`, is a prerelease. A prerelease does not touch the tap or the bucket.
 
 Push one tag at a time, and let its run finish before you push the next. Release runs go one after another, and GitHub keeps only the newest run that is waiting: a third tag would cancel the second.
 
+## Release notes
+
+Each release page shows the notes in `docs/release-notes/<tag>.md`, written by hand and reviewed in the pull request that adds them. Write them for users: what the release does, what changed since the last one, and anything to do before upgrading. Never paste a commit list: commit subjects carry branch names. Start from the last release's file.
+
+Leave out the "Verify this release" section. The preflight adds it after the notes, with the checksum and attestation commands and a paragraph that says which platforms are signed, and passes the result to goreleaser with `--release-notes`. That flag replaces goreleaser's generated changelog, so no release lists commits.
+
+The preflight stops the release when the tag has no notes file, when the file is empty, or when it already holds a verify section. CI runs the same checks on every file in `docs/release-notes`, so a bad file fails in its pull request. A missing file only shows up after the tag is pushed, so merge the notes first.
+
+Two goreleaser rules shape this. `--release-notes` ignores `--release-footer` and `--release-header`, so the preflight writes one file with both parts. `changelog.disable` skips `--release-notes` too, so leave it out of `.goreleaser.yaml`.
+
 ## What the workflow does
 
 1. Checks out the full history.
 2. Checks that the tagged commit is on `main`.
-3. Runs the preflight script. It checks the tag name and the settings, and stops before anything is built when one is wrong. It names what is missing and never prints a value.
+3. Runs the preflight script. It checks the tag name, the release notes and the settings, and stops before anything is built when one is wrong. It names what is missing and never prints a value. It writes the release notes: the tag's file, then the verify section.
 4. Runs `go test ./...` and the vulnerability check.
 5. Installs syft, and jsign when Windows signing is on.
-6. Runs goreleaser. It builds the binaries, signs them when signing is on, writes the archives, the checksums and the SBOMs, creates the GitHub release, and updates the tap and the bucket for a full release.
+6. Runs goreleaser. It builds the binaries, signs them when signing is on, writes the archives, the checksums and the SBOMs, creates the GitHub release with the preflight's notes, and updates the tap and the bucket for a full release.
 7. Attests every file listed in `checksums.txt`.
 8. Runs the `verify` job on Linux, macOS and Windows. It downloads the release, checks every attestation, checks the files and the binary, and checks the signatures when signing is on.
 
@@ -78,10 +89,13 @@ goreleaser release --snapshot --clean --skip=publish
 bash scripts/verify-release.sh dist "$(jq -r .version dist/metadata.json)"
 ```
 
+A snapshot leaves out the release notes: goreleaser reads them only for a tag.
+
 ## Not yet run for real
 
 The first release, `v1.0.0-alpha.1`, ran the attestation step and the `verify` job. These parts have not run for real yet:
 
+- Release notes from `docs/release-notes`. The next release is the first to publish its notes this way.
 - Publishing to the tap and the bucket. Prereleases skip both, so the first full release is the first to publish there.
 - macOS signing and notarization.
 - Windows signing.
