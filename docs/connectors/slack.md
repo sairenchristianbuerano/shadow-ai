@@ -39,7 +39,7 @@ The connector needs nothing else. It does not refuse or warn on a token with mor
 
 There is no token request and no whoami check. Total: `ceil(approved apps / 1000) + ceil(entries / 1000)`, at most 100. A busy answer that is tried again counts as a request. The request budget is 100 for the API `slack-api` and 100 for `slack-audit` per pass. The page cap of 50 per source stops a large organization.
 
-Each run reads the audit log from 180 days back, up to the page cap. The program keeps no cursor between runs (see [state.md](../state.md)), so every run reads the same 180 days again.
+Each run reads the last 180 days of the audit log, newest first, up to the page cap. The program keeps no cursor between runs (see [state.md](../state.md)), so every run reads the same 180 days again.
 
 ## Audit events
 
