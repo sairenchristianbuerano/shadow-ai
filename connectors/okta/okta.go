@@ -42,6 +42,12 @@ const (
 	maxAppPages = 100
 	// logFilter is the events read: consents and app sign-ins.
 	logFilter = `eventType eq "app.oauth2.as.consent.grant" or eventType eq "app.oauth2.consent.grant" or eventType eq "user.authentication.sso"`
+	// logTime is how the System Log's since and until are written.
+	logTime = "2006-01-02T15:04:05.000Z"
+	// logLatency is how far before the end of a read the next pass polls
+	// from, for an event that reaches the log late or a clock a little ahead
+	// of Okta's. What is read twice is stored once.
+	logLatency = 15 * time.Minute
 )
 
 // Connector reads an Okta org.
@@ -227,7 +233,7 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 
 	var cur cursor
 	_ = json.Unmarshal([]byte(in.Cursor), &cur)
-	events, next, more, err := readLog(ctx, in, base, cur, auth)
+	events, next, more, polled, err := readLog(ctx, in, base, cur, auth)
 	if len(events) > 0 || err == nil {
 		out.Read += 1 + len(events)
 	}
@@ -235,8 +241,12 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 	case err == nil:
 		out.Cursor = mustJSON(cursor{LogNext: next})
 		if more {
+			left := "the oldest are not seen"
+			if polled {
+				left = "the rest are not seen"
+			}
 			idkit.Gap(out, in.Log, GapBacklog, connector.CodeLimitReached,
-				"The Okta System Log holds more events than one pass reads, so the rest are not seen.")
+				"The Okta System Log holds more events than one pass reads, so "+left+".")
 		}
 	case ctx.Err() != nil:
 		return nil, ctx.Err()
@@ -454,28 +464,75 @@ func listApps(ctx context.Context, client *connector.Client, base string, sign s
 	return all, next != "", nil
 }
 
-// readLog polls the System Log from where the last pass stopped, or from 90
-// days ago, until a page comes back empty or the budget is spent. It returns
-// the events, the link to resume from, and whether there is more to read.
-func readLog(ctx context.Context, in connector.Input, base string, cur cursor, sign signer) ([]logEvent, string, bool, error) {
-	fresh := sinceURL(base, in.Now.Add(-lookback).UTC().Format("2006-01-02T15:04:05.000Z"))
-	u := cur.LogNext
-	resumed := u != "" && connector.SameOrigin(base, u)
-	if !resumed {
-		u = fresh
+// resumes reports whether the cursor is a link this pass polls on from.
+func resumes(base string, cur cursor) bool {
+	return cur.LogNext != "" && connector.SameOrigin(base, cur.LogNext)
+}
+
+// readLog reads the System Log. Given a cursor, it polls on from it, oldest
+// first, as the pass that left the cursor read up to it. Without one, or when
+// Okta refuses it, it reads the last 90 days newest first (see latest). It
+// returns the events, the link the next pass polls from, whether there is more
+// to read, and whether it polled on from the cursor.
+func readLog(ctx context.Context, in connector.Input, base string, cur cursor, sign signer) ([]logEvent, string, bool, bool, error) {
+	if resumes(base, cur) {
+		events, next, more, err := poll(ctx, in, base, cur.LogNext, sign)
+		if err == nil || len(events) > 0 || !connector.IsStatus(err, http.StatusBadRequest) {
+			return events, next, more, true, err
+		}
+		// Okta no longer takes the cursor, one past its 90 days, say. Read the
+		// 90 days afresh: what is read twice is stored once.
 	}
+	events, next, more, err := latest(ctx, in, base, sign)
+	return events, next, more, false, err
+}
+
+// latest reads the last 90 days of the System Log newest first, as a bounded
+// request, until a page has no next link or the budget is spent. A pass that
+// stops at the budget leaves out the oldest events, never the newest. The link
+// it returns polls on from a little before the end of the time it read.
+func latest(ctx context.Context, in connector.Input, base string, sign signer) ([]logEvent, string, bool, error) {
+	from := sinceURL(base, in.Now.Add(-logLatency).UTC().Format(logTime))
+	q := url.Values{
+		"since":     {in.Now.Add(-lookback).UTC().Format(logTime)},
+		"until":     {in.Now.UTC().Format(logTime)},
+		"sortOrder": {"DESCENDING"},
+		"limit":     {"1000"},
+		"filter":    {logFilter},
+	}
+	u := base + "/api/v1/logs?" + q.Encode()
+	var all []logEvent
+	for page := 0; page < pagesPerPass; page++ {
+		var events []logEvent
+		resp, err := get(ctx, in.Client, u, "/api/v1/logs", sign, &events)
+		if err != nil {
+			// Keep the pages read. The next pass reads the 90 days again.
+			return all, "", false, err
+		}
+		next := connector.NextLink(resp.Header)
+		all = append(all, events...)
+		if next != "" && !connector.SameOrigin(base, next) {
+			return all, "", false, connector.Problemf(connector.CodeProviderError, "Okta's next page pointed at another host, which was not followed")
+		}
+		if len(events) == 0 || next == "" {
+			// A bounded read ends at a page with no next link, which may be
+			// an empty one.
+			return all, from, false, nil
+		}
+		u = next
+	}
+	return all, from, true, nil
+}
+
+// poll polls the System Log from u, oldest first, until a page comes back
+// empty or the budget is spent. It returns the events, the link to resume
+// from, and whether there is more to read.
+func poll(ctx context.Context, in connector.Input, base, u string, sign signer) ([]logEvent, string, bool, error) {
 	var all []logEvent
 	for page := 0; page < pagesPerPass; page++ {
 		var events []logEvent
 		at := u
 		resp, err := get(ctx, in.Client, at, "/api/v1/logs", sign, &events)
-		if err != nil && page == 0 && resumed && connector.IsStatus(err, http.StatusBadRequest) {
-			// Okta no longer takes the stored cursor, one past its 90 days, say.
-			// Start over from 90 days back: what is read twice is stored once.
-			resumed, u = false, fresh
-			at = u
-			resp, err = get(ctx, in.Client, at, "/api/v1/logs", sign, &events)
-		}
 		if err != nil {
 			// Keep the pages read, and leave the cursor at the page that failed.
 			return all, at, false, err

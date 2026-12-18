@@ -11,8 +11,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -389,6 +391,44 @@ func TestSync_GoesOnWithoutANextLink(t *testing.T) {
 // rather than every pass failing on it.
 func TestSync_StartsOverWhenTheCursorIsRefused(t *testing.T) {
 	s := newSetup(t, nil)
+	refusedCursor(t, s)
+	out := sync(t, s.in)
+	if len(agents(out.Observations)) != 2 {
+		t.Fatalf("%+v", out.Observations)
+	}
+}
+
+// Starting over from a refused cursor reads the newest first, as a pass with
+// no cursor does, and a backlog says the oldest are not seen.
+func TestSync_StartsOverNewestFirstWhenTheCursorIsRefused(t *testing.T) {
+	s := newSetup(t, func(f *oktatest.Fake) {
+		f.PageSize = 1
+		f.Events = nil
+		for i := range 100 {
+			at := connectortest.Now.Add(-10*24*time.Hour - time.Duration(i)*time.Hour)
+			f.Events = append(f.Events, logEvent(fmt.Sprintf("e-%d", 800+i), at, "sam@corp.test", oktatest.DemoChatGPTApp))
+		}
+		f.Events = append(f.Events, oktatest.Consent("e-999", stamp(time.Hour), "pat@corp.test", oktatest.DemoClaudeApp, "tickets.write"))
+	})
+	refusedCursor(t, s)
+	var log bytes.Buffer
+	s.in.Log = slog.New(slog.NewTextHandler(&log, nil))
+	out := sync(t, s.in)
+	if _, ok := agents(out.Observations)["oauth:"+oktatest.DemoClaudeApp+":pat@corp.test"]; !ok {
+		t.Errorf("the newest consent was not read: agents %v", agents(out.Observations))
+	}
+	if g := gapCodes(out); g[okta.GapBacklog] != connector.CodeLimitReached {
+		t.Errorf("gaps %v", out.Gaps)
+	}
+	if !strings.Contains(log.String(), "the oldest are not seen") {
+		t.Errorf("the backlog does not say the oldest are not seen: %s", log.String())
+	}
+}
+
+// refusedCursor gives the pass a cursor that the stand-in server refuses with
+// a 400, as Okta does for one it no longer takes.
+func refusedCursor(t *testing.T, s *setup) {
+	t.Helper()
 	h := s.fake.Handler()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/logs" && r.URL.Query().Get("after") == "stale" {
@@ -402,10 +442,6 @@ func TestSync_StartsOverWhenTheCursorIsRefused(t *testing.T) {
 	t.Cleanup(srv.Close)
 	s.in.Endpoints["okta"] = srv.URL
 	s.in.Cursor = `{"log_next":"` + srv.URL + `/api/v1/logs?after=stale"}`
-	out := sync(t, s.in)
-	if len(agents(out.Observations)) != 2 {
-		t.Fatalf("%+v", out.Observations)
-	}
 }
 
 // A cursor that points at another host is not followed.
@@ -431,6 +467,27 @@ func TestSync_NamesABacklog(t *testing.T) {
 	out := sync(t, s.in)
 	if g := gapCodes(out); g[okta.GapBacklog] != connector.CodeLimitReached {
 		t.Fatalf("gaps %v", out.Gaps)
+	}
+}
+
+// A pass with no cursor reads the newest events first. When it stops at its
+// page budget, what it leaves out is the oldest, so the newest consent is read.
+func TestSync_ReadsTheNewestEventsFirst(t *testing.T) {
+	s := newSetup(t, func(f *oktatest.Fake) {
+		f.PageSize = 1
+		f.Events = nil
+		for i := range 100 {
+			at := connectortest.Now.Add(-10*24*time.Hour - time.Duration(i)*time.Hour)
+			f.Events = append(f.Events, logEvent(fmt.Sprintf("e-%d", 800+i), at, "sam@corp.test", oktatest.DemoChatGPTApp))
+		}
+		f.Events = append(f.Events, oktatest.Consent("e-999", stamp(time.Hour), "pat@corp.test", oktatest.DemoClaudeApp, "tickets.write"))
+	})
+	out := sync(t, s.in)
+	if _, ok := agents(out.Observations)["oauth:"+oktatest.DemoClaudeApp+":pat@corp.test"]; !ok {
+		t.Errorf("the newest consent was not read: agents %v", agents(out.Observations))
+	}
+	if g := gapCodes(out); g[okta.GapBacklog] != connector.CodeLimitReached {
+		t.Errorf("gaps %v", out.Gaps)
 	}
 }
 
@@ -669,7 +726,8 @@ func runPartial(t *testing.T, s *setup) connector.Result {
 }
 
 // A System Log page that fails after others were read keeps the events of those
-// pages, names the gap, and leaves the cursor at the failed page.
+// pages and names the gap. A pass with no cursor leaves none, so the next pass
+// reads the 90 days again.
 func TestSync_LogFailureOnALaterPageKeepsWhatWasRead(t *testing.T) {
 	s := newSetup(t, func(f *oktatest.Fake) { f.PageSize = 2 })
 	srv := httptest.NewServer(failLogPage(s.fake, "2"))
@@ -682,11 +740,33 @@ func TestSync_LogFailureOnALaterPageKeepsWhatWasRead(t *testing.T) {
 	if len(out.Observations) == 0 {
 		t.Fatal("the events of the first page were dropped")
 	}
+	if out.Cursor != "" {
+		t.Fatalf("cursor %q, want none", out.Cursor)
+	}
+	runPartial(t, s)
+}
+
+// A pass given a cursor polls on from it. A page that fails after others were
+// read keeps their events, names the gap, and leaves the cursor at the failed
+// page.
+func TestSync_PollFailureOnALaterPageResumesThere(t *testing.T) {
+	s := newSetup(t, func(f *oktatest.Fake) { f.PageSize = 2 })
+	srv := httptest.NewServer(failLogPage(s.fake, "2"))
+	t.Cleanup(srv.Close)
+	s.in.Endpoints["okta"] = srv.URL
+	q := url.Values{"since": {stamp(90 * 24 * time.Hour)}, "sortOrder": {"ASCENDING"}, "limit": {"1000"}}
+	s.in.Cursor = `{"log_next":"` + srv.URL + `/api/v1/logs?` + q.Encode() + `"}`
+	out := sync(t, s.in)
+	if g := gapCodes(out); g[okta.GapSystemLog] != connector.CodeProviderError || len(out.Gaps) != 1 {
+		t.Fatalf("gaps %v", out.Gaps)
+	}
+	if len(out.Observations) == 0 {
+		t.Fatal("the events of the first page were dropped")
+	}
 	// Two events to a page: the failed page is the second, so the cursor holds after=2.
 	if !strings.Contains(out.Cursor, "after=2") {
 		t.Fatalf("the cursor is not the failed page: %q", out.Cursor)
 	}
-	runPartial(t, s)
 }
 
 // An apps read that fails for a reason other than a missing permission is a gap
