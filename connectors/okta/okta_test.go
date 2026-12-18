@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -390,6 +391,44 @@ func TestSync_GoesOnWithoutANextLink(t *testing.T) {
 // rather than every pass failing on it.
 func TestSync_StartsOverWhenTheCursorIsRefused(t *testing.T) {
 	s := newSetup(t, nil)
+	refusedCursor(t, s)
+	out := sync(t, s.in)
+	if len(agents(out.Observations)) != 2 {
+		t.Fatalf("%+v", out.Observations)
+	}
+}
+
+// Starting over from a refused cursor reads the newest first, as a pass with
+// no cursor does, and a backlog says the oldest are not seen.
+func TestSync_StartsOverNewestFirstWhenTheCursorIsRefused(t *testing.T) {
+	s := newSetup(t, func(f *oktatest.Fake) {
+		f.PageSize = 1
+		f.Events = nil
+		for i := range 100 {
+			at := connectortest.Now.Add(-10*24*time.Hour - time.Duration(i)*time.Hour)
+			f.Events = append(f.Events, logEvent(fmt.Sprintf("e-%d", 800+i), at, "sam@corp.test", oktatest.DemoChatGPTApp))
+		}
+		f.Events = append(f.Events, oktatest.Consent("e-999", stamp(time.Hour), "pat@corp.test", oktatest.DemoClaudeApp, "tickets.write"))
+	})
+	refusedCursor(t, s)
+	var log bytes.Buffer
+	s.in.Log = slog.New(slog.NewTextHandler(&log, nil))
+	out := sync(t, s.in)
+	if _, ok := agents(out.Observations)["oauth:"+oktatest.DemoClaudeApp+":pat@corp.test"]; !ok {
+		t.Errorf("the newest consent was not read: agents %v", agents(out.Observations))
+	}
+	if g := gapCodes(out); g[okta.GapBacklog] != connector.CodeLimitReached {
+		t.Errorf("gaps %v", out.Gaps)
+	}
+	if !strings.Contains(log.String(), "the oldest are not seen") {
+		t.Errorf("the backlog does not say the oldest are not seen: %s", log.String())
+	}
+}
+
+// refusedCursor gives the pass a cursor that the stand-in server refuses with
+// a 400, as Okta does for one it no longer takes.
+func refusedCursor(t *testing.T, s *setup) {
+	t.Helper()
 	h := s.fake.Handler()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/logs" && r.URL.Query().Get("after") == "stale" {
@@ -403,10 +442,6 @@ func TestSync_StartsOverWhenTheCursorIsRefused(t *testing.T) {
 	t.Cleanup(srv.Close)
 	s.in.Endpoints["okta"] = srv.URL
 	s.in.Cursor = `{"log_next":"` + srv.URL + `/api/v1/logs?after=stale"}`
-	out := sync(t, s.in)
-	if len(agents(out.Observations)) != 2 {
-		t.Fatalf("%+v", out.Observations)
-	}
 }
 
 // A cursor that points at another host is not followed.

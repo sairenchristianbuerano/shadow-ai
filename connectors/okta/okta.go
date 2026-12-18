@@ -233,7 +233,7 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 
 	var cur cursor
 	_ = json.Unmarshal([]byte(in.Cursor), &cur)
-	events, next, more, err := readLog(ctx, in, base, cur, auth)
+	events, next, more, polled, err := readLog(ctx, in, base, cur, auth)
 	if len(events) > 0 || err == nil {
 		out.Read += 1 + len(events)
 	}
@@ -242,7 +242,7 @@ func (c *Connector) Sync(ctx context.Context, in connector.Input) (*connector.Ou
 		out.Cursor = mustJSON(cursor{LogNext: next})
 		if more {
 			left := "the oldest are not seen"
-			if resumes(base, cur) {
+			if polled {
 				left = "the rest are not seen"
 			}
 			idkit.Gap(out, in.Log, GapBacklog, connector.CodeLimitReached,
@@ -470,19 +470,21 @@ func resumes(base string, cur cursor) bool {
 }
 
 // readLog reads the System Log. Given a cursor, it polls on from it, oldest
-// first, as the pass that left the cursor read up to it. Without one, it reads
-// the last 90 days newest first (see latest). It returns the events, the link
-// the next pass polls from, and whether there is more to read.
-func readLog(ctx context.Context, in connector.Input, base string, cur cursor, sign signer) ([]logEvent, string, bool, error) {
+// first, as the pass that left the cursor read up to it. Without one, or when
+// Okta refuses it, it reads the last 90 days newest first (see latest). It
+// returns the events, the link the next pass polls from, whether there is more
+// to read, and whether it polled on from the cursor.
+func readLog(ctx context.Context, in connector.Input, base string, cur cursor, sign signer) ([]logEvent, string, bool, bool, error) {
 	if resumes(base, cur) {
 		events, next, more, err := poll(ctx, in, base, cur.LogNext, sign)
 		if err == nil || len(events) > 0 || !connector.IsStatus(err, http.StatusBadRequest) {
-			return events, next, more, err
+			return events, next, more, true, err
 		}
 		// Okta no longer takes the cursor, one past its 90 days, say. Read the
 		// 90 days afresh: what is read twice is stored once.
 	}
-	return latest(ctx, in, base, sign)
+	events, next, more, err := latest(ctx, in, base, sign)
+	return events, next, more, false, err
 }
 
 // latest reads the last 90 days of the System Log newest first, as a bounded
