@@ -59,7 +59,7 @@ var liveChecks = map[string]connector.Tested{
 	"fleet":              {Date: "2026-12-17", Tenant: connector.TenantSelfHosted},
 	"github":             {Date: "2026-12-17", Tenant: connector.TenantFree},
 	"gitlab":             {Date: "2026-12-17", Tenant: connector.TenantFree},
-	"n8n":                {Date: "2026-12-17", Tenant: connector.TenantSelfHosted},
+	"n8n":                {Date: "2026-12-18", Tenant: connector.TenantSelfHosted},
 	"okta":               {Date: "2026-12-18", Tenant: connector.TenantFree},
 }
 
