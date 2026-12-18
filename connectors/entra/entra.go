@@ -122,7 +122,7 @@ func spec() connector.Spec {
 			"Either an app registration in the tenant with a client secret, given these Microsoft Graph application permissions by an admin: Directory.Read.All, Application.Read.All, User.Read.All and AuditLog.Read.All.",
 			"Or a Microsoft Graph access token, such as the one az account get-access-token --resource-type ms-graph prints. It carries only the signed-in person's own rights, so the pass reads only what that person may, and it expires within the hour.",
 			"Sign-in logs need Microsoft Entra ID P1 or P2. Without either, grants are still read and the report names sign-ins as not read.",
-			"Graph's v1.0 sign-in log holds interactive sign-ins only, and a first pass reads the last 7 days.",
+			"Graph's v1.0 sign-in log holds interactive sign-ins only, and a run reads the last 7 days.",
 		},
 		Permissions: []string{"Directory.Read.All", "Application.Read.All", "User.Read.All", "AuditLog.Read.All"},
 	}
@@ -588,7 +588,7 @@ func (p *pass) observeSignIns(ctx context.Context) {
 		p.out.Read++
 	}
 	if more {
-		p.gap(GapSignInsBacklog, connector.CodeLimitReached, "Entra holds more sign-ins than one pass reads. The next pass goes on from where this one stopped.")
+		p.gap(GapSignInsBacklog, connector.CodeLimitReached, "Entra holds more sign-ins than one pass reads, so the newest are not seen.")
 	} else if !failed {
 		// Read to the end: the next pass reads back as far as a sign-in can
 		// arrive late, even past the newest one this pass saw, since one older

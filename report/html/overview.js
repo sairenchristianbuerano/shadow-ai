@@ -11,7 +11,7 @@ const OV_GAPS = {
   'unlisted-hosts': 'Only the hosts you named, or that other sources saw, are read.',
   'cards-behind-auth': 'A card behind a sign-in is not read.',
   'hosts-unreachable': 'A host you listed could not be reached.',
-  'hosts-left-out': 'More hosts were listed than one run reads, so the rest wait for a later run.',
+  'hosts-left-out': 'There were more hosts than one run reads, so the rest were not read.',
   'cards-unreadable': 'A host you listed sent something that is not an agent card.',
   // Microsoft Agent 365
   'agent-365-unlicensed': 'The tenant has no Agent 365 licence, or the app may not read its registry, so agents come from Entra Agent ID alone.',

@@ -47,7 +47,7 @@ Each card is limited to 256 KiB and each key set to 64 KiB. A request waits at m
 
 Total: H + (key sets of signed cards), at most 5 per host, so at most 2,500 for 500 hosts. Hosts are read 16 at a time. The request budget for the `a2a` API is the default 10,000 (the connector sets none). Retries after a busy answer count against it.
 
-Past 500 hosts, the hosts you listed come first. The hosts other sources saw take turns over later passes, using an offset kept in the state folder. A pass stops after 10 minutes.
+Past 500 hosts, the hosts you listed come first, then the hosts other sources saw, each in name order. The program keeps no offset between runs (see [state.md](../state.md)), so every run reads the first 500 in that order and leaves the rest out. A pass stops after 10 minutes.
 
 ## Audit events
 
@@ -58,7 +58,7 @@ The connector only sends GET requests to well-known paths on each host. The serv
 - `unlisted-hosts`: A2A gives no way to list agents, so only hosts other sources saw or you listed are read. Always named.
 - `cards-behind-auth`: a card served only to an authenticated caller, or an agent known only through private configuration, is not read. Always named.
 - `hosts-unreachable`: a host you listed could not be read this run.
-- `hosts-left-out`: more hosts than one pass reads; those past the cap wait for a later pass.
+- `hosts-left-out`: more hosts than one run reads. Those past the cap are not read, and the next run, given the same hosts, leaves out the same ones.
 - `cards-unreadable`: a host you listed answered, but what it sent is not an Agent Card.
 - `values-left-out`: a name or value did not fit the report format and was left out.
 

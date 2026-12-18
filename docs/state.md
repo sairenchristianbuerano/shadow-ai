@@ -20,7 +20,9 @@ Run the tool as the same user each time. A run with `sudo` can leave files in yo
 - The tools it has announced as new, and the credential prompts you skipped.
 - For each source, when it last read in full. Reports show this as `last_ok`. The run sets it for every source it read in full, the machine and the code scan too.
 
-It keeps no observations and no credentials. Credentials stay in the OS keychain or in environment variables.
+It keeps no observations, no credentials and no cursors. Credentials stay in the OS keychain or in environment variables.
+
+With no cursor, every run reads each source in full, as far back as the source goes: the last 90 days of the Okta System Log, the last 7 days of Entra sign-ins, and the last 180 days of the Google Workspace and Slack audit logs. A report holds everything its run read, not only what is new since the last run. A connector whose page says `Mode: incremental` can go on from a cursor, but this release gives it none. A cap that one run reaches, the next run reaches again. Each connector page says what a run reads.
 
 The folder holds `state.json`, the state itself, and `state.lock`, the lock below. A `feedback` folder in it keeps one small record per connector that has run: what its last pass sent (methods, path templates, statuses, retries, page counts, error codes and times), never a header, body, token, host or record id. `trustabl-discover feedback ID` reads that record to write its log file. A run writes it for every connector that reached its source. Nothing in the folder expires yet.
 

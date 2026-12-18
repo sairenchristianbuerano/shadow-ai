@@ -12,9 +12,9 @@ It reads your Entra tenant through Microsoft Graph for personal agents. It looks
 - `GET /oauth2PermissionGrants`: every delegated grant. It keeps `clientId`, `consentType`, `principalId`, `resourceId` and `scope`.
 - `GET /servicePrincipals/{id}`: the app behind a grant, once per app per run. It keeps `id`, `appId` and `displayName`.
 - `GET /users/{id}`: the person who gave a one-person grant, once per person per run. It keeps `userPrincipalName` and `mail`, to get an address.
-- `GET /auditLogs/signIns`: interactive sign-ins since the last run (read back 2 hours before it, for late ones), oldest first. It keeps `createdDateTime`, `userPrincipalName`, `appId`, `appDisplayName` and the status error code.
+- `GET /auditLogs/signIns`: interactive sign-ins of the last 7 days, oldest first. It keeps `createdDateTime`, `userPrincipalName`, `appId`, `appDisplayName` and the status error code.
 
-Only sign-ins that succeeded and belong to a known agent are kept, one per person and app (the latest). It reads no other field of any answer. Graph's v1.0 sign-in log holds interactive sign-ins only, and a first run reads the last 7 days.
+Only sign-ins that succeeded and belong to a known agent are kept, one per person and app (the latest). It reads no other field of any answer. Graph's v1.0 sign-in log holds interactive sign-ins only. The program keeps no cursor between runs (see [state.md](../state.md)), so every run reads the last 7 days again.
 
 ## Set it up
 
@@ -57,7 +57,7 @@ The connector only reads. A broader credential would add nothing it uses, and th
 | `GET /users/{id}` | 1 per distinct person behind a one-person grant to a known agent | Stops after the first failure other than "not found". |
 | `GET /auditLogs/signIns` | 1 to 50 pages of up to 1000 | `$top=1000`. |
 
-Total, with a client secret: `1 + G + S + U + N`, where G is at most 200, N is at most 50, and S and U depend on your tenant. Budget for `graph`: 5000 requests per run. A large tenant is stopped by 200 grant pages, 50 sign-in pages (up to 50,000 sign-ins, the next run goes on from there) and the 5000 budget.
+Total, with a client secret: `1 + G + S + U + N`, where G is at most 200, N is at most 50, and S and U depend on your tenant. Budget for `graph`: 5000 requests per run. A large tenant is stopped by 200 grant pages, 50 sign-in pages (up to 50,000 sign-ins, the oldest first) and the 5000 budget.
 
 ## Audit events
 
@@ -71,7 +71,7 @@ Each run requests a token (with a client secret) and then lists and reads, in Mi
 - `entra-users`: the credential could not read users (`User.Read.All`), so a grant a person gave cannot be tied to them.
 - `entra-sign-ins`: the credential could not read sign-in logs (`AuditLog.Read.All`).
 - `entra-sign-ins-licence`: the tenant has no Microsoft Entra ID P1 or P2, so agents seen only in sign-ins are not found.
-- `entra-sign-ins-backlog`: more sign-ins than one run reads. The next run goes on from where this one stopped.
+- `entra-sign-ins-backlog`: the last 7 days hold more sign-ins than one run reads. A run reads the oldest first and keeps no cursor, so the newest are not seen, and the next run stops the same way.
 - `entra-non-interactive-sign-ins`: Graph's v1.0 sign-in log holds interactive sign-ins only.
 
 A grant whose person cannot be named is counted as unattributed. A value the report format refuses is left out, and the report says so (`values-left-out`).

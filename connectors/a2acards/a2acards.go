@@ -61,8 +61,8 @@ const (
 	GapCardsBehindAuth = "cards-behind-auth"
 	// GapHostsUnreachable: a host the user listed could not be read this pass.
 	GapHostsUnreachable = "hosts-unreachable"
-	// GapHostsLeftOut: more hosts than one pass reads; those past the cap,
-	// listed hosts first, wait for a later pass.
+	// GapHostsLeftOut: more hosts than one pass reads; those past the cap
+	// (listed hosts come first) are not read.
 	GapHostsLeftOut = "hosts-left-out"
 	// GapCardsUnreadable: a host the user listed answered, but what it sent is
 	// not an Agent Card.
