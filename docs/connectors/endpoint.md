@@ -2,7 +2,7 @@
 
 Source id `endpoint`, the endpoint scan. Fills: found, identity, access, control. Mode: snapshot.
 
-**Untested, use at your own risk.** The endpoint scan has not had its live check on real machines yet. Its tests run on fixture folder trees. If you run it, please [send feedback](#feedback).
+**Live-tested on 2026-12-16 on Windows 11 and on Ubuntu 22.04 under WSL2.** Both were the project's own machines, never a customer's. **Untested, use at your own risk on macOS.** The scan has not run on a real Mac yet, so there `doctor`, `sources` and the report all say untested. Its tests also run on fixture folder trees. If you run it, please [send feedback](#feedback).
 
 It scans the machine it runs on for AI agents and prints one report. The discovery run does the same scan (see [run.md](../run.md)). It makes no network call unless you send the report with `--push`, and installs nothing. It reads names and settings, never the contents of your files. For detail, see [The endpoint command](../endpoint.md).
 
