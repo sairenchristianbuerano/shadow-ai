@@ -62,7 +62,9 @@ func machine() detecttest.Machine {
 }
 
 const (
-	builtInLine      = "Built in: code (untested), endpoint (untested). They need no credential.\n"
+	// builtInLine is what doctor says of the two scans on Linux, which is the
+	// system the tests run as (see TestMain).
+	builtInLine      = "Built in: code (live 2026-12-17, own), endpoint (live 2026-12-16, own). They need no credential.\n"
 	untestedFootnote = "Untested, use at your own risk: an untested source has never run against a real account. " +
 		"Tell us how one went: trustabl-discover feedback ID\n"
 )
@@ -125,13 +127,34 @@ func TestDoctor_NoConnectors(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, errOut)
 	}
 	for _, want := range []string{"Trustabl Discover doctor\n", "signatures: ", "keychain: available\n", "CI: not detected\n",
-		"No connectors are built into this version.\n", builtInLine, untestedFootnote} {
+		"No connectors are built into this version.\n", builtInLine} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
 	}
 	if strings.Contains(out, "SOURCE") {
 		t.Errorf("an empty registry printed a table:\n%s", out)
+	}
+	// Both scans are live and no connector is listed, so nothing is untested.
+	if strings.Contains(strings.ToLower(out), "untested") {
+		t.Errorf("doctor lists no untested source but says untested:\n%s", out)
+	}
+}
+
+// On a Mac the endpoint scan has not had its live check, so doctor says so and
+// closes with the untested line.
+func TestDoctor_EndpointUntestedOnMac(t *testing.T) {
+	useOS(t, "darwin")
+	code, out, errOut := runDeps(testDeps(t, registryOf(t), machine()), "doctor")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	const want = "Built in: code (live 2026-12-17, own), endpoint (untested). They need no credential.\n"
+	if !strings.Contains(out, want) {
+		t.Errorf("output lacks %q:\n%s", want, out)
+	}
+	if strings.Count(out, untestedFootnote) != 1 {
+		t.Errorf("the untested line is not printed once:\n%s", out)
 	}
 }
 
@@ -258,14 +281,14 @@ func TestDoctor_OnlyAndSkipNameTheScans(t *testing.T) {
 			t.Errorf("%s is not left out:\n%s", id, out)
 		}
 	}
-	if !strings.Contains(out, "Built in: code (untested), endpoint (untested, not named with --only). They need no credential.\n") {
+	if !strings.Contains(out, "Built in: code (live 2026-12-17, own), endpoint (live 2026-12-16, own, not named with --only). They need no credential.\n") {
 		t.Errorf("the built-in line does not leave the machine scan out:\n%s", out)
 	}
 	code, out, errOut = runDeps(testDeps(t, threeSources(t), machine()), "doctor", "--skip", "endpoint,code")
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut)
 	}
-	if !strings.Contains(out, "Built in: code (untested, left out with --skip), endpoint (untested, left out with --skip). They need no credential.\n") {
+	if !strings.Contains(out, "Built in: code (live 2026-12-17, own, left out with --skip), endpoint (live 2026-12-16, own, left out with --skip). They need no credential.\n") {
 		t.Errorf("the built-in line does not leave the scans out:\n%s", out)
 	}
 	if regexp.MustCompile(`(?m)^okta +left out `).MatchString(out) {
