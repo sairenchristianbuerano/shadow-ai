@@ -55,7 +55,9 @@ expect_fail "preflight: no notes for the tag" pre v1.2.4 TAP_PAT=s3cr3t-value
 grep -q 'docs/release-notes/v1.2.4.md' "$work/out" || die "missing notes file not named"; pass
 [ ! -e "$work/notes" ] || die "notes written for a tag with no notes file"; pass
 expect_fail "preflight: empty notes" pre v1.2.5 TAP_PAT=s3cr3t-value
+grep -q 'v1.2.5.md is empty' "$work/out" || die "empty notes not reported"; pass
 expect_fail "preflight: notes with a verify section" pre v1.2.6 TAP_PAT=s3cr3t-value
+grep -q 'v1.2.6.md has a verify section' "$work/out" || die "verify section in the notes not reported"; pass
 expect_fail "preflight: bad tag" pre v1.2 TAP_PAT=s3cr3t-value
 expect_fail "preflight: bad tag word" pre latest TAP_PAT=s3cr3t-value
 expect_fail "preflight: full release without TAP_PAT" pre v1.2.3
