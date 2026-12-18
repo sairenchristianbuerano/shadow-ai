@@ -111,6 +111,15 @@ const OV_GAPS = {
   'setup_parts_not_read': 'A coding-agent setup was found, but its parts were not read.',
   'values_left_out': 'Some values were left out of the report because it does not take them.',
   'values-left-out': 'Some values were left out of the report because it does not take them.',
+  // GitHub, GitLab, Bitbucket and Azure DevOps repos
+  'default-branch-only': 'Only the default branch of each repo was read.',
+  'repos-prefiltered': 'Repos whose manifests and paths show no sign of an agent were not cloned or scanned.',
+  'committers-not-read': 'The clones are shallow, so who committed to a repo is not known.',
+  'archived-repos': 'Archived and disabled repos were skipped.',
+  'repos-not-listed': 'The repo listing stopped before its end.',
+  'repos-not-scanned': 'Some repos were not scanned, because a clone or scan failed, a repo had no usable name, or time ran out.',
+  'repos-over-limit': 'More repos qualified for a scan than max_repos allows, so the rest were not scanned.',
+  'repos-too-large': 'Repos over 1 GiB were not cloned.',
   // This machine
   'skipped_outside': 'Some files outside the folders it reads were skipped.',
   'skipped_unparsed': 'Some files could not be understood and were skipped.',
@@ -130,6 +139,11 @@ const OV_GAPS = {
   'agent-parts': 'Fleet cannot see an agent’s parts.',
   'mcp-configs': 'Fleet cannot see its MCP settings.',
   'processes': 'Fleet cannot see running processes.',
+  'hosts': 'The Fleet host list could not be read in full.',
+  'host-software': 'Some hosts listed no software, so nothing on them could be matched.',
+  // Any source
+  'pass-timeout': 'It reached its time limit before it finished.',
+  'unnamed-gap': 'It reported a gap whose name could not be shown.',
 };
 
 // What a later release will read on a machine, named in a gap.
@@ -171,7 +185,7 @@ function ovGapLines(src) {
 
 // The words that start a sentence and may start a clause when it follows
 // another, for lowering the first letter. A name such as Entra stays as it is.
-const OV_COMMON = /^(A|An|The|It|Its|Some|Only|More|What|Classic|Whether|Needs|Cards|Owners|Delegated|Registry|External|Tools|Two|This|Not|There|Every|People|Agents|Cron|Fleet|Grants|Sign-in|Users|Dataverse|Cluster|Pod|Hosts|Detection|Home)\b/;
+const OV_COMMON = /^(A|An|The|It|Its|Some|Only|More|What|Classic|Whether|Needs|Cards|Owners|Delegated|Registry|External|Tools|Two|This|Not|There|Every|People|Agents|Archived|Repos|Cron|Fleet|Grants|Sign-in|Users|Dataverse|Cluster|Pod|Hosts|Detection|Home)\b/;
 
 function ovLower(t) {
   return OV_COMMON.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t;
