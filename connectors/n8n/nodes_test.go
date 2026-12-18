@@ -146,6 +146,17 @@ func TestSync_ReadsAnInlineAgent(t *testing.T) {
 			t.Errorf("expression %q: names = %v, gaps = %v", expr, names, gaps)
 		}
 	}
+	// JSON whose text holds {{ }} is still read: only text that is not JSON is taken
+	// for an expression.
+	names, _ = inline(func(p map[string]any) {
+		def := p["inlineAgent"].(map[string]any)
+		def["config"].(map[string]any)["instructions"] = "Answer {{ $json.question }}"
+		b, _ := json.Marshal(def)
+		p["inlineAgent"] = string(b)
+	})
+	if !names["Agent desk / ask_inline_helper"] {
+		t.Error("an inline agent whose text holds {{ }} is not read")
+	}
 	// Broken JSON is skipped.
 	names, _ = inline(func(p map[string]any) { p["inlineAgent"] = "{broken" })
 	if names["Agent desk / ask_inline_helper"] {

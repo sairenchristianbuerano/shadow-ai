@@ -376,7 +376,8 @@ func agentsOf(def definition, gaps map[string]bool) []agent {
 // inlineAgent is the agent a Message an Agent node defines in itself, read as a
 // config. It is not one when the node references an agent, when the definition is
 // broken, or when its config has no model. An expression names no agent, and the
-// gap says so.
+// gap says so: text that starts with = is one, and so is text that is not JSON
+// but holds {{ }}.
 func inlineAgent(n node, gaps map[string]bool) (agent, bool) {
 	var source string
 	if json.Unmarshal(n.Parameters["agentSource"], &source) != nil || source != "inline" {
@@ -384,8 +385,9 @@ func inlineAgent(n node, gaps map[string]bool) (agent, bool) {
 	}
 	raw := n.Parameters["inlineAgent"]
 	var text string
-	if json.Unmarshal(raw, &text) == nil {
-		if strings.HasPrefix(text, "=") || strings.Contains(text, "{{") {
+	quoted := json.Unmarshal(raw, &text) == nil
+	if quoted {
+		if strings.HasPrefix(text, "=") {
 			gaps[GapExpressionAgents] = true
 			return agent{}, false
 		}
@@ -395,6 +397,9 @@ func inlineAgent(n node, gaps map[string]bool) (agent, bool) {
 		Config agentConfig `json:"config"`
 	}
 	if json.Unmarshal(raw, &def) != nil {
+		if quoted && strings.Contains(text, "{{") {
+			gaps[GapExpressionAgents] = true
+		}
 		return agent{}, false
 	}
 	a := agent{node: n}
