@@ -22,6 +22,8 @@ The run reads all of the sources below. The machine and the local repos also hav
 | This machine | `endpoint` | Apps, packages and editor extensions, whether config files exist, process names and paths, MCP server lists, Claude Code and Codex settings, and the git email of each account |
 | Local repositories | `code` | Manifests, imports, MCP client configs, coding-agent setup files, A2A agent cards, deploy files for image digests and ARNs, CODEOWNERS, and the address with the most commits in the last 90 days to each file where it found something |
 
+Both scans have had a live check, on the project's own machines and repos: the code scan over real repos (live 2026-12-17, own) and the machine scan on Windows 11 and on Ubuntu 22.04 under WSL2 (live 2026-12-16, own). The machine scan has not run on a real Mac, so on macOS it is marked Untested.
+
 The run reads the services below with their connectors. Fleet, Kubernetes, n8n and A2A agent cards have had a live check against self-hosted servers, GitHub, GitLab, Bitbucket and Okta against free accounts, and Salesforce Agentforce against a developer org. The others have not run against a real account yet, so each one is marked Untested. `sources` lists every source with what it fills, its test status and its setup page in [docs/connectors](docs/connectors/README.md).
 
 - **Repositories across an organization:** GitHub, GitLab and Bitbucket Cloud (live 2026-12-17, free); Azure DevOps (Untested)

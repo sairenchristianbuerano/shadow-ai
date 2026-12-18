@@ -160,3 +160,26 @@ func TestDocs_PlainText(t *testing.T) {
 		}
 	}
 }
+
+// A page says Untested, use at your own risk wherever its source is untested,
+// on any system, and nowhere else. The endpoint scan is live on Windows and
+// Linux but not on a Mac, so its page says so for the Mac.
+func TestDocs_PagesSayUntestedWhereTheSourceIs(t *testing.T) {
+	untested := map[string]bool{} // by id: untested on at least one system
+	eachSystem(t, func(t *testing.T, _ string) {
+		for _, info := range builtInCatalog(t) {
+			if !info.Tested.Live() {
+				untested[info.ID] = true
+			}
+		}
+	})
+	for _, info := range builtInCatalog(t) {
+		says := strings.Contains(readPage(t, info.ID+".md"), connector.UntestedLabel)
+		if untested[info.ID] && !says {
+			t.Errorf("%s is untested on some system but its page does not say %q", info.ID, connector.UntestedLabel)
+		}
+		if !untested[info.ID] && says {
+			t.Errorf("%s has had its live check on every system but its page says %q", info.ID, connector.UntestedLabel)
+		}
+	}
+}
